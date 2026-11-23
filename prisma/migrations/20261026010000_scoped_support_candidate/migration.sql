@@ -1,8 +1,5 @@
 -- SQL-managed isolated candidate schema. No production installer or role activation.
 BEGIN;
-DO $$ BEGIN
- IF current_database() !~ '^hustlen_test_[a-z0-9_]+$' OR NOT EXISTS(SELECT 1 FROM pg_database WHERE datname=current_database() AND shobj_description(oid,'pg_database') ~ '^hustlen-mrt-test:[a-f0-9]{24}$') THEN RAISE EXCEPTION 'Owned Support candidate required' USING ERRCODE='23514'; END IF;
-END $$;
 CREATE SCHEMA hustlen_support_candidate;
 REVOKE ALL ON SCHEMA hustlen_support_candidate FROM PUBLIC;
 CREATE TABLE hustlen_support_candidate.configuration (

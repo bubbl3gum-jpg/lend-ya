@@ -1,5 +1,24 @@
 # Setup and repeatability checkpoint
 
+## Ordinary-development follow-up — 2026-11-04
+
+The historical passing baseline below used an owned, marked test database. A
+separate ordinary-database regression exposed two initial candidate DDL guards.
+The owner approved their installation-only correction and the exact retained
+database recovery on 2026-11-04. Runtime ownership checks and feature gates are
+unchanged. Fresh ordinary setup and complete setup reruns now pass, as does the
+owned baseline's intentional child-failure cleanup. See [the new repair results](LOCAL_DEVELOPMENT_SETUP_REPAIR_PROPOSAL.md)
+and [migration-history compatibility](migration-history/DDL_INSTALL_BOUNDARY_COMPATIBILITY.md).
+Do not fabricate test ownership markers, reset, or resolve failed migrations
+automatically. Original R1 acceptance below remains historical evidence.
+
+`npm run test:ordinary-setup` separately requires a privately supplied
+`ORDINARY_SETUP_ADMIN_URL` pointing to local `/postgres` with create/drop
+permission. It creates and removes only its own random, unmarked ordinary test
+database; it never adopts the application database or adds automated-runner
+markers. Keep this URL private. `npm run test:baseline` retains its existing
+separate `MRT_TEST_DATABASE_URL` designation and ownership/cleanup protections.
+
 This reconstructs setup on the recovery candidate; it does not recover the
 missing original patches. Starting checkpoint:
 `a8b0bbb26fca6deb7e602518ef61b1835cc33889`, branch

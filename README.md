@@ -4,6 +4,13 @@ Lend-Ya is a booking-based peer-to-peer marketplace MVP built with Next.js, Pris
 
 ## Local development
 
+The approved 2026-11-04 setup correction permits dormant candidate schema on an
+ordinary development database; candidate runtime ownership and feature gates
+remain enforced. Existing databases with the original candidate migration
+checksums need [explicit history review](docs/migration-history/DDL_INSTALL_BOUNDARY_COMPATIBILITY.md).
+Do not fabricate test markers, reset an existing database, or resolve a failed
+migration automatically. See the [investigation and repair record](docs/LOCAL_DEVELOPMENT_SETUP_REPAIR_PROPOSAL.md).
+
 1. Use Node **24.19.0** (see `.node-version`) and npm **11.x**, then install
    locked dependencies with `npm ci`. CI reads the same Node version file.
 2. Start PostgreSQL with `docker compose up -d`.

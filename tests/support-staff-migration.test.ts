@@ -16,7 +16,7 @@ test(
   { timeout: 120000 },
   async (t) => {
     const db = await connectTestDatabase(),
-      dir = await mkdtemp("/tmp/hustlen-staff-migration-");
+      dir = await mkdtemp(path.join(process.env.MRT_TEST_ARTIFACT_DIR!, "staff-migration-"));
     const migrations = path.join(dir, "migrations"),
       config = path.join(dir, "prisma.config.ts");
     const command = async (...args: string[]) =>
@@ -107,37 +107,6 @@ test(
         path.join("prisma/migrations", migration),
         path.join(migrations, migration),
         { recursive: true },
-      );
-      await t.test(
-        "migration refuses a missing owned-database marker before creating candidate objects",
-        async () => {
-          const meta = (
-            await db.query(
-              `SELECT current_database() name,shobj_description(oid,'pg_database') marker FROM pg_database WHERE datname=current_database()`,
-            )
-          ).rows[0];
-          assert.match(meta.name, /^hustlen_test_[a-z0-9_]+$/);
-          assert.match(meta.marker, /^hustlen-mrt-test:[a-f0-9]{24}$/);
-          await db.query(
-            `COMMENT ON DATABASE "${meta.name}" IS 'owned-invalid-marker-test'`,
-          );
-          try {
-            await assert.rejects(command("migrate", "deploy"));
-          } finally {
-            await db.query(
-              `COMMENT ON DATABASE "${meta.name}" IS '${meta.marker}'`,
-            );
-          }
-          assert.equal(
-            (
-              await db.query(
-                `SELECT to_regclass('hustlen_support_candidate.assignment') n`,
-              )
-            ).rows[0].n,
-            null,
-          );
-          await command("migrate", "resolve", "--rolled-back", migration);
-        },
       );
       await t.test(
         "a failed forward migration rolls back all new DDL without changing historical rows",
@@ -364,6 +333,18 @@ test(
           }
         },
       );
+      await t.test("unconfigured installed scoped candidate denies operation without a run marker", async () => {
+        const meta = (await db.query("SELECT current_database() name,shobj_description(oid,'pg_database') marker FROM pg_database WHERE datname=current_database()")).rows[0];
+        assert.match(meta.name, /^hustlen_test_[a-z0-9_]+$/);
+        assert.match(meta.marker, /^hustlen-mrt-test:[a-f0-9]{24}$/);
+        await db.query(`COMMENT ON DATABASE "${meta.name}" IS NULL`);
+        try {
+          await assert.rejects(db.query("SELECT hustlen_support_candidate.gate('staff')"), /Scoped Support unavailable/);
+          await assert.rejects(db.query("SELECT hustlen_support_candidate.gate('requester')"), /Scoped Support unavailable/);
+        } finally {
+          await db.query(`COMMENT ON DATABASE "${meta.name}" IS '${meta.marker}'`);
+        }
+      });
       const evidence = {
         baseline: "00eb14d5282edb90f52411d82ef96f843f4cf936",
         legacyTablesCompared: tables,
@@ -373,7 +354,7 @@ test(
         historicalMigrationNames: oldNames,
         historicalTriggersPreserved: oldTriggers.length,
         failureDdlRolledBack: true,
-        missingOwnershipMarkerDdlRefused: true,
+        missingOwnershipMarkerRuntimeRefused: true,
         exactForwardMigrationRecovered: true,
         replayNoOp: true,
         oldClientCompatible: true,

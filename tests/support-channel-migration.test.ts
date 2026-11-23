@@ -16,7 +16,7 @@ test(
   { timeout: 120000 },
   async (t) => {
     const db = await connectTestDatabase(),
-      dir = await mkdtemp("/tmp/hustlen-staff-migration-");
+      dir = await mkdtemp(path.join(process.env.MRT_TEST_ARTIFACT_DIR!, "support-migration-"));
     const migrations = path.join(dir, "migrations"),
       config = path.join(dir, "prisma.config.ts");
     const command = async (...args: string[]) =>
@@ -107,37 +107,6 @@ test(
         path.join("prisma/migrations", migration),
         path.join(migrations, migration),
         { recursive: true },
-      );
-      await t.test(
-        "migration refuses a missing owned-database marker before creating candidate objects",
-        async () => {
-          const meta = (
-            await db.query(
-              `SELECT current_database() name,shobj_description(oid,'pg_database') marker FROM pg_database WHERE datname=current_database()`,
-            )
-          ).rows[0];
-          assert.match(meta.name, /^hustlen_test_[a-z0-9_]+$/);
-          assert.match(meta.marker, /^hustlen-mrt-test:[a-f0-9]{24}$/);
-          await db.query(
-            `COMMENT ON DATABASE "${meta.name}" IS 'owned-invalid-marker-test'`,
-          );
-          try {
-            await assert.rejects(command("migrate", "deploy"));
-          } finally {
-            await db.query(
-              `COMMENT ON DATABASE "${meta.name}" IS '${meta.marker}'`,
-            );
-          }
-          assert.equal(
-            (
-              await db.query(
-                `SELECT to_regclass('public."SupportParticipantChannel"') n`,
-              )
-            ).rows[0].n,
-            null,
-          );
-          await command("migrate", "resolve", "--rolled-back", migration);
-        },
       );
       await t.test(
         "a failed forward migration rolls back all new DDL without changing historical rows",
@@ -249,6 +218,18 @@ test(
           );
         },
       );
+      await t.test("installed candidate still refuses writes without the actual run marker", async () => {
+        const meta = (await db.query("SELECT current_database() name,shobj_description(oid,'pg_database') marker FROM pg_database WHERE datname=current_database()")).rows[0];
+        assert.match(meta.name, /^hustlen_test_[a-z0-9_]+$/);
+        assert.match(meta.marker, /^hustlen-mrt-test:[a-f0-9]{24}$/);
+        await db.query(`COMMENT ON DATABASE "${meta.name}" IS NULL`);
+        try {
+          await assert.rejects(db.query(`INSERT INTO "SupportParticipantChannel" (id,"ticketId","participantUserId","relationshipSide","policyVersion") VALUES (gen_random_uuid(),gen_random_uuid(),1,'REQUESTER','support-owned-requester-channel-8c-v1')`), /Owned private-channel database required/);
+          await assert.rejects(db.query(`INSERT INTO "SupportMessage" (id,"channelId","ticketId","authorUserId","requestKey","requestHash",content,sequence) VALUES (gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),1,gen_random_uuid(),repeat('a',64),'Denied synthetic attempt',1)`), /Owned private-channel database required/);
+        } finally {
+          await db.query(`COMMENT ON DATABASE "${meta.name}" IS '${meta.marker}'`);
+        }
+      });
       await t.test(
         "the exact Batch 8B Prisma schema/client still reads users, sessions, bookings and reviewer grants after upgrade",
         async () => {
@@ -340,7 +321,7 @@ test(
         historicalMigrationNames: oldNames,
         historicalTriggersPreserved: oldTriggers.length,
         failureDdlRolledBack: true,
-        missingOwnershipMarkerDdlRefused: true,
+        missingOwnershipMarkerWritesRefused: true,
         exactForwardMigrationRecovered: true,
         replayNoOp: true,
         oldClientCompatible: true,

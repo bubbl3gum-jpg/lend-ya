@@ -1,8 +1,5 @@
--- Isolated requester-only candidate. Refuse DDL outside a verified disposable DB.
+-- Dormant candidate schema; owned-test runtime checks remain mandatory.
 BEGIN;
-DO $$ BEGIN
- IF current_database() !~ '^hustlen_test_[a-z0-9_]+$' OR NOT EXISTS(SELECT 1 FROM pg_database WHERE datname=current_database() AND shobj_description(oid,'pg_database') ~ '^hustlen-mrt-test:[a-f0-9]{24}$') THEN RAISE EXCEPTION 'Owned private-channel database required' USING ERRCODE='23514'; END IF;
-END $$;
 ALTER TABLE "SupportTicket" ADD CONSTRAINT "SupportTicket_requester_identity_key" UNIQUE(id,"requesterUserId");
 CREATE TABLE "SupportParticipantChannel" (
  id UUID PRIMARY KEY,

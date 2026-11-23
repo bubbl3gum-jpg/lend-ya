@@ -1,0 +1,6 @@
+# These four approved SQL artifacts are byte-pinned to their recorded CRLF hashes.
+# Disable conversion only here; keep normal whitespace checks and recognize CRLF.
+prisma/migrations/20261025160000_support_private_channel_candidate/migration.sql -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+prisma/migrations/20261026010000_scoped_support_candidate/migration.sql -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+docs/migration-history/original/20261025160000_support_private_channel_candidate/migration.sql -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+docs/migration-history/original/20261026010000_scoped_support_candidate/migration.sql -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
