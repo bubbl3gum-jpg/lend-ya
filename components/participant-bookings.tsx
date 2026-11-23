@@ -48,6 +48,12 @@ export function ParticipantBookings({ bookings, currentUserId, role }: {
                     <p className="text-sm font-medium text-slate-700">
                       {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(booking.totalPrice.toString()))}
                     </p>
+                    {role === "borrower" && booking.status === "PENDING" ? (
+                      <div className="mt-2 space-y-2 text-sm text-slate-600">
+                        <p>Waiting for the owner to accept.</p>
+                        <Link href="/customer-service" className="underline">Customer Service and reporting options</Link>
+                      </div>
+                    ) : null}
                     {role === "owner" && booking.status === "PENDING" && !booking.documentationContextId ? (
                       <div className="mt-3">
                         <BookingActions bookingId={booking.id} currentUserId={currentUserId} ownerId={booking.ownerId} renterId={booking.renterId} status={booking.status}
@@ -55,7 +61,10 @@ export function ParticipantBookings({ bookings, currentUserId, role }: {
                       </div>
                     ) : null}
                     {role === "owner" && booking.status === "PENDING" && booking.documentationContextId ? (
-                      <p className="mt-2 text-sm text-slate-600">Review the acknowledged item documentation in booking details before responding.</p>
+                      <div className="mt-2 space-y-2 text-sm text-slate-600">
+                        <p>Review the acknowledged item documentation in booking details before responding.</p>
+                        <Link href="/customer-service" className="underline">Customer Service and reporting options</Link>
+                      </div>
                     ) : null}
                   </article>
                 ))}

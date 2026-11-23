@@ -102,6 +102,7 @@ async function main() {
     if(process.argv.includes("--investigation-receipt")) env.MRT_TEST_INVESTIGATION_RECEIPT_ONLY="1";
     if(process.argv.includes("--meetup-camera")) env.MRT_TEST_CAMERA_ONLY="1";
     const legacyGroup = [
+      "pending-meetup-preview",
       "local-ai",
       "local-ai-real",
       "recovery-room-migration",
@@ -139,6 +140,7 @@ async function main() {
     ].find((group) => process.argv.includes(`--${group}`));
     const standalone = legacyGroup
       ? {
+          "pending-meetup-preview": "tests/pending-meetup-preview.browser.test.ts",
           "recovery-room-migration": "tests/recovery-room-migration.test.ts",
           "condition-claims-migration": "tests/condition-claims-migration.test.ts",
           "rental-documentation-migration": "tests/rental-documentation-migration.test.ts",

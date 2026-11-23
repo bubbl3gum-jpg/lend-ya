@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { MeetupVerification } from "@/components/meetup-verification";
 import { RentalEvidenceForm } from "@/components/rental-evidence-form";
 
@@ -96,14 +97,23 @@ export function BookingActions({
     "rounded-xl border border-slate-200 px-4 py-2 text-sm disabled:opacity-50";
   return (
     <div className="space-y-4">
-      <MeetupVerification
-        bookingId={bookingId}
-        userId={currentUserId}
-        isOwner={isOwner}
-        bookingStatus={status}
-        onState={onMeetup}
-        required={meetupRequired}
-      />
+      {status === "PENDING" ? (
+        isParticipant ? (
+          <div className="space-y-2 text-sm text-slate-600">
+            <p>{isOwner ? "Review this booking request." : "Waiting for the owner to accept."}</p>
+            <Link href="/customer-service" className="underline">Customer Service and reporting options</Link>
+          </div>
+        ) : null
+      ) : (
+        <MeetupVerification
+          bookingId={bookingId}
+          userId={currentUserId}
+          isOwner={isOwner}
+          bookingStatus={status}
+          onState={onMeetup}
+          required={meetupRequired}
+        />
+      )}
       {(status === "PENDING" || status === "CONFIRMED") && isParticipant ? (
         <>
           <label className="grid gap-1 text-sm">
