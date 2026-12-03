@@ -37,14 +37,16 @@ test("case-independent physical return", {timeout: 360000}, async t => {
     form.append("photos", new Blob([new Uint8Array(image)], {type:"image/png"}), "owned.png");
     return form;
   }
-  async function booking(listingId?: number, offset = 0) {
+  async function booking(listingId?: number, offset = 0, enrolled = true) {
     const listing = listingId ?? (await db.query(`INSERT INTO "Listing" ("ownerId",title,description,category,price,condition,"updatedAt")
       VALUES($1,'Owned custody fixture','Owned','Cameras',10,'Good',now()) RETURNING id`,[owner.id])).rows[0].id;
     const id = (await db.query(`INSERT INTO "Booking" ("listingId","ownerId","renterId","meetingStationId","startAt","endAt",status,"dailyPrice","totalPrice","updatedAt")
       VALUES ($1,$2,$3,$4,'2024-01-01'::timestamp + $5 * interval '1 day','2024-01-02'::timestamp + $5 * interval '1 day','CONFIRMED',10,10,now()) RETURNING id`,
       [listing,owner.id,renter.id,station,offset])).rows[0].id as number;
-    await db.query('INSERT INTO "MeetupSession" ("bookingId","enabledBy") VALUES($1,$2)',[id,owner.id]);
-    await db.query(`INSERT INTO "MeetupEvent" ("bookingId","actorId",purpose,kind) VALUES($1,$2,'PICKUP','NEW_BOOKING_VERIFICATION')`,[id,renter.id]);
+    if (enrolled) {
+      await db.query('INSERT INTO "MeetupSession" ("bookingId","enabledBy") VALUES($1,$2)',[id,owner.id]);
+      await db.query(`INSERT INTO "MeetupEvent" ("bookingId","actorId",purpose,kind) VALUES($1,$2,'PICKUP','NEW_BOOKING_VERIFICATION')`,[id,renter.id]);
+    }
     return {id,listing};
   }
   const stage = (id:number, route:string, cookie:string, payload:object) => post(`/api/bookings/${id}/${route}`,cookie,payload);
@@ -216,6 +218,36 @@ test("case-independent physical return", {timeout: 360000}, async t => {
     assert.equal((await attempt()).status,200);
     assert.equal((await custody(held)).status,"COMPLETED");
     assert.equal((await custody(next)).status,"IN_USE");
+  });
+  await t.test("limited-provenance acquisition and obligations under later restrictions",async()=>{
+    const first=await booking(undefined,0,false), next=await booking(first.listing,3,false);
+    for(const b of [first,next]) assert.equal((await stage(b.id,"handoff",owner.cookie,evidence())).status,200);
+    await db.query('UPDATE "Listing" SET "adminRestricted"=true WHERE id=$1',[first.listing]);
+    await db.query(`UPDATE "User" SET "accountStatus"='SUSPENDED' WHERE id=$1`,[renter.id]);
+    try {
+      assert.equal((await stage(first.id,"handoff",renter.cookie,evidence())).status,200);
+      assert.equal((await custody(first.id)).pickupProvenance,"HISTORICAL");
+      assert.equal((await stage(next.id,"handoff",renter.cookie,evidence())).status,409);
+      assert.equal((await stage(first.id,"return",renter.cookie,evidence())).status,200);
+      const enter=await fetch(base+`/api/bookings/${first.id}`,{method:"PATCH",headers:{Cookie:owner.cookie,Origin:base,"Content-Type":"application/json"},body:JSON.stringify({action:"inspect"})});
+      assert.equal(enter.status,200);
+      assert.equal((await custody(first.id)).receivedAt,null);
+      assert.equal((await stage(first.id,"inspection",owner.cookie,evidence({acceptable:true}))).status,200);
+      assert.equal((await custody(first.id)).receiptProvenance,"HISTORICAL");
+      assert.equal((await stage(next.id,"handoff",renter.cookie,evidence())).status,200);
+      const fresh=await booking(first.listing,6,false);
+      assert.equal((await stage(fresh.id,"handoff",owner.cookie,evidence())).status,403);
+    } finally {await db.query(`UPDATE "User" SET "accountStatus"='ACTIVE' WHERE id=$1`,[renter.id]);}
+  });
+  await t.test("partial acknowledgement on the acquiring booking cannot be overwritten",async()=>{
+    const {id}=await booking();
+    const proof=await prepare(id);
+    await db.query('UPDATE "Handoff" SET "confirmedAt"=now() WHERE "bookingId"=$1',[id]);
+    const before=await custody(id);
+    assert.equal(before.ambiguous,true);
+    assert.equal((await acquire(id,proof)).status,409);
+    assert.deepEqual(await custody(id),before);
+    assert.equal((await db.query('SELECT "completedAt" FROM "MeetupChallenge" WHERE id=$1',[proof.meetupChallengeId])).rows[0].completedAt,null);
   });
   await t.test("historical ambiguity blocks acquisition and surfaces an internal investigation reason",async()=>{
     const first=await booking(), next=await booking(first.listing,3);

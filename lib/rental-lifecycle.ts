@@ -116,7 +116,7 @@ export async function submitRentalStage(
           "The handoff is missing a valid owner confirmation or is already confirmed.",
         );
       if (booking.disputes.length) throw new RentalError("A pending case prevents pickup.");
-      await requirePickupAvailability(transaction, booking);
+      await requirePickupAvailability(transaction, booking.listingId);
       generation = await requireMeetupReceipt(transaction,booking,userId,"PICKUP",submission,completionHash);
       const photos = await savePhotos("HANDOFF_BORROWER");
       await transaction.handoff.update({

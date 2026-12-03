@@ -40,7 +40,7 @@ test("listing history, investigation plans and old-writer fencing on owned synth
     ["booking",'SELECT * FROM "RentalCustody" WHERE "bookingId"=$1',[booking]],
     ["listing",'SELECT * FROM "RentalCustody" WHERE "listingId"=$1',[listing]],
     ["acquisition",`SELECT bool_or(ambiguous OR ("pickupAt" IS NOT NULL AND "receivedAt" IS NULL)),
-      bool_or("openCase" OR status IN ('INSPECTION','DISPUTED')) FROM "RentalCustody" WHERE "listingId"=$1 AND "bookingId"<>$2`,[listing,booking]],
+      bool_or("openCase" OR status IN ('INSPECTION','DISPUTED')) FROM "RentalCustody" WHERE "listingId"=$1`,[listing]],
     ["participant",'SELECT "pickupAt","receivedAt","openCase",inspected,ambiguous FROM "RentalCustody" WHERE "bookingId"=$1',[booking]],
     ["investigation",checkpoint.text+' WHERE b.id=$1',[booking]],
     ["workbench",queue.text+" SELECT category,count(*) FROM entries GROUP BY category",queue.values],
