@@ -383,7 +383,7 @@ test(
               await expect(page).toHaveURL(base + original);
               const forged = `/admin/reports/${id}/history?wbCategory=OPEN_REPORTS&returnTo=https://evil.invalid`;
               await page.goto(base + forged);
-              await expect(page.getByRole("alert")).toContainText(
+              await expect(page.getByRole("alert").filter({ hasText: "Check the history" })).toContainText(
                 "Check the history",
               );
               await expect(

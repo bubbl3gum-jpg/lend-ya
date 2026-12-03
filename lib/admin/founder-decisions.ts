@@ -1,7 +1,8 @@
 import "server-only";
 import { Pool } from "pg";
-import { currentSessionToken, verifyPassword } from "@/lib/auth";
+import { currentSessionToken } from "@/lib/auth";
 import { disposableDatabaseUrl } from "@/lib/disposable-database-url";
+import { confirmFounderCredential } from "./founder-reauthentication";
 import { AdminInputError } from "./auth";
 
 type Review = { slot: number; choice: "APPROVE" | "REJECT"; reason: string; reviewedAt: string };
@@ -66,12 +67,7 @@ export async function founderAction(id: number, body: Record<string, unknown>) {
     if (operation === "EXECUTE")
       return (await db.query("SELECT founder_decision.apply_decision($1,$2,$3) AS result",[token,id,revision])).rows[0].result;
     const reason = textField(body.reason);
-    if (typeof body.password !== "string" || !body.password || body.password.length>1024)
-      throw new AdminInputError("Confirm your current password.");
-    const snapshot = (await db.query<{ password_hash:string; account_epoch:string }>(
-      "SELECT * FROM founder_decision.review_credential($1)",[token])).rows[0];
-    if (!snapshot || !await verifyPassword(body.password,snapshot.password_hash))
-      throw new AdminInputError("Current founder credentials required.",403);
+    const snapshot = await confirmFounderCredential(db,token,body.password);
     await db.query("SELECT founder_decision.review($1,$2,$3,$4,$5,$6,$7)",
       [token,id,revision,operation,reason,snapshot.password_hash,snapshot.account_epoch]);
     return { recorded: true };

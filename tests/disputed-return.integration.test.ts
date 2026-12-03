@@ -1,4 +1,4 @@
-import { founderFixture } from "./support/founder-fixture";
+import { associateFounder, founderFixture } from "./support/founder-fixture";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { test } from "node:test";
@@ -322,4 +322,23 @@ test("case-independent physical return", {timeout: 360000}, async t => {
     assert.deepEqual(await custody(first.id),original);
     assert.equal((await custody(next.id)).pickupAt,null);
   });
+  if (process.env.MRT_TEST_R07B_PROVISIONAL === "1") await t.test("departed alias completes an existing return during vacancy", async () => {
+    const {id} = await booking();
+    assert.equal((await acquire(id,await prepare(id))).status,200);
+    await associateFounder(db,renter.id,founders.one.person,true);
+    await db.query("SELECT founder_decision.depart($1,$2,$3)",[founders.one.association,"Fixture departure","fixture mandate"]);
+    assert.equal((await db.query("SELECT founder_decision.current_roster() AS roster")).rows[0].roster,null);
+    assert.equal((await stage(id,"return",renter.cookie,evidence())).status,401);
+    const login = await post("/api/auth/login","",{email:renter.email,password});
+    assert.equal(login.status,200);
+    renter.cookie = login.headers.get("set-cookie")!.split(";")[0];
+    const returning = meetupFixture(base,owner.cookie,renter.cookie);
+    await returning.arrivals(id,"RETURN");
+    assert.equal((await stage(id,"return",renter.cookie,evidence())).status,200);
+    const proof = await issue(id);
+    assert.equal((await scan(id,proof)).status,200);
+    assert.equal((await ack(id,proof.challengeId)).status,200);
+    assert.ok((await custody(id)).receivedAt);
+  });
+
 });

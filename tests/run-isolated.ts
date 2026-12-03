@@ -132,6 +132,7 @@ async function main() {
       "scoped-reads",
       "staff-migration",
       "staff-schema",
+      "founder-continuity",
       "founder-migration",
       "custody-integrity",
       "custody-migration",
@@ -172,6 +173,7 @@ async function main() {
           "scoped-reads": "tests/scoped-reads.test.ts",
           "staff-migration": "tests/staff-migration.test.ts",
           "staff-schema": "tests/staff-schema.test.ts",
+          "founder-continuity": "tests/founder-continuity.test.ts",
           "founder-migration": "tests/founder-migration.test.ts",
           "custody-integrity": "tests/custody-integrity.test.ts",
           "custody-migration": "tests/custody-migration.test.ts",
@@ -209,6 +211,14 @@ async function main() {
           "--config",
           "prisma7.config.ts",
         ]);
+      if (process.argv.includes("--r07b-provisional")) {
+        env.MRT_TEST_R07B_PROVISIONAL = "1";
+        const owner = await connectTestDatabaseTarget(url);
+        try {
+          await assertOwnedDatabase(owner,url,runId);
+          await owner.query(await readFile("scripts/r07b-continuity.provisional.sql","utf8"));
+        } finally { await owner.end(); }
+      }
       if (["--founder-decisions","--moderation","--disputed-return","--case-history","--support-workspace","--recovery-room","--rental-browser"].some(arg => process.argv.includes(arg))) {
         const owner = await connectTestDatabaseTarget(url);
         try {
@@ -231,7 +241,7 @@ async function main() {
           await run(["node_modules/next/dist/bin/next", "build"]);
           env.MRT_TEST_CAMERA_PRODUCTION = "1";
         }
-        if (["founder-migration","custody-integrity","local-ai-real","local-ai","support-staff","scoped-reads","staff-session","approval","execution-rehearsal","mfa","database-principals"].includes(legacyGroup??""))
+        if (["founder-continuity","founder-migration","custody-integrity","local-ai-real","local-ai","support-staff","scoped-reads","staff-session","approval","execution-rehearsal","mfa","database-principals"].includes(legacyGroup??""))
           await run(["--import", "./tests/support/server-boundary-loader.mjs", "--import", "tsx", "--test", standalone]);
         else await run(["node_modules/tsx/dist/cli.mjs", "--test", standalone]);
       } else {
