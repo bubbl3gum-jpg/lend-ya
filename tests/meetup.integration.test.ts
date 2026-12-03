@@ -1237,7 +1237,11 @@ test(
               },
             ],
           ] as [string, object][])
-            assert.equal((await op(rental2.id, name, owner, body)).status, 409);
+            // A case permits an eligible return arrival. The owner still cannot issue the renter's proof.
+            assert.equal((await op(rental2.id, name, owner, body)).status,
+              name === "checkin" ? 200 : name === "issue" ? 403 : 409, name);
+          assert.equal((await op(rental2.id, "issue", borrower, { purpose: "RETURN" })).status, 409,
+            "Return submission remains a prerequisite for the authorized issuer");
           assert.notEqual(
             (
               await op(rental2.id, "receipt", owner, {
