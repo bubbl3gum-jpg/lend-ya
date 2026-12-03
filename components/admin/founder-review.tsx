@@ -1,14 +1,19 @@
 "use client";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import type { FounderRevision } from "@/lib/admin/founder-decisions";
 
+const subscribeHydration = () => () => {};
+const clientReady = () => true;
+const serverNotReady = () => false;
+
 export function FounderReview({ endpoint, decision, slot }: { endpoint: string; decision: FounderRevision; slot: number }) {
+  const hydrated = useSyncExternalStore(subscribeHydration,clientReady,serverNotReady);
   const router = useRouter();
   const [message,setMessage] = useState("");
   const [busy,setBusy] = useState(false);
   const approved = decision.votes.some(v => v.slot===slot && v.choice==="APPROVE");
-  return <form className="mt-4 grid gap-3" onSubmit={async event => {
+  return <form method="post" className="mt-4 grid gap-3" onSubmit={async event => {
     event.preventDefault();
     const form = event.currentTarget;
     const operation = ((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement).value;
@@ -26,7 +31,7 @@ export function FounderReview({ endpoint, decision, slot }: { endpoint: string; 
     } catch {setMessage("The response was interrupted. Refresh the case to check its history.");}
     finally {setBusy(false);}
   }}>
-    <fieldset disabled={busy} className="grid gap-2">
+    <fieldset disabled={!hydrated || busy} className="grid gap-2">
       <label>Review reason<textarea name="reason" required maxLength={2000} className="block w-full rounded-lg border p-2"/></label>
       <label>Current password<input name="password" required autoComplete="current-password" type="password" className="block rounded-lg border p-2"/></label>
       <div className="flex flex-wrap gap-3">

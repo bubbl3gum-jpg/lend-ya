@@ -231,7 +231,7 @@ async function main() {
           await run(["node_modules/next/dist/bin/next", "build"]);
           env.MRT_TEST_CAMERA_PRODUCTION = "1";
         }
-        if (["custody-integrity","local-ai-real","local-ai","support-staff","scoped-reads","staff-session","approval","execution-rehearsal","mfa","database-principals"].includes(legacyGroup??""))
+        if (["founder-migration","custody-integrity","local-ai-real","local-ai","support-staff","scoped-reads","staff-session","approval","execution-rehearsal","mfa","database-principals"].includes(legacyGroup??""))
           await run(["--import", "./tests/support/server-boundary-loader.mjs", "--import", "tsx", "--test", standalone]);
         else await run(["node_modules/tsx/dist/cli.mjs", "--test", standalone]);
       } else {

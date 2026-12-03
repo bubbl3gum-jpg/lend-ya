@@ -3,6 +3,7 @@ BEGIN;
 -- SQL-managed, private action contract. No role or appointment is seeded.
 CREATE SCHEMA founder_decision;
 REVOKE ALL ON SCHEMA founder_decision FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 SET LOCAL search_path = pg_catalog, founder_decision;
 
 CREATE TABLE founder_decision.seat (
@@ -304,7 +305,7 @@ END $$;
 -- Preserve the R06 outcome predicates, including the conservative temporal
 -- restriction on resuming inspection for a return submitted during this case.
 CREATE FUNCTION founder_decision.apply_decision(credential text,case_id integer,decision_id uuid)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,founder_decision,pg_temp AS $$
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,founder_decision,public,pg_temp AS $$
 DECLARE d decision; c public."Dispute"; b public."Booking"; h public."Handoff"; r public."Return";
   actor record; x execution; first_id uuid; second_id uuid; next_status public."BookingStatus"; audit_id integer;
 BEGIN

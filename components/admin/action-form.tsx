@@ -32,7 +32,7 @@ export function AdminActionForm({
     <section className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5">
       <h2 className="text-lg font-semibold">{title}</h2>
       <p className="mt-2 text-sm text-slate-700">
-        This decision is persisted with your identity, time and required reason.
+        {dispute ? "A proposal records the exact finding, outcome and reason for independent review." : "This decision is persisted with your identity, time and required reason."}
         Existing evidence remains intact.
       </p>
       <form
