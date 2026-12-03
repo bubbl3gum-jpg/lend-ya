@@ -11,7 +11,7 @@ import {validatePrivatePhotos} from "../booking-evidence";
 import {RentalError} from "../rental-errors";
 import {logOperationalError} from "../operational-error";
 import {checklistFor,pixelHints,type DocumentationChecklist} from "../item-documentation/checklists";
-import {draftInput,emptyDraft,exactObject,confirmationReady,agreementAdapter,type DraftData} from "./contracts";
+import {studioDraftInput,emptyDraft,exactObject,confirmationReady,agreementAdapter,type DraftData} from "./contracts";
 export function studioEnabled(){return process.env.NODE_ENV==="development"&&process.env.HUSTLEN_ITEM_STUDIO==="owned-studio-only";}
 class Denied extends Error{constructor(public status:number,public code="UNAVAILABLE"){super(code);}}
 export async function studioActor(){
@@ -47,7 +47,7 @@ async function mutate(actor:Awaited<ReturnType<typeof studioActor>>,id:number,ex
   if(!d&&await tx.devItemDraft.count({where:{ownerId:actor.user.id}})>=30)throw new Denied(409,"LIMIT");
   await tx.$queryRaw`SELECT set_config('hustlen.item_studio','owned-studio-only',true),set_config('hustlen.item_actor',${String(actor.user.id)},true)`;
   const checklist=(d?.checklist??checklistFor(listing.category)) as unknown as DocumentationChecklist;
-  let data=input??draftInput(d?.data??emptyDraft());const revision=expected+1;
+  let data=input??studioDraftInput(d?.data??emptyDraft());const revision=expected+1;
   if(upload){
    if(!checklist.areas.some(a=>a.id===upload.areaId))throw new Denied(400,"INPUT");if(await tx.devItemPhoto.count({where:{listingId:id}})>=24)throw new Denied(409,"LIMIT");
    const photo=await tx.devItemPhoto.create({data:{id:randomUUID(),listingId:id,ownerId:actor.user.id,revision,areaId:upload.areaId,mimeType:upload.mimeType,data:upload.data,inputHash:upload.inputHash,storedHash:createHash("sha256").update(upload.data).digest("hex"),quality:upload.quality}});
@@ -85,7 +85,7 @@ export async function studioApi(request:Request){try{
   return reply(await mutate(actor,id,rev,"PHOTO",undefined,{areaId:String(f.get("areaId")),...photo,inputHash:createHash("sha256").update(raw).digest("hex"),quality:json({...hints,width:meta.width,height:meta.height,warnings:[...(Math.min(meta.width??0,meta.height??0)<640?["SMALL"]:[]),...hints.warnings]})}));
  }
  if(request.headers.get("content-type")!=="application/json")throw new Denied(400,"INPUT");let v:Record<string,unknown>,data:DraftData|undefined;
- try{const raw=await readJsonObject(request);v=exactObject(raw,raw?.action==="SAVE"?["action","listingId","expectedRevision","data"]:["action","listingId","expectedRevision","confirmed"]);if(!positive(v.listingId)||!Number.isInteger(v.expectedRevision)||Number(v.expectedRevision)<0||Number(v.expectedRevision)>200||!["SAVE","CONFIRM"].includes(v.action as string)||(v.action==="CONFIRM"&&v.confirmed!==true))throw Error("INPUT");if(v.action==="SAVE")data=draftInput(v.data);}catch{throw new Denied(400,"INPUT");}
+ try{const raw=await readJsonObject(request);v=exactObject(raw,raw?.action==="SAVE"?["action","listingId","expectedRevision","data"]:["action","listingId","expectedRevision","confirmed"]);if(!positive(v.listingId)||!Number.isInteger(v.expectedRevision)||Number(v.expectedRevision)<0||Number(v.expectedRevision)>200||!["SAVE","CONFIRM"].includes(v.action as string)||(v.action==="CONFIRM"&&v.confirmed!==true))throw Error("INPUT");if(v.action==="SAVE")data=studioDraftInput(v.data);}catch{throw new Denied(400,"INPUT");}
  return reply(await mutate(actor,Number(v.listingId),Number(v.expectedRevision),v.action as "SAVE"|"CONFIRM",data));
  }catch(e){if(e instanceof Denied)return reply({code:e.code},e.status);if(e instanceof RentalError)return reply({code:"INVALID_PHOTO"},e.status);logOperationalError("owned_item_studio",e);return reply({code:"UNAVAILABLE"},503);}}
 export async function studioPhoto(id:string){try{const a=await studioActor();if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id))throw new Denied(404);const p=await prisma.devItemPhoto.findFirst({where:{id,ownerId:a.user.id,listing:{ownerId:a.user.id}},select:{data:true,mimeType:true}});if(!p)throw new Denied(404);return new Response(new Uint8Array(p.data),{headers:{"Content-Type":p.mimeType,"Cache-Control":"private, no-store",Vary:"Cookie","X-Content-Type-Options":"nosniff","Cross-Origin-Resource-Policy":"same-origin","Content-Security-Policy":"default-src 'none'; sandbox"}});}catch(e){if(e instanceof Denied)return reply({code:e.code},e.status);logOperationalError("studio_photo",e);return reply({code:"UNAVAILABLE"},503);}}

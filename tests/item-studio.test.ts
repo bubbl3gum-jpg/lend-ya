@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {draftInput,emptyDraft,confirmationReady,agreementAdapter} from "../lib/item-studio/contracts";
+import {draftInput,studioDraftInput,emptyDraft,confirmationReady,agreementAdapter} from "../lib/item-studio/contracts";
 import {studioText} from "../lib/i18n/studio";
 test("durable draft inputs preserve distinct declaration/visibility states and reject forged authority",()=>{
  const data=emptyDraft();assert.deepEqual(draftInput(data),data);assert(!confirmationReady(data,["body"]));
@@ -11,4 +11,24 @@ test("durable draft inputs preserve distinct declaration/visibility states and r
 });
 test("agreement adapter never turns owner confirmation into rental agreement or custody proof",()=>{
  assert.deepEqual(agreementAdapter(),agreementAdapter());assert.equal(agreementAdapter().snapshot,null);assert.equal(agreementAdapter().creationAllowed,false);assert.equal(agreementAdapter().reason,"AGREEMENT_EXTENSION_REQUIRED");assert.deepEqual(Object.keys(studioText("en")),Object.keys(studioText("zh-TW")));
+});
+
+test("owner function instructions and explicit unknowns survive draft validation", () => {
+ const data = emptyDraft();
+ const functions = [
+  { name: " Viewfinder ", instructions: " Follow the manual. ", observation: "NOT_TESTED" },
+  { name: "Playback", instructions: "", observation: "UNKNOWN" },
+ ];
+ assert.deepEqual(studioDraftInput({ ...data, functions }).functions, [
+  { name: "Viewfinder", instructions: "Follow the manual.", observation: "NOT_TESTED" },
+  functions[1],
+ ]);
+ assert.equal(studioDraftInput(data).functions, undefined);
+ assert.throws(() => draftInput({ ...data, functions }), /INPUT/);
+ for (const invalid of [
+  [{ ...functions[0], name: " " }],
+  [{ ...functions[0], observation: "CERTIFIED_SAFE" }],
+  [{ ...functions[0], actorId: 1 }],
+  Array(9).fill(functions[0]),
+ ]) assert.throws(() => studioDraftInput({ ...data, functions: invalid }), /INPUT/);
 });
