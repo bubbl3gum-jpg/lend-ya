@@ -322,7 +322,7 @@ test("case-independent physical return", {timeout: 360000}, async t => {
     assert.deepEqual(await custody(first.id),original);
     assert.equal((await custody(next.id)).pickupAt,null);
   });
-  if (process.env.MRT_TEST_R07B_PROVISIONAL === "1") await t.test("departed alias completes an existing return during vacancy", async () => {
+  await t.test("departed alias completes an existing return during vacancy", async () => {
     const {id} = await booking();
     assert.equal((await acquire(id,await prepare(id))).status,200);
     await associateFounder(db,renter.id,founders.one.person,true);

@@ -170,7 +170,7 @@ test("operational rental-dispute-v1 decisions", {timeout:240000}, async t => {
     try {await expect.poll(async()=>{await db.query("SELECT pg_stat_clear_snapshot()");return (await db.query("SELECT count(*)::int n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'SELECT founder_decision.apply_decision%'")).rows[0].n;}).toBe(1);}
     finally {await db.query("COMMIT");}
     assert.equal((await pending).status,403);
-    assert.equal((await f.review(id,rev,f.second,"REJECT")).status,process.env.MRT_TEST_R07B_PROVISIONAL === "1" ? 401 : 403);
+    assert.equal((await f.review(id,rev,f.second,"REJECT")).status,401);
     assert.equal((await f.propose(id,payload)).status,403);
     assert.equal((await db.query('SELECT status FROM "Dispute" WHERE id=$1',[id])).rows[0].status,"OPEN");
   });

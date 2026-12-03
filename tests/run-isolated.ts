@@ -203,7 +203,7 @@ async function main() {
     else if (process.argv.includes("--migration"))
       await run(["node_modules/tsx/dist/cli.mjs", "tests/mrt-migration.ts"]);
     else {
-      if (!["founder-migration","custody-migration","recovery-room-migration","condition-claims-migration","rental-documentation-migration","password-change-migration","platform-settings-migration","announcements-migration","support-staff-migration","support-channel-migration","support-ticket-migration","admin-migration","meetup-migration","staff-migration","staff-session-migration","approval-migration","mfa-migration"].includes(legacyGroup??""))
+      if (!["founder-continuity","founder-migration","custody-migration","recovery-room-migration","condition-claims-migration","rental-documentation-migration","password-change-migration","platform-settings-migration","announcements-migration","support-staff-migration","support-channel-migration","support-ticket-migration","admin-migration","meetup-migration","staff-migration","staff-session-migration","approval-migration","mfa-migration"].includes(legacyGroup??""))
         await run([
           "node_modules/prisma/build/index.js",
           "migrate",
@@ -211,14 +211,6 @@ async function main() {
           "--config",
           "prisma7.config.ts",
         ]);
-      if (process.argv.includes("--r07b-provisional")) {
-        env.MRT_TEST_R07B_PROVISIONAL = "1";
-        const owner = await connectTestDatabaseTarget(url);
-        try {
-          await assertOwnedDatabase(owner,url,runId);
-          await owner.query(await readFile("scripts/r07b-continuity.provisional.sql","utf8"));
-        } finally { await owner.end(); }
-      }
       if (["--founder-decisions","--moderation","--disputed-return","--case-history","--support-workspace","--recovery-room","--rental-browser"].some(arg => process.argv.includes(arg))) {
         const owner = await connectTestDatabaseTarget(url);
         try {

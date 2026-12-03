@@ -1,5 +1,50 @@
 # CHECKPOINT 01 · R07B verification ledger
 
+## Deployment correction on Stephen’s branch
+
+Starting candidate `87ed90f4b11b092655025fdef50a668b3b9e76a5`. Prisma now discovers `prisma/migrations/20261203130000_founder_continuity/migration.sql`. Its SHA-256 equals the reviewed standalone script, `2e2f6c29f51cd2af88c677afcacf504bfd7a122d28965f45694099350b5acd8c`. Its Git blob is `9635c1838dc5c576e66fb5a1bc58e24da8e8373b`. The existing migrations retain their original contents. The unchanged grant SQL is now `scripts/r07b-grants.sql`, a separate explicit provisioning step for designated roles.
+
+Beyond the two file moves, the isolated runner drops its manual SQL switch, the founder HTTP and participant-return tests always assert the deployed behavior, and the populated-upgrade test uses Prisma for both versions. It materializes the migration inputs from accepted R07A Git commit `967672a74441f0941ba8dcc423743ada1d4d4d76`, deploys 35 migrations, then seeds synthetic founders, a case, physical handoff and reviews. It deploys the current chain through the repository config. Assertions cover preserved historical migration records, one finished R07B row, repeat deployment, preserved business records, and the absence of successor/synthetic-execution privileges for fixture roles before explicit provisioning. The operator runbook now describes the normal schema and separate grant steps.
+
+### Commands and outcomes
+
+PostgreSQL 17 ran in a new disposable container bound to loopback on port 32769. The fresh database used the repository’s synthetic ownership marker. From the checkout root:
+
+```sh
+export DATABASE_URL=postgres://postgres@127.0.0.1:32769/hustlen_test_correction_fresh
+npm run db:migrate
+node_modules/.bin/prisma migrate status --config prisma7.config.ts
+npm run db:migrate
+```
+
+Fresh deploy applied all 36 migrations. Status reported “Database schema is up to date!” and repeat deploy reported “No pending migrations to apply.” Before and after repeat, a sorted export of `id, migration_name, checksum, finished_at` from `"_prisma_migrations"` compared byte-for-byte equal across all 36 rows. The R07B row contained the SHA-256 above. The populated upgrade independently produced the same status and no-op result.
+
+Each command below used its own owned database. The runner provided the ownership marker and the individual application server where needed. The fresh-deploy DATABASE_URL above applied only to the preceding commands.
+
+```sh
+unset DATABASE_URL
+MRT_TEST_DATABASE_URL=postgres://postgres@127.0.0.1:32769/hustlen_test_correction_upgrade node_modules/.bin/tsx tests/run-isolated.ts --founder-continuity
+export MRT_BROWSER_PATH=/usr/bin/chromium
+MRT_TEST_DATABASE_URL=postgres://postgres@127.0.0.1:32769/hustlen_test_correction_founder_decisions node_modules/.bin/tsx tests/run-isolated.ts --founder-decisions
+MRT_TEST_DATABASE_URL=postgres://postgres@127.0.0.1:32769/hustlen_test_correction_disputed_return node_modules/.bin/tsx tests/run-isolated.ts --disputed-return
+MRT_TEST_DATABASE_URL=postgres://postgres@127.0.0.1:32769/hustlen_test_correction_founder_migration node_modules/.bin/tsx tests/run-isolated.ts --founder-migration
+npm run typecheck
+node_modules/.bin/eslint tests/founder-continuity.test.ts tests/founder-decisions.integration.test.ts tests/disputed-return.integration.test.ts tests/run-isolated.ts
+```
+
+| Suite | Passed / total | Run identifier |
+|---|---:|---|
+| Populated R07A → R07B, status, repeat deploy and restricted principals | 1 / 1 | f7c23410bd0f9ed14b46c54d |
+| Founder rental decisions | 7 / 7 | aadce9e51856b569086c3142 |
+| Disputed return, including the departed alias during vacancy | 15 / 15 | 974442f2580aa615118ab118 |
+| Historical R06 → R07A migration and principal fences | 1 / 1 | f48f583fafc8dffb5a3e1be2 |
+
+Type checking and targeted ESLint passed. All correction test runs passed on their first attempt. This verification covers the isolated Stephen branch and synthetic privileges. Combined 08A testing and both founders’ acceptance remain with central coordination.
+
+## Historical provisional candidate
+
+The remainder records the earlier candidate and its commands at `87ed90f`. Use the deployment correction above for the current branch.
+
 Implementation revision `7c82b1dce04f65a479bfc54f3b068e64954e05db`. Implementation tree `8006c403f693c289c09c7f3d3ad78ddc7cfce032`. Assignment and delivery branch: `feature/stephen/r07b-founder-continuity`. Central migration approval is pending. The proposed migration is kept outside Prisma's deployment directory. The runbook and six-part migration proposal are in [r07b-checkpoint.md](r07b-checkpoint.md).
 
 ## Preflight and sources

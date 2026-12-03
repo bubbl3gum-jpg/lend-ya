@@ -1,12 +1,36 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import test from "node:test";
 import type { Client } from "pg";
 import { hashPassword } from "../lib/auth";
 import { reviewSyntheticRequest } from "../lib/admin/founder-reauthentication";
 import { approvalFixtures } from "./support/approval-fixtures";
 import { connectTestDatabase, connectTestDatabaseTarget, testDatabaseUrl } from "./support/test-database";
+
+const r07a = "967672a74441f0941ba8dcc423743ada1d4d4d76";
+const continuity = "20261203130000_founder_continuity";
+
+function migrate(command: "deploy" | "status", config = "prisma7.config.ts") {
+  execFileSync(process.execPath, ["node_modules/prisma/build/index.js", "migrate", command, "--config", config],
+    { stdio: "inherit" });
+}
+
+// Materialize only the accepted Prisma inputs under the owned run directory.
+// Both deployments write genuine Prisma history to the same disposable database.
+async function deployAcceptedSchema() {
+  const base = path.join(process.env.MRT_TEST_ARTIFACT_DIR!, "r07a");
+  const files = execFileSync("git", ["ls-tree", "-r", "--name-only", r07a, "--",
+    "prisma7.config.ts", "prisma/schema.prisma", "prisma/migrations"], { encoding: "utf8" });
+  for (const relative of files.trim().split("\n")) {
+    const file = path.join(base, relative);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, execFileSync("git", ["show", r07a + ":" + relative]));
+  }
+  migrate("deploy", path.join(base, "prisma7.config.ts"));
+}
 
 test("populated founder upgrade, operator boundaries and synthetic decisions", async t => {
   const owner = await connectTestDatabase();
@@ -28,6 +52,13 @@ test("populated founder upgrade, operator boundaries and synthetic decisions", a
     roles.push({name,conn});
     return {name,conn};
   }
+  await deployAcceptedSchema();
+  const history = async () => (await owner.query(
+    'SELECT id, migration_name, checksum, finished_at, rolled_back_at FROM "_prisma_migrations" ORDER BY migration_name,id'
+  )).rows;
+  const originalHistory = await history();
+  assert.equal(originalHistory.at(-1)?.migration_name,"20261203120000_founder_rental_decisions");
+
   const operator = await login(), review = await login(), runtime = await login();
   async function grants(file: string) {
     const sql = (await readFile(file,"utf8")).split("\n").filter(line=>!line.startsWith("\\")).join("\n")
@@ -73,8 +104,24 @@ test("populated founder upgrade, operator boundaries and synthetic decisions", a
     return result;
   }
   const beforeUpgrade=await snapshot();
-  await owner.query(await readFile("scripts/r07b-continuity.provisional.sql","utf8"));
-  await grants("scripts/r07b-grants.provisional.sql");
+  migrate("deploy");
+  migrate("status");
+  const deployedHistory = await history();
+  const existingIds = new Set(originalHistory.map(row => row.id));
+  assert.deepEqual(deployedHistory.filter(row => existingIds.has(row.id)), originalHistory);
+  const applied = deployedHistory.filter(row => row.migration_name === continuity);
+  assert.equal(applied.length,1);
+  assert.ok(applied[0].finished_at && !applied[0].rolled_back_at);
+  migrate("deploy");
+  assert.deepEqual(await history(), deployedHistory);
+
+  for (const role of [operator,review,runtime]) {
+    const rights = await owner.query(
+      "SELECT has_function_privilege($1,'founder_decision.replace_founder(uuid,uuid,text)','EXECUTE') AS appoint, " +
+      "has_function_privilege($1,'founder_decision.demonstrate_sensitive(text,uuid)','EXECUTE') AS demonstrate", [role.name]);
+    assert.deepEqual(rights.rows,[{appoint:false,demonstrate:false}]);
+  }
+  await grants("scripts/r07b-grants.sql");
   assert.deepEqual(await roster(),original);
   assert.deepEqual(await snapshot(),beforeUpgrade);
 
