@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { expect } from "playwright/test";
 import sharp from "sharp";
@@ -82,6 +82,11 @@ test("case-independent physical return", {timeout: 360000}, async t => {
         await fixture.arrivals(id,"RETURN");
         assert.equal((await stage(id,"return",renter.cookie,evidence())).status,200);
         const original = await photos(id);assert.equal(original.length,1);assert.equal(original[0].uploaderId,renter.id);
+        const photoPath=base+`/api/bookings/${id}/evidence/${original[0].id}`;
+        const ownPhoto=await fetch(photoPath,{headers:{Cookie:renter.cookie}});
+        assert.equal(ownPhoto.status,200);assert.deepEqual(Buffer.from(await ownPhoto.arrayBuffer()),original[0].data);
+        const unrelated=await fetch(photoPath,{headers:{Cookie:admin.cookie}});
+        assert.ok([403,404].includes(unrelated.status));
         if(timing==="after submission") await open();
         let proof=await issue(id);
         const issued=await deadlines(proof.challengeId);
@@ -149,6 +154,40 @@ test("case-independent physical return", {timeout: 360000}, async t => {
       } finally {if(timing==="before submission") await db.query(`UPDATE "User" SET "accountStatus"='ACTIVE' WHERE id=$1`,[renter.id]);}
     });
   }
+  await t.test("historical return proof retains its original binding; fallback requires both acknowledgements",async()=>{
+    const {id}=await booking();
+    assert.equal((await acquire(id,await prepare(id))).status,200);
+    for(const actor of [owner,renter]){
+      assert.equal((await stage(id,"meetup/checkin",actor.cookie,{purpose:"RETURN",mode:"unavailable",reason:"DENIED",requestKey:randomUUID()})).status,200);
+    }
+    const fallback={purpose:"RETURN",reason:"Owned participants acknowledge unavailable location",acknowledged:true};
+    assert.equal((await stage(id,"meetup/fallback",owner.cookie,fallback)).status,200);
+    assert.equal((await stage(id,"return",renter.cookie,evidence())).status,409);
+    assert.equal((await stage(id,"meetup/fallback",renter.cookie,fallback)).status,200);
+    assert.equal((await stage(id,"return",renter.cookie,evidence())).status,200);
+    // A pre-context challenge populated with the original binding and an owned QR token.
+    const challengeId=randomUUID(),token=randomBytes(32).toString("hex");
+    await db.query(`INSERT INTO "MeetupChallenge" (id,"bookingId",purpose,"issuerId","issueKey","verifierId","bookingState","bookingVersion","bookingUpdatedAt",
+      "ownerCheckId","borrowerCheckId","fallbackId","tokenHash","codeHash","expiresAt")
+      SELECT $1,b.id,'RETURN',b."renterId",$2,b."ownerId",b.status::text,s."bookingVersion",b."updatedAt",
+      f."ownerCheckId",f."borrowerCheckId",f.id,$3,repeat('a',64),now()+interval '60 seconds'
+      FROM "Booking" b JOIN "MeetupSession" s ON s."bookingId"=b.id JOIN "MeetupFallback" f ON f."bookingId"=b.id AND f.purpose='RETURN' WHERE b.id=$4`,
+      [challengeId,randomUUID(),createHash("sha256").update(token).digest("hex"),id]);
+    const oldDeadline=await deadlines(challengeId);
+    const dispute=await stage(id,"dispute",owner.cookie,reason);assert.equal(dispute.status,201);
+    const caseId=(await dispute.json()).dispute.id;
+    assert.equal((await scan(id,{challengeId,qrPayload:`HUSTLEN1:${id}:RETURN:${challengeId}:${token}`})).status,409);
+    const stale=await issue(id),current=await issue(id);
+    assert.equal((await scan(id,stale)).status,409);
+    const bound=await deadlines(current.challengeId);
+    // The case was opened after submission. Its existing RESUME_INSPECTION outcome is eligible before receipt.
+    assert.equal((await post(`/api/admin/disputes/${caseId}/resolve`,admin.cookie,{outcome:"RESUME_INSPECTION",finding:"INSUFFICIENT_EVIDENCE",reason:"Owned historical return review"})).status,200);
+    assert.equal((await scan(id,current)).status,200);
+    assert.deepEqual((await deadlines(current.challengeId)).expiresAt,bound.expiresAt);
+    assert.equal((await ack(id,current.challengeId)).status,200);
+    assert.equal((await custody(id)).receiptProvenance,"REDUCED_LOCATION");
+    assert.deepEqual(await deadlines(challengeId),oldDeadline);
+  });
   await t.test("competing accepted reservations serialize at acquisition",async()=>{
     const first=await booking(), second=await booking(first.listing,3);
     const bookings=[first,second],proofs=await Promise.all(bookings.map(b=>prepare(b.id)));
