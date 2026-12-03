@@ -23,13 +23,15 @@ CREATE TABLE founder_decision.revocation (
 );
 CREATE TABLE founder_decision.evidence (
   dispute integer PRIMARY KEY REFERENCES public."Dispute" ON DELETE CASCADE,
-  revision bigint NOT NULL DEFAULT 0 CHECK (revision >= 0)
+  revision bigint NOT NULL DEFAULT 0 CHECK (revision >= 0),
+  source_table name NOT NULL DEFAULT 'Dispute'
 );
 CREATE TABLE founder_decision.authority_change (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   account integer NOT NULL,
   session_id integer,
   cause text NOT NULL,
+  database_actor name NOT NULL DEFAULT session_user,
   changed_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX ON founder_decision.authority_change (account, session_id, id DESC);
@@ -49,6 +51,13 @@ CREATE TABLE founder_decision.decision (
   notes text CHECK (length(notes)<=2000),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   UNIQUE(dispute,revision)
+);
+CREATE TABLE founder_decision.invalidation (
+  decision uuid PRIMARY KEY REFERENCES founder_decision.decision,
+  evidence_revision bigint NOT NULL,
+  source_table name NOT NULL,
+  database_actor name NOT NULL DEFAULT session_user,
+  invalidated_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE TABLE founder_decision.vote (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -78,7 +87,7 @@ BEGIN
   RAISE EXCEPTION 'Immutable founder authorization history' USING ERRCODE='23514';
 END $$;
 DO $$ DECLARE tbl text; BEGIN
-  FOREACH tbl IN ARRAY ARRAY['seat','revocation','authority_change','decision','vote','execution'] LOOP
+  FOREACH tbl IN ARRAY ARRAY['seat','revocation','authority_change','decision','invalidation','vote','execution'] LOOP
     EXECUTE format('CREATE TRIGGER immutable BEFORE UPDATE OR DELETE ON founder_decision.%I FOR EACH ROW EXECUTE FUNCTION founder_decision.immutable()',tbl);
     EXECUTE format('CREATE TRIGGER no_truncate BEFORE TRUNCATE ON founder_decision.%I FOR EACH STATEMENT EXECUTE FUNCTION founder_decision.immutable()',tbl);
   END LOOP;
@@ -132,12 +141,25 @@ CREATE TRIGGER founder_account_change AFTER UPDATE ON public."User" FOR EACH ROW
 CREATE TRIGGER founder_session_change AFTER UPDATE OR DELETE ON public."AuthSession" FOR EACH ROW
   EXECUTE FUNCTION founder_decision.record_authority_change();
 
+CREATE FUNCTION founder_decision.invalidate_evidence() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,founder_decision,pg_temp AS $$
+BEGIN
+  INSERT INTO invalidation(decision,evidence_revision,source_table)
+    SELECT d.id,NEW.revision,NEW.source_table FROM decision d
+    WHERE d.dispute=NEW.dispute AND d.evidence_revision=OLD.revision
+      AND NOT EXISTS(SELECT FROM execution x WHERE x.decision=d.id)
+    ON CONFLICT(decision) DO NOTHING;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER founder_evidence_invalidated AFTER UPDATE OF revision ON founder_decision.evidence
+  FOR EACH ROW EXECUTE FUNCTION founder_decision.invalidate_evidence();
+
 INSERT INTO founder_decision.evidence(dispute) SELECT id FROM public."Dispute" WHERE status='OPEN';
 CREATE FUNCTION founder_decision.case_change() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,founder_decision,pg_temp AS $$
 BEGIN
   IF NEW.status='OPEN' THEN
-    INSERT INTO evidence(dispute) VALUES(NEW.id) ON CONFLICT(dispute) DO UPDATE SET revision=evidence.revision+1;
+    INSERT INTO evidence(dispute) VALUES(NEW.id) ON CONFLICT(dispute) DO UPDATE SET revision=evidence.revision+1,source_table=TG_TABLE_NAME;
   END IF;
   RETURN NULL;
 END $$;
@@ -151,12 +173,12 @@ BEGIN
   IF TG_TABLE_NAME='Booking' THEN
     old_key:=OLD.id; new_key:=NEW.id;
   ELSIF TG_ARGV[0]='case' THEN
-    UPDATE evidence SET revision=revision+1 WHERE dispute IN (OLD."disputeId",NEW."disputeId");
+    UPDATE evidence SET revision=revision+1,source_table=TG_TABLE_NAME WHERE dispute IN (OLD."disputeId",NEW."disputeId");
     RETURN NULL;
   ELSE
     old_key:=OLD."bookingId"; new_key:=NEW."bookingId";
   END IF;
-  UPDATE evidence e SET revision=revision+1 FROM public."Dispute" d
+  UPDATE evidence e SET revision=revision+1,source_table=TG_TABLE_NAME FROM public."Dispute" d
     WHERE e.dispute=d.id AND d.status='OPEN' AND d."bookingId" IN (old_key,new_key);
   RETURN NULL;
 END $$;
@@ -164,11 +186,20 @@ CREATE TRIGGER founder_booking_fact AFTER UPDATE ON public."Booking" FOR EACH RO
  WHEN ((to_jsonb(OLD)-'updatedAt') IS DISTINCT FROM (to_jsonb(NEW)-'updatedAt'))
  EXECUTE FUNCTION founder_decision.booking_fact_change();
 DO $$ DECLARE tbl text; BEGIN
-  FOREACH tbl IN ARRAY ARRAY['Handoff','Return','MeetupSession','MeetupCheckIn','MeetupFallback','MeetupChallenge','MeetupEvent','BookingEvidencePhoto','DevConditionClaim','DevConditionEvent','DevRecoveryProposal'] LOOP
+  FOREACH tbl IN ARRAY ARRAY['Handoff','Return','MeetupSession','MeetupCheckIn','MeetupFallback','MeetupChallenge','MeetupEvent','BookingEvidencePhoto','DevRecoveryProposal'] LOOP
     EXECUTE format('CREATE TRIGGER founder_evidence_change AFTER INSERT OR UPDATE OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION founder_decision.booking_fact_change(%L)',tbl,
       CASE WHEN tbl IN ('DevConditionClaim','DevConditionEvent','DevRecoveryProposal') THEN 'case' ELSE 'booking' END);
   END LOOP;
 END $$;
+
+-- Claim head revision also advances for notice views. Original claim content
+-- is immutable. Only creation and substantive events change decision evidence.
+CREATE TRIGGER founder_claim_created AFTER INSERT ON public."DevConditionClaim" FOR EACH ROW
+  EXECUTE FUNCTION founder_decision.booking_fact_change('case');
+CREATE TRIGGER founder_claim_statement AFTER INSERT ON public."DevConditionEvent" FOR EACH ROW
+  WHEN (NEW.kind <> 'NOTICE_VIEWED') EXECUTE FUNCTION founder_decision.booking_fact_change('case');
+CREATE TRIGGER founder_recovery_statement AFTER INSERT ON public."DevRecoveryEvent" FOR EACH ROW
+  WHEN (NEW.kind NOT IN ('NOTICE_VIEWED','OPENED')) EXECUTE FUNCTION founder_decision.booking_fact_change('case');
 
 -- All operation parameters originate at the trusted service. The actor is always
 -- derived from the presented bearer credential, never a supplied founder/slot.

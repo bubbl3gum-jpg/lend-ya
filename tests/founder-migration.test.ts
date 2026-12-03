@@ -41,7 +41,11 @@ test("populated R06 upgrade and non-owner principal fences",async t=>{
   await db.query(`INSERT INTO "AdminAuditLog"("adminId",action,"targetType","targetId",reason,"previousState","newState")
     VALUES($1,'DISPUTE_RESOLVED','DISPUTE',$2,'Original historical explanation','{}','{}')`,[one.userId,ids[0].id]);
   const tables=["User","StaffPerson","StaffAccountAssociation","StaffChangeRequest","StaffChangeTransition","StaffSessionBinding","Booking","Dispute","Handoff","Return","RentalCustody","MeetupChallenge","MeetupEvent","BookingEvidencePhoto","AdminAuditLog"];
-  async function snapshot(){return Promise.all(tables.map(async table=>(await db.query('SELECT to_jsonb(t) AS row FROM "'+table+'" t ORDER BY 1')).rows));}
+  async function snapshot(){
+    const records=[];
+    for(const table of tables) records.push((await db.query('SELECT to_jsonb(t) AS row FROM "'+table+'" t ORDER BY 1')).rows);
+    return records;
+  }
   const before=await snapshot();
   await db.query(await readFile("prisma/migrations/20261203120000_founder_rental_decisions/migration.sql","utf8"));
   assert.deepEqual(await snapshot(),before);

@@ -195,7 +195,7 @@ test(
           const triggers = (
             await db.query(
               `SELECT c.relname,t.tgname,pg_get_triggerdef(t.oid) AS definition FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid WHERE NOT t.tgisinternal AND c.relname=ANY($1::text[]) ORDER BY c.relname,t.tgname`,
-              [tables],
+              [[...tables,...oldTriggers.map(t => t.relname)]],
             )
           ).rows;
           assert.deepEqual(triggers, oldTriggers);

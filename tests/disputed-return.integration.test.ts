@@ -164,6 +164,36 @@ test("case-independent physical return", {timeout: 360000}, async t => {
       } finally {if(timing==="before submission") await db.query(`UPDATE "User" SET "accountStatus"='ACTIVE' WHERE id=$1`,[renter.id]);}
     });
   }
+  await t.test("receipt and two-founder execution retain one coherent ordering",async()=>{
+    const {id}=await booking();
+    assert.equal((await acquire(id,await prepare(id))).status,200);
+    await fixture.arrivals(id,"RETURN");
+    assert.equal((await stage(id,"return",renter.cookie,evidence())).status,200);
+    const proof=await issue(id);
+    assert.equal((await scan(id,proof)).status,200);
+    const originalDeadlines=await deadlines(proof.challengeId),originalPhotos=await photos(id);
+    const opened=await stage(id,"dispute",owner.cookie,reason);
+    assert.equal(opened.status,201);
+    const caseId=(await opened.json()).dispute.id;
+    const payload={outcome:"RESUME_INSPECTION",finding:"INSUFFICIENT_EVIDENCE",reason:"Review recorded return evidence"};
+    const proposed=await founders.propose(caseId,payload);
+    assert.equal(proposed.status,200);const revision=(await proposed.json()).id;
+    for(const actor of [founders.first,founders.second]) assert.equal((await founders.review(caseId,revision,actor)).status,200);
+    const [receipt,execution]=await Promise.all([ack(id,proof.challengeId),founders.execute(caseId,revision)]);
+    assert.equal(receipt.status,200);
+    assert.ok([200,409].includes(execution.status));
+    const received=(await custody(id)).receivedAt;
+    assert.ok(received);
+    if(execution.status===409){
+      assert.equal((await custody(id)).openCase,true);
+      assert.equal((await founders.execute(caseId,revision)).status,409);
+      assert.equal((await founders.resolve(caseId,payload)).status,200);
+    }
+    assert.deepEqual((await custody(id)).receivedAt,received);
+    assert.equal((await custody(id)).openCase,false);
+    assert.deepEqual(await deadlines(proof.challengeId),originalDeadlines);
+    assert.deepEqual(await photos(id),originalPhotos);
+  });
   await t.test("historical return proof retains its original binding; fallback requires both acknowledgements",async()=>{
     const {id}=await booking();
     assert.equal((await acquire(id,await prepare(id))).status,200);

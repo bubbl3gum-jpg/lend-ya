@@ -69,6 +69,8 @@ test("operational rental-dispute-v1 decisions", {timeout:240000}, async t => {
     await db.query('UPDATE "Dispute" SET description=$2 WHERE id=$1',[id,"Changed statement"]);
     await db.query('UPDATE "Dispute" SET description=$2 WHERE id=$1',[id,"Original statement"]);
     assert.equal((await f.execute(id,rev)).status,409);
+    const invalidation=await db.query("SELECT source_table FROM founder_decision.invalidation WHERE decision=$1",[rev]);
+    assert.deepEqual(invalidation.rows,[{source_table:"Dispute"}]);
     const revised=await f.propose(id,{...payload,reason:"Revised statement"});assert.equal(revised.status,200);
     assert.equal((await f.execute(id,(await revised.json()).id)).status,409);
     assert.equal((await f.execute(id,rev)).status,409);
