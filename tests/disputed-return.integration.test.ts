@@ -134,7 +134,7 @@ test("case-independent physical return", {timeout: 360000}, async t => {
             await staff.addCookies([{name:"p2p_session",value:admin.cookie.split("=")[1],url:base}]);
             const detail=await staff.newPage();
             await detail.goto(base+`/admin/bookings/${id}`);
-            await expect(detail.getByLabel("Investigation context")).toContainText("inspection pending");
+            await expect(detail.getByRole("region",{name:"Investigation context",exact:true})).toContainText("inspection pending");
           } finally {await browser.close();}
         } else assert.equal((await ack(id,proof.challengeId)).status,200);
         const recorded=(await custody(id)).receivedAt;assert.ok(recorded);
@@ -280,7 +280,7 @@ test("case-independent physical return", {timeout: 360000}, async t => {
       await staff.addCookies([{name:"p2p_session",value:admin.cookie.split("=")[1],url:base}]);
       const detail=await staff.newPage();
       await detail.goto(base+`/admin/listings/${first.listing}?wbCategory=LISTING_REVIEW`);
-      await expect(detail.getByLabel("Investigation context")).toContainText("Physical custody evidence requires review");
+      await expect(detail.getByRole("region",{name:"Investigation context",exact:true})).toContainText("Physical custody evidence requires review");
     } finally {await browser.close();}
     assert.deepEqual(await custody(first.id),original);
     assert.equal((await custody(next.id)).pickupAt,null);
