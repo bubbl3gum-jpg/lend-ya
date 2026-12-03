@@ -18,6 +18,18 @@ export async function rentalCustody(db: Reader, id: number) {
   return row;
 }
 
+/** The caller owns the acquiring booking lock in a READ COMMITTED transaction. */
+export async function requirePickupAvailability(tx: Prisma.TransactionClient, booking: {id: number; listingId: number}) {
+  await tx.$queryRaw`SELECT id FROM "Listing" WHERE id=${booking.listingId} FOR UPDATE`;
+  // Separate statement: see custody committed by the preceding listing-lock holder.
+  const [holds] = await tx.$queryRaw<{ custody: boolean; review: boolean }[]>`
+    SELECT COALESCE(bool_or(ambiguous OR ("pickupAt" IS NOT NULL AND "receivedAt" IS NULL)), false) AS custody,
+           COALESCE(bool_or("openCase" OR status IN ('INSPECTION','DISPUTED')), false) AS review
+    FROM "RentalCustody" WHERE "listingId"=${booking.listingId} AND "bookingId"<>${booking.id}`;
+  if (holds.custody) throw new RentalError("Pickup unavailable: the item has outstanding or uncertain physical custody.");
+  if (holds.review) throw new RentalError("Pickup unavailable while the item is under review.");
+}
+
 export function returnPhase(c: RentalCustody) {
   if (c.ambiguous || !c.pickupAt || c.receivedAt) return null;
   if (c.status === "DISPUTED" && c.openCase) return c.submitted ? "RETURN_PENDING" : "IN_USE";

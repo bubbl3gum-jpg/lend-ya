@@ -1,4 +1,4 @@
-import { rentalCustody, returnPhase } from "./rental-custody";
+import { requirePickupAvailability, rentalCustody, returnPhase } from "./rental-custody";
 import { digest, requireStageArrivals, requireMeetupReceipt, replayReceipt } from "@/lib/meetup/service";
 import { requireActiveAccounts } from "@/lib/marketplace-permissions";
 import type { Prisma } from "@prisma/client";
@@ -12,6 +12,13 @@ export async function submitRentalStage(
   action: "handoff" | "return" | "inspection",
   submission: RentalSubmission,
 ) {
+  // Preserve the replay wire representation, but hash photo bytes before taking locks.
+  const completionHash = action === "handoff" ? digest(JSON.stringify({
+    ...submission,
+    photos: submission.photos.map(photo => ({
+      mimeType: photo.mimeType, hash: digest(Buffer.from(photo.data).toString("base64")),
+    })),
+  })) : "";
   return prisma.$transaction(async (transaction) => {
     // All lifecycle writers coordinate on the authoritative Booking row.
     await transaction.$queryRaw`SELECT id FROM "Booking" WHERE id = ${bookingId} FOR UPDATE`;
@@ -26,7 +33,6 @@ export async function submitRentalStage(
     if (!booking) throw new RentalError("Booking not found.", 404);
     if (userId !== booking.ownerId && userId !== booking.renterId)
       throw new RentalError("Participants only.", 403);
-    const completionHash=digest(JSON.stringify({...submission,photos:submission.photos.map(p=>({mimeType:p.mimeType,hash:digest(Buffer.from(p.data).toString("base64"))}))}));
     if(action==="handoff"&&await replayReceipt(transaction,booking,userId,"PICKUP",submission.meetupChallengeId,completionHash))return {status:booking.status,replayed:true};
     const savePhotos = async (stage: string) => {
       const urls: string[] = [];
@@ -108,12 +114,7 @@ export async function submitRentalStage(
           "The handoff is missing a valid owner confirmation or is already confirmed.",
         );
       if (booking.disputes.length) throw new RentalError("A pending case prevents pickup.");
-      // READ COMMITTED gives the sibling read a new snapshot after the listing lock grants.
-      await transaction.$queryRaw`SELECT id FROM "Listing" WHERE id=${booking.listingId} FOR UPDATE`;
-      const conflicts = await transaction.$queryRaw<{busy:boolean}[]>`
-        SELECT EXISTS(SELECT FROM "RentalCustody" WHERE "listingId"=${booking.listingId}
-          AND "bookingId"<>${bookingId} AND ("pickupAt" IS NOT NULL OR ambiguous) AND "receivedAt" IS NULL) AS busy`;
-      if (conflicts[0].busy) throw new RentalError("Pickup unavailable: the item has outstanding or uncertain physical custody.");
+      await requirePickupAvailability(transaction, booking);
       await requireMeetupReceipt(transaction,booking,userId,"PICKUP",submission,completionHash);
       const photos = await savePhotos("HANDOFF_BORROWER");
       await transaction.handoff.update({
