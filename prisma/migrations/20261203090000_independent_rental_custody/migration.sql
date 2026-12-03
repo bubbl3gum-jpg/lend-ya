@@ -101,12 +101,12 @@ WITH facts AS (
   ) proof
 ), pickup AS (
   SELECT *, CASE WHEN bilateral AND NOT enrolled THEN historical_pickup
-    WHEN bilateral AND pickup_completions=1 AND pickup_acks=1 THEN pickup_at END AS "pickupAt"
+    WHEN enrolled AND bilateral AND pickup_completions=1 AND pickup_acks=1 THEN pickup_at END AS "pickupAt"
   FROM facts
 ), receipt AS (
   SELECT *, CASE WHEN "pickupAt" IS NOT NULL AND submitted THEN CASE
-    WHEN NOT enrolled AND bilateral_return THEN historical_return
-    WHEN return_completions=1 AND return_acks=1 AND receipt_at>="pickupAt" THEN receipt_at END END AS "receivedAt"
+    WHEN NOT enrolled AND bilateral_return AND historical_return>="pickupAt" THEN historical_return
+    WHEN enrolled AND return_completions=1 AND return_acks=1 AND receipt_at>="pickupAt" THEN receipt_at END END AS "receivedAt"
   FROM pickup
 )
 SELECT "bookingId","listingId",status,enrolled,prepared,submitted,open_case AS "openCase",inspected,
@@ -117,6 +117,6 @@ SELECT "bookingId","listingId",status,enrolled,prepared,submitted,open_case AS "
   (("pickupAt" IS NULL AND (COALESCE(pickup_claim,false) OR pickup_completions>0 OR pickup_acks>0 OR has_return
       OR status IN ('IN_USE','RETURN_PENDING','INSPECTION','COMPLETED','ADMIN_CLOSED')))
    OR ("receivedAt" IS NULL AND (return_completions>0 OR return_acks>0 OR status IN ('COMPLETED','ADMIN_CLOSED') OR inspected))
-   OR (has_return AND NOT submitted)) AS ambiguous
+   OR (has_return AND NOT submitted) OR (status='DISPUTED') <> open_case) AS ambiguous
 FROM receipt;
 COMMIT;

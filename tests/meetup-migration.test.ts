@@ -213,11 +213,13 @@ test("additive meetup migration preserves every populated pre-existing table and
       { env: process.env });
     for (const table of allTables) {
       const projection = table === "Booking"
-        ? "to_jsonb(t)-ARRAY['documentationContextId','documentationAcknowledgedAt','documentationAcceptedAt']"
-        : "to_jsonb(t)";
+        ? "to_jsonb(t)-ARRAY['documentationContextId','documentationAcknowledgedAt','documentationAcceptedAt','returnVerificationRevision']"
+        : table === "MeetupChallenge" ? "to_jsonb(t)-'returnContext'" : "to_jsonb(t)";
       assert.deepEqual((await db.query(`SELECT ${projection} AS row FROM "${table}" t ORDER BY ${projection}::text`)).rows,
         beforeTail.get(table), `${table} historical values preserved across remaining migrations`);
     }
+    assert.equal((await db.query('SELECT FROM "Booking" WHERE "returnVerificationRevision"<>0')).rowCount, 0);
+    assert.equal((await db.query('SELECT FROM "MeetupChallenge" WHERE "returnContext" IS NOT NULL')).rowCount, 0);
     const historicalBookings = (await db.query('SELECT "documentationContextId","documentationAcknowledgedAt","documentationAcceptedAt" FROM "Booking"')).rows;
     assert.equal(historicalBookings.length, 2);
     for (const row of historicalBookings)

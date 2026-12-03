@@ -43,8 +43,13 @@ export async function getTrustProfile(userId: number) {
       },
     },
   });
+  const custody = await prisma.$queryRaw<{bookingId:number; pickupAt:Date|null; receivedAt:Date|null}[]>`
+    SELECT c."bookingId",c."pickupAt",c."receivedAt" FROM "RentalCustody" c JOIN "Booking" b ON b.id=c."bookingId"
+    WHERE b."ownerId"=${userId} OR b."renterId"=${userId}`;
+  const byBooking = new Map(custody.map(row => [row.bookingId,row]));
   const bookings = bookingRows.map((b) => ({
     ...b,
+    custody: byBooking.get(b.id),
     dispute: b.disputes[0] ?? null,
   }));
   const reviews = await prisma.verifiedReview.findMany({
@@ -76,12 +81,11 @@ export async function getTrustProfile(userId: number) {
     const returns = eligible.filter(
       (b) => b.return?.confirmedAt && b.return.conditionConfirmed,
     );
-    const timed = role === "renter" ? returns : handoffs;
-    const onTime = timed.filter((b) =>
-      role === "renter"
-        ? b.return!.timestamp <= b.endAt
-        : b.handoff!.timestamp <= b.startAt,
-    ).length;
+    const timed = eligible.flatMap(b => {
+      const at = role === "renter" ? b.custody?.receivedAt : b.custody?.pickupAt;
+      return at ? [at <= (role === "renter" ? b.endAt : b.startAt)] : [];
+    });
+    const onTime = timed.filter(Boolean).length;
     const roleReviews = reviews.filter((r) =>
       completed.some((b) => b.id === r.bookingId),
     );

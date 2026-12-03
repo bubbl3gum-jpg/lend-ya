@@ -129,6 +129,7 @@ async function main() {
       "scoped-reads",
       "staff-migration",
       "staff-schema",
+      "custody-migration",
       "meetup-migration",
       "meetup",
       "chat",
@@ -166,6 +167,7 @@ async function main() {
           "scoped-reads": "tests/scoped-reads.test.ts",
           "staff-migration": "tests/staff-migration.test.ts",
           "staff-schema": "tests/staff-schema.test.ts",
+          "custody-migration": "tests/custody-migration.test.ts",
           "meetup-migration": "tests/meetup-migration.test.ts",
           meetup: "tests/meetup.integration.test.ts",
           chat: "tests/chat.integration.test.ts",
@@ -192,7 +194,7 @@ async function main() {
     else if (process.argv.includes("--migration"))
       await run(["node_modules/tsx/dist/cli.mjs", "tests/mrt-migration.ts"]);
     else {
-      if (!["recovery-room-migration","condition-claims-migration","rental-documentation-migration","password-change-migration","platform-settings-migration","announcements-migration","support-staff-migration","support-channel-migration","support-ticket-migration","admin-migration","meetup-migration","staff-migration","staff-session-migration","approval-migration","mfa-migration"].includes(legacyGroup??""))
+      if (!["custody-migration","recovery-room-migration","condition-claims-migration","rental-documentation-migration","password-change-migration","platform-settings-migration","announcements-migration","support-staff-migration","support-channel-migration","support-ticket-migration","admin-migration","meetup-migration","staff-migration","staff-session-migration","approval-migration","mfa-migration"].includes(legacyGroup??""))
         await run([
           "node_modules/prisma/build/index.js",
           "migrate",
@@ -349,6 +351,8 @@ async function main() {
           await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/admin-support.integration.test.ts"]);
         else if (process.argv.includes("--case-history"))
           await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/admin-case-history.integration.test.ts"]);
+        else if (process.argv.includes("--disputed-return"))
+          await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/disputed-return.integration.test.ts"]);
         else if (process.argv.includes("--workbench"))
           await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/admin-workbench.integration.test.ts"]);
         else if (process.argv.includes("--admin-own-session"))

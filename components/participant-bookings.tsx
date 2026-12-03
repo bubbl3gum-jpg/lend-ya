@@ -50,7 +50,7 @@ export function ParticipantBookings({ bookings, currentUserId, role }: {
                     </p>
                     {role === "owner" && booking.status === "PENDING" && !booking.documentationContextId ? (
                       <div className="mt-3">
-                        <BookingActions bookingId={booking.id} currentUserId={currentUserId} ownerId={booking.ownerId} renterId={booking.renterId} status={booking.status}
+                        <BookingActions physicalStage={booking.status} bookingId={booking.id} currentUserId={currentUserId} ownerId={booking.ownerId} renterId={booking.renterId} status={booking.status}
                           meetupRequired={!!booking.meetup} automaticMeetup={!!booking.meetup?.events.length} />
                       </div>
                     ) : null}

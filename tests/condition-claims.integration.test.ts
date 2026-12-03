@@ -1,3 +1,4 @@
+import { historicalMeetupProof } from "./support/historical-meetup-proof";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID,createHash} from "node:crypto";
@@ -19,13 +20,15 @@ test("13B-R1 real persisted claim, recipient notice and response preserve return
  const image=await sharp({create:{width:800,height:800,channels:3,background:{r:125,g:110,b:90}}}).png().toBuffer();
  async function rental(hours=1,verified=true,existingId?:number){const id=existingId??(await db.query(`INSERT INTO "Booking"("listingId","ownerId","renterId","meetingStationId","startAt","endAt",status,"totalPrice","updatedAt")VALUES($1,$2,$3,$4,NOW()-interval '3 days',NOW()-interval '1 day','INSPECTION',10,NOW())RETURNING id`,[listing,owner.id,borrower.id,station])).rows[0].id;
  if(existingId)await db.query(`UPDATE "Booking" SET status='INSPECTION' WHERE id=$1`,[id]);
- await db.query(`INSERT INTO "Handoff"("bookingId","performedBy","confirmedBy","conditionConfirmed","ownerConditionConfirmed","confirmedAt","updatedAt")VALUES($1,$2,$3,true,true,NOW()-interval '2 days',NOW())`,[id,owner.id,borrower.id]);await db.query(`INSERT INTO "Return"("bookingId","initiatedBy","returnConfirmed","updatedAt")VALUES($1,$2,true,NOW())`,[id,borrower.id]);
+ await db.query(`INSERT INTO "Handoff"("bookingId","performedBy","confirmedBy","conditionConfirmed","ownerConditionConfirmed","confirmedAt","updatedAt","timestamp")VALUES($1,$2,$3,true,true,NOW()-interval '2 days',NOW(),NOW()-interval '4 days')`,[id,owner.id,borrower.id]);await db.query(`INSERT INTO "Return"("bookingId","initiatedBy","returnConfirmed","updatedAt","timestamp")VALUES($1,$2,true,NOW(),NOW()-interval '30 hours')`,[id,borrower.id]);
  if(verified){if(existingId) {
  // API creation already enrolled this owned fixture. Keep and verify it; do not recreate or overwrite it.
  assert.deepEqual((await db.query('SELECT "enabledBy" FROM "MeetupSession" WHERE "bookingId"=$1',[id])).rows,[{enabledBy:owner.id}]);
  assert.equal((await db.query(`SELECT 1 FROM "MeetupEvent" WHERE "bookingId"=$1 AND kind='NEW_BOOKING_VERIFICATION'`,[id])).rowCount,1);
  } else { await db.query('INSERT INTO "MeetupSession"("bookingId","enabledBy")VALUES($1,$2)',[id,owner.id]); }
- const check=[];for(const a of [owner,borrower])check.push((await db.query(`INSERT INTO "MeetupCheckIn"("bookingId","userId",purpose,role,outcome,reason,"policyVersion","requestKey","requestHash","expiresAt")VALUES($1,$2,'RETURN',$3,'VERIFIED','LOCATION','synthetic-fixture',$4,repeat('a',64),NOW()+interval '1 hour')RETURNING id`,[id,a.id,a===owner?"OWNER":"BORROWER",randomUUID()])).rows[0].id);const challenge=randomUUID();await db.query(`INSERT INTO "MeetupChallenge"(id,"bookingId",purpose,"issuerId","issueKey","verifierId","bookingState","bookingVersion","bookingUpdatedAt","ownerCheckId","borrowerCheckId","tokenHash","codeHash","expiresAt","consumedAt","completedAt","completionHash")VALUES($1,$2,'RETURN',$3,$4,$5,'INSPECTION',0,NOW(),$6,$7,repeat('a',64),repeat('b',64),NOW()+interval '1 hour',NOW(),NOW()-($8*interval '1 hour'),repeat('c',64))`,[challenge,id,borrower.id,randomUUID(),owner.id,...check,hours]);await db.query(`INSERT INTO "MeetupEvent"("bookingId","actorId",purpose,kind,"challengeId")VALUES($1,$2,'RETURN','PHYSICAL_RECEIPT_ACK',$3)`,[id,owner.id,challenge]);}
+ await historicalMeetupProof(db,id,owner.id,borrower.id,"PICKUP",new Date(Date.now()-48*3600000));
+ await historicalMeetupProof(db,id,owner.id,borrower.id,"RETURN",new Date(Date.now()-hours*3600000));
+ }
  const photo=randomUUID();await db.query('INSERT INTO "BookingEvidencePhoto"(id,"bookingId","uploaderId",stage,"mimeType",data)VALUES($1,$2,$3,\'HANDOFF_OWNER\',\'image/png\',$4)',[photo,id,owner.id,image]);return {id,photo};}
  const good=await rental(),late=await rental(25),unverified=await rental(1,false),foreign=await rental();
  const original={component:"Camera body / strap",concern:"POSSIBLE_DIFFERENCE",description:"Possible scuff; original view is inconclusive",evidenceIds:[good.photo],missingEvidence:true,additionalTesting:true};const key=randomUUID(),claim=(id:number,data=original,k=randomUUID(),a=owner)=>post(`/api/bookings/${id}/dispute`,{structured:data,requestKey:k},a);

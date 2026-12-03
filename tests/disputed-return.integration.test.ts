@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { test } from "node:test";
+import { expect } from "playwright/test";
+import sharp from "sharp";
+import { launchBrowser } from "./support/browser";
+import { meetupFixture } from "./support/meetup-fixture";
+import { connectTestDatabase } from "./support/test-database";
+import { checklistItems } from "../lib/rental-checklist";
+
+test("case-independent physical return", {timeout: 360000}, async t => {
+  const db = await connectTestDatabase();
+  t.after(() => db.end());
+  const base = process.env.TEST_BASE_URL!;
+  const password = "Owned-Return-Fixture-01!";
+  async function post(path: string, cookie: string, body: object | FormData) {
+    const form = body instanceof FormData;
+    return fetch(base + path, {method: "POST", headers: {Cookie: cookie, Origin: base,
+      ...(form ? {} : {"Content-Type":"application/json"})}, body: form ? body : JSON.stringify(body)});
+  }
+  async function actor(name: string) {
+    const email = randomUUID() + "@fixture.test";
+    const r = await post("/api/auth/register", "", {name, email, password});
+    assert.equal(r.status, 201);
+    return {id: Number((await r.json()).user.id), cookie: r.headers.get("set-cookie")!.split(";")[0], name, email};
+  }
+  const owner = await actor("Return Owner"), renter = await actor("Return Renter"), admin = await actor("Return Investigator");
+  await db.query(`UPDATE "User" SET role='ADMIN' WHERE id=$1`,[admin.id]);
+  const station = (await db.query(`SELECT id FROM "MrtStation" WHERE code='TPE'`)).rows[0].id;
+  const fixture = meetupFixture(base, owner.cookie, renter.cookie);
+  const image = await sharp({create:{width:32,height:32,channels:3,background:"#985a54"}}).png().toBuffer();
+  function evidence(extra: object = {}) {
+    const form = new FormData();
+    form.set("payload", JSON.stringify({checklist:Object.fromEntries(Object.keys(checklistItems).map(k=>[k,"yes"])),
+      conditionNotes:"Owned independent condition record", conditionConfirmed:true, returnConfirmed:true, ...extra}));
+    form.append("photos", new Blob([new Uint8Array(image)], {type:"image/png"}), "owned.png");
+    return form;
+  }
+  async function booking(listingId?: number, offset = 0) {
+    const listing = listingId ?? (await db.query(`INSERT INTO "Listing" ("ownerId",title,description,category,price,condition,"updatedAt")
+      VALUES($1,'Owned custody fixture','Owned','Cameras',10,'Good',now()) RETURNING id`,[owner.id])).rows[0].id;
+    const id = (await db.query(`INSERT INTO "Booking" ("listingId","ownerId","renterId","meetingStationId","startAt","endAt",status,"dailyPrice","totalPrice","updatedAt")
+      VALUES ($1,$2,$3,$4,'2024-01-01'::timestamp + $5 * interval '1 day','2024-01-02'::timestamp + $5 * interval '1 day','CONFIRMED',10,10,now()) RETURNING id`,
+      [listing,owner.id,renter.id,station,offset])).rows[0].id as number;
+    await db.query('INSERT INTO "MeetupSession" ("bookingId","enabledBy") VALUES($1,$2)',[id,owner.id]);
+    await db.query(`INSERT INTO "MeetupEvent" ("bookingId","actorId",purpose,kind) VALUES($1,$2,'PICKUP','NEW_BOOKING_VERIFICATION')`,[id,renter.id]);
+    return {id,listing};
+  }
+  const stage = (id:number, route:string, cookie:string, payload:object) => post(`/api/bookings/${id}/${route}`,cookie,payload);
+  async function prepare(id:number) {
+    assert.equal((await stage(id,"handoff",owner.cookie,evidence())).status,200);
+    await fixture.arrivals(id,"PICKUP");
+    return fixture.scanPayload(id,"PICKUP");
+  }
+  type Proof = Awaited<ReturnType<typeof prepare>>;
+  const acquire = (id:number,proof:Proof) => stage(id,"handoff",renter.cookie,evidence(proof));
+  const custody = async(id:number) => (await db.query('SELECT * FROM "RentalCustody" WHERE "bookingId"=$1',[id])).rows[0];
+  const reason = {reason:"Owned case",description:"A separate synthetic condition concern."};
+  const deadlines = async(id:string) => (await db.query('SELECT "expiresAt","confirmationExpiresAt" FROM "MeetupChallenge" WHERE id=$1',[id])).rows[0];
+  const photos = async(id:number) => (await db.query(`SELECT id,"uploaderId",data FROM "BookingEvidencePhoto" WHERE "bookingId"=$1 AND stage='RETURN_BORROWER' ORDER BY id`,[id])).rows;
+  async function issue(id:number) {
+    const r=await stage(id,"meetup/issue",renter.cookie,{purpose:"RETURN",requestKey:randomUUID()});
+    assert.equal(r.status,200);return await r.json() as {challengeId:string;qrPayload:string};
+  }
+  const scan = (id:number,proof:Awaited<ReturnType<typeof issue>>,cookie=owner.cookie) =>
+    stage(id,"meetup/verify",cookie,{challengeId:proof.challengeId,qrPayload:proof.qrPayload,purpose:"RETURN",requestKey:randomUUID()});
+  const ack = (id:number,challenge:string,cookie=owner.cookie) => stage(id,"meetup/receipt",cookie,{meetupChallengeId:challenge,physicalReceipt:true});
+  for(const timing of ["before submission","after submission","after issue","after scan","after receipt","concurrent receipt","context change"] as const) {
+    await t.test(timing,async()=>{
+      const {id} = await booking();
+      assert.equal((await acquire(id,await prepare(id))).status,200);
+      let caseId: number | undefined;
+      const open = async () => {
+        const r=await stage(id,"dispute",owner.cookie,reason);assert.equal(r.status,201);caseId=(await r.json()).dispute.id;
+      };
+      try {
+      if(timing==="before submission"){
+        await open();
+        await db.query(`UPDATE "User" SET "accountStatus"='SUSPENDED' WHERE id=$1`,[renter.id]);
+        assert.equal((await post("/api/bookings",renter.cookie,{listingId:1,meetingStationId:station,startAt:"2038-03-10T10:00:00+08:00",endAt:"2038-03-11T10:00:00+08:00"})).status,403);
+      }
+        await fixture.arrivals(id,"RETURN");
+        assert.equal((await stage(id,"return",renter.cookie,evidence())).status,200);
+        const original = await photos(id);assert.equal(original.length,1);assert.equal(original[0].uploaderId,renter.id);
+        if(timing==="after submission") await open();
+        let proof=await issue(id);
+        const issued=await deadlines(proof.challengeId);
+        if(timing==="after issue") await open();
+        if(timing==="context change"){
+          await open();
+          await db.query(`UPDATE "Booking" SET "meetingStationId"=(SELECT id FROM "MrtStation" WHERE id<>$2 LIMIT 1) WHERE id=$1`,[id,station]);
+          await db.query('UPDATE "Booking" SET "meetingStationId"=$2 WHERE id=$1',[id,station]);
+          assert.equal((await scan(id,proof)).status,409);
+          proof=await issue(id);
+        }
+        assert.equal((await scan(id,proof,renter.cookie)).status,403);
+        assert.equal((await scan(id,proof)).status,200);
+        const verified=await deadlines(proof.challengeId);
+        if(timing!=="context change")assert.deepEqual(verified.expiresAt,issued.expiresAt);
+        assert.equal((await custody(id)).receivedAt,null);
+        if(timing==="after scan")await open();
+        assert.equal((await ack(id,proof.challengeId,admin.cookie)).status,403);
+        if(timing==="concurrent receipt"){
+          const [,r1,r2]=await Promise.all([open(),ack(id,proof.challengeId),ack(id,proof.challengeId)]);
+          assert.equal(r1.status,200);assert.equal(r2.status,200);
+        } else if(timing==="after scan"){
+          const browser=await launchBrowser();
+          try {
+            const page=await browser.newPage();
+            await page.goto(base+"/login");
+            await page.getByLabel("Email address",{exact:true}).fill(owner.email);
+            await page.getByLabel("Password",{exact:true}).fill(password);
+            await page.getByRole("button",{name:"Log in",exact:true}).click();
+            await expect(page).toHaveURL(base+"/dashboard",{timeout:30000});
+            await expect(page.getByRole("heading",{name:"Welcome, "+owner.name,exact:true})).toBeVisible({timeout:30000});
+            await page.goto(base+`/bookings/${id}`);
+            await expect(page.locator("[data-custody-phase]")).toContainText("Dispute open");
+            await page.getByLabel(/I have physically received the returned equipment/).check();
+            const button=page.getByRole("button",{name:"Acknowledge physical return and begin inspection"});
+            const [r]=await Promise.all([page.waitForResponse(x=>x.url().endsWith("/meetup/receipt")&&x.request().method()==="POST"),button.click()]);
+            assert.equal(r.status(),200);
+            await expect(page.locator("[data-custody-phase]")).toContainText("inspection pending",{timeout:30000});
+            await expect(button).toHaveCount(0);
+            await page.close();
+            const staff=await browser.newContext();
+            await staff.addCookies([{name:"p2p_session",value:admin.cookie.split("=")[1],url:base}]);
+            const detail=await staff.newPage();
+            await detail.goto(base+`/admin/bookings/${id}`);
+            await expect(detail.getByLabel("Investigation context")).toContainText("inspection pending");
+          } finally {await browser.close();}
+        } else assert.equal((await ack(id,proof.challengeId)).status,200);
+        const recorded=(await custody(id)).receivedAt;assert.ok(recorded);
+        if(timing==="after receipt")await open();
+        assert.equal((await custody(id)).openCase,true);
+        assert.deepEqual((await custody(id)).receivedAt,recorded);
+        assert.deepEqual(await deadlines(proof.challengeId),verified);
+        assert.deepEqual(await photos(id),original);
+        const replay=await ack(id,proof.challengeId);assert.equal(replay.status,200);assert.equal((await replay.json()).replayed,true);
+        assert.equal((await db.query(`SELECT id FROM "MeetupEvent" WHERE "challengeId"=$1 AND kind='PHYSICAL_RECEIPT_ACK'`,[proof.challengeId])).rowCount,1);
+        assert.equal((await stage(id,"inspection",owner.cookie,evidence({acceptable:true}))).status,409);
+        assert.equal((await stage(id,"meetup/issue",renter.cookie,{purpose:"RETURN",requestKey:randomUUID()})).status,409);
+        if(timing==="after receipt"){
+          const resolve=(outcome:string)=>post(`/api/admin/disputes/${caseId}/resolve`,admin.cookie,{outcome,reason:"Synthetic reviewed decision",finding:"NO_ACTIONABLE_ISSUE"});
+          assert.equal((await resolve("CONTINUE_RETURN")).status,409);
+          assert.equal((await resolve("CLOSE_RETURNED")).status,409);
+          assert.equal((await resolve("RESUME_INSPECTION")).status,200);
+          const state=await custody(id);assert.equal(state.openCase,false);assert.equal(state.status,"INSPECTION");assert.deepEqual(state.receivedAt,recorded);
+        }
+      } finally {if(timing==="before submission") await db.query(`UPDATE "User" SET "accountStatus"='ACTIVE' WHERE id=$1`,[renter.id]);}
+    });
+  }
+  await t.test("competing accepted reservations serialize at acquisition",async()=>{
+    const first=await booking(), second=await booking(first.listing,3);
+    const bookings=[first,second],proofs=await Promise.all(bookings.map(b=>prepare(b.id)));
+    const outcomes=await Promise.all(bookings.map((b,i)=>acquire(b.id,proofs[i])));
+    assert.deepEqual(outcomes.map(r=>r.status).sort(),[200,409]);
+    const loser=outcomes.findIndex(r=>r.status===409);
+    assert.equal((await custody(bookings[loser].id)).status,"HANDOFF_PENDING");
+    assert.equal((await acquire(bookings[loser].id,proofs[loser])).status,409);
+    const result=await db.query('SELECT "consumedAt","completedAt" FROM "MeetupChallenge" WHERE id=$1',[proofs[loser].meetupChallengeId]);
+    assert.ok(result.rows[0].consumedAt);assert.equal(result.rows[0].completedAt,null);
+    assert.equal((await db.query('SELECT FROM "RentalCustody" WHERE "listingId"=$1 AND "pickupAt" IS NOT NULL',[first.listing])).rowCount,1);
+  });
+});

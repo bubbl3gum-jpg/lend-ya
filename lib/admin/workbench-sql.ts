@@ -2,17 +2,12 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 
 export function bookingCheckpointRows(includeReceiptPaths = false) {
-  const ownerReceipt = Prisma.sql`(r."initiatedBy"=b."renterId" AND r."returnConfirmed" AND r."confirmedBy"=b."ownerId" AND r."confirmedAt" IS NOT NULL) IS TRUE`;
-  const qrReceipt = Prisma.sql`EXISTS(SELECT 1 FROM "MeetupChallenge" mc WHERE mc."bookingId"=b.id AND mc.purpose='RETURN' AND mc."verifierId"=b."ownerId" AND mc."completedAt" IS NOT NULL AND mc."consumedAt" IS NOT NULL AND mc."completionHash" IS NOT NULL)`;
-  return Prisma.sql`    SELECT b.id,b.status,b."createdAt",b."endAt",
-      (h."performedBy"=b."ownerId" AND h."confirmedBy"=b."renterId" AND h."ownerConditionConfirmed" AND h."conditionConfirmed" AND h."confirmedAt" IS NOT NULL) IS TRUE AS handoff_ok,
-      (${ownerReceipt} OR ${qrReceipt}) AS return_ok,
-      ${includeReceiptPaths ? Prisma.sql`${ownerReceipt} AS owner_receipt,${qrReceipt} AS qr_receipt,` : Prisma.empty}
-      (r."initiatedBy"=b."renterId" AND r."returnConfirmed") IS TRUE AS return_submitted,
-      (r."inspectedBy"=b."ownerId" AND r."inspectedAt" IS NOT NULL AND r."inspectionAccepted") IS TRUE AS inspection_ok,
-      EXISTS(SELECT 1 FROM "Dispute" d WHERE d."bookingId"=b.id AND d.status='OPEN') AS open_case
-    FROM "Booking" b LEFT JOIN "Handoff" h ON h."bookingId"=b.id LEFT JOIN "Return" r ON r."bookingId"=b.id
-`;
+  return Prisma.sql`SELECT b.id,b.status,b."createdAt",b."endAt",
+    c."pickupAt" IS NOT NULL AS handoff_ok, c."receivedAt" IS NOT NULL AS return_ok,
+    ${includeReceiptPaths ? Prisma.sql`(c."receivedAt" IS NOT NULL AND NOT c.enrolled) AS owner_receipt,
+      (c."receivedAt" IS NOT NULL AND c.enrolled) AS qr_receipt,` : Prisma.empty}
+    c.submitted AS return_submitted, c."inspectionAccepted" AS inspection_ok, c."openCase" AS open_case
+    FROM "Booking" b JOIN "RentalCustody" c ON c."bookingId"=b.id`;
 }
 
 // Fixed SQL only. All request values use Prisma's parameter bindings. No evidence,

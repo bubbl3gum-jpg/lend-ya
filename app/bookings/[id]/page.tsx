@@ -1,3 +1,4 @@
+import { rentalCustody, custodyDescription, returnPhase } from "@/lib/rental-custody";
 import {LocaleProvider} from "@/components/i18n/locale";
 import {readLocale} from "@/lib/i18n/server";
 import {readAppearance} from "@/lib/heritage/appearance";
@@ -153,6 +154,9 @@ export default async function BookingPage({
     notFound();
   }
 
+  const custody = await rentalCustody(prisma, booking.id);
+  const physicalStage = ["PENDING","CONFIRMED","HANDOFF_PENDING"].includes(booking.status)
+    ? booking.status : returnPhase(custody) ?? (custody.receivedAt ? "RECEIVED" : "UNAVAILABLE");
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
       <SiteHeader />
@@ -184,7 +188,8 @@ export default async function BookingPage({
 
           <div className="mt-8">
             {agreementEnabled()&&<div className="catalogue heritage documentation-agreement-surface" data-theme={await readAppearance()}><LocaleProvider initialLocale={await readLocale()}><AgreedRentalDocumentation key={bookingId} bookingId={bookingId}/></LocaleProvider></div>}
-      <BookingActions documentationPilot={agreementEnabled()}
+            <p data-custody-phase={physicalStage}>{custodyDescription(custody)}{custody.openCase && " · Dispute open"}</p>
+            <BookingActions physicalStage={physicalStage} documentationPilot={agreementEnabled()}
               meetupRequired={!!booking.meetup}
               automaticMeetup={!!booking.meetup?.events.length}
               bookingId={booking.id}

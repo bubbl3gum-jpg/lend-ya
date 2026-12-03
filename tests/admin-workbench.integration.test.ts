@@ -1,3 +1,4 @@
+import {meetupFixture} from "./support/meetup-fixture";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -94,6 +95,7 @@ test(
       assert.equal(r.status, 201);
       return r.body.listing.id as number;
     };
+    const meetup = meetupFixture(base,owner.cookie,renter.cookie);
     const stage = async (
       id: number,
       action: string,
@@ -150,14 +152,17 @@ test(
         });
         assert.equal(r.status, 200);
       }
-      if (!["PENDING", "CONFIRMED"].includes(state))
+      if (!["PENDING", "CONFIRMED"].includes(state)) {
+        await meetup.arrivals(id,"PICKUP");
         await stage(id, "handoff", owner.cookie);
+      }
       if (["IN_USE", "INSPECTION", "COMPLETED"].includes(state))
-        await stage(id, "handoff", renter.cookie);
+        await stage(id, "handoff", renter.cookie, await meetup.scanPayload(id,"PICKUP"));
       if (["INSPECTION", "COMPLETED"].includes(state)) {
+        await meetup.arrivals(id,"RETURN");
         await stage(id, "return", renter.cookie);
         r = await api(`/api/bookings/${id}`, owner.cookie, "PATCH", {
-          action: "inspect",
+          action: "inspect", ...await meetup.scanPayload(id,"RETURN"),
         });
         assert.equal(r.status, 200);
       }
@@ -388,7 +393,7 @@ test(
           const done = await html("bookings", completed.id);
           assert.ok(done.includes("No current Batch 7A queue criteria"));
           assert.ok(done.includes('data-checkpoint="accepted-inspection"'));
-          assert.ok(done.includes("Recorded via owner confirmation"));
+          assert.ok(done.includes("Recorded via completed QR receipt"));
           const missing = await html(
             "bookings",
             anomaly.id,

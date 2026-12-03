@@ -136,6 +136,7 @@ async function CurrentInvestigationContext({
             </h3>
             <dl className="grid min-w-0 gap-3 text-sm sm:grid-cols-2">
               {[
+                ["custody", "Physical custody", data.booking.description],
                 [
                   "handoff",
                   "Bilateral handoff",

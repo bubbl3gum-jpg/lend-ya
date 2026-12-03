@@ -50,7 +50,7 @@ export async function reservationRegressions(
   }
   async function records(ids: number[]) {
     return (await db.query(`SELECT b.id,b.status,b."startAt",b."endAt",b."requestKey",b."requestHash",b."dailyPrice"::text,b."totalPrice"::text,
-      to_jsonb(b)-'status'-'updatedAt' AS terms,
+      b."returnVerificationRevision" AS revision, to_jsonb(b)-'status'-'updatedAt'-'returnVerificationRevision' AS terms,
       (SELECT count(*)::int FROM "MeetupSession" s WHERE s."bookingId"=b.id) sessions,
       (SELECT count(*)::int FROM "MeetupEvent" e WHERE e."bookingId"=b.id AND e.kind='NEW_BOOKING_VERIFICATION') enrollments
       FROM "Booking" b WHERE b.id=ANY($1::int[]) ORDER BY b.id`, [ids])).rows;
@@ -138,7 +138,10 @@ export async function reservationRegressions(
       const results = await locked(id, () => [accept(first), accept(second)]);
       assert.deepEqual(results.map(r => r.status).sort(), conflicting ? [200, 409] : [200, 200]);
       const rows = await assertStates([first, second], conflicting ? ["CONFIRMED", "PENDING"] : ["CONFIRMED", "CONFIRMED"]);
-      for (let i = 0; i < rows.length; i++) assert.deepEqual({ ...rows[i], status: before[i].status }, before[i], "Only status changes; no lost booking terms/enrollment.");
+      for (let i = 0; i < rows.length; i++) {
+        assert.equal(rows[i].revision, before[i].revision + Number(rows[i].status !== before[i].status));
+        assert.deepEqual({...rows[i], status:before[i].status, revision:before[i].revision}, before[i], "Booking terms and enrollment are preserved.");
+      }
       if (conflicting) {
         const loser = rows.find(r => r.status === "PENDING")!;
         const denied = await accept(loser.id);

@@ -17,6 +17,7 @@ type BookingActionsProps = {
   ownerId: number;
   renterId: number;
   status: string;
+  physicalStage: string;
   handoffPerformerId?: number | null;
   hasDispute?: boolean;
   inspectionRecorded?: boolean;
@@ -30,6 +31,7 @@ export function BookingActions({
   ownerId,
   renterId,
   status,
+  physicalStage,
   hasDispute = false,
   inspectionRecorded = false,
 }: BookingActionsProps) {
@@ -107,6 +109,7 @@ export function BookingActions({
         userId={currentUserId}
         isOwner={isOwner}
         bookingStatus={status}
+        physicalStage={physicalStage}
         onState={onMeetup}
         required={meetupRequired}
       />
@@ -183,7 +186,7 @@ export function BookingActions({
           receipt.
         </p>
       ) : null}
-      {status === "IN_USE" && isBorrower ? (
+      {physicalStage === "IN_USE" && isBorrower ? (
         <fieldset disabled={automaticMeetup && !evidenceReady}><legend className="sr-only">Borrower return evidence</legend><RentalEvidenceForm
           bookingId={bookingId}
           actorId={currentUserId}
@@ -201,7 +204,7 @@ export function BookingActions({
           Begin return inspection
         </button>
       ) : null}
-      {status === "RETURN_PENDING" && isBorrower ? (
+      {physicalStage === "RETURN_PENDING" && isBorrower ? (
         <p className="text-sm">Return evidence saved. Waiting for owner physical receipt verification, then separate inspection.</p>
       ) : null}
       {status === "INSPECTION" && isOwner && !inspectionRecorded ? (
@@ -279,7 +282,7 @@ export function BookingActions({
       ) : null}
       {status === "ADMIN_CLOSED" ? (
         <p className="rounded-xl bg-slate-100 p-4 text-sm">
-          This returned rental was closed by an administrator after reviewing
+          This rental was closed by an administrator after reviewing
           the recorded inspection. Participant evidence is preserved. This does
           not represent normal completion, verified-review eligibility, or a
           payment settlement.

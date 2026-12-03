@@ -1,3 +1,4 @@
+import {rentalCustody, custodyDescription} from "../rental-custody";
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -8,6 +9,7 @@ import { bookingCheckpointRows, queueRows } from "./workbench-sql";
 import type { WorkbenchCategory, Reason } from "./workbench-catalog";
 export type InvestigationKind = "BOOKING" | "LISTING" | "REPORT" | "DISPUTE";
 type BookingChecks = {
+  description: string;
   handoff: boolean;
   submittedReturn: boolean;
   physicalReturn: boolean;
@@ -113,6 +115,7 @@ export async function getInvestigationSummary(
         const f = flags[0];
         if (!f) throw new AdminInputError("Related booking unavailable.", 404);
         booking = {
+          description: custodyDescription(await rentalCustody(tx,bookingId)),
           handoff: f.handoff_ok,
           submittedReturn: f.return_submitted,
           physicalReturn: f.return_ok,

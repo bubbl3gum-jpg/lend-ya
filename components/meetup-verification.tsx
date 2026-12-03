@@ -35,6 +35,7 @@ type State = {
   } | null;
   purpose?: "PICKUP" | "RETURN";
   bookingStatus?: string;
+  physicalStage?: string;
   station?: { name: string; radiusMeters: number };
   checks?: { owner: Check | null; borrower: Check | null };
   fallback?: {
@@ -58,6 +59,7 @@ export function MeetupVerification({
   userId,
   isOwner,
   bookingStatus,
+  physicalStage,
   onState,
   required = false,
 }: {
@@ -65,6 +67,7 @@ export function MeetupVerification({
   userId: number;
   isOwner: boolean;
   bookingStatus: string;
+  physicalStage: string;
   required?: boolean;
   onState: (enabled: boolean, proof: string | null, readyForEvidence?: boolean) => void;
 }) {
@@ -154,7 +157,7 @@ export function MeetupVerification({
       phaseRef.current = value.purpose;
       setData(value);
       setClock(Date.now());
-      if (value.enabled && value.bookingStatus !== bookingStatus)
+      if (value.enabled && (value.bookingStatus !== bookingStatus || value.physicalStage !== physicalStage))
         router.refresh();
       const c = value.challenge;
       onState(
@@ -197,7 +200,7 @@ export function MeetupVerification({
     } finally {
       if (statusRequest.current === controller) statusRequest.current = null;
     }
-  }, [api, onState, userId, bookingStatus, router]);
+  }, [api, onState, userId, bookingStatus, physicalStage, router]);
   const invalidateCamera = useCallback(() => {
     cameraDiagnostic("invalidated");
     cameraGeneration.current++;
@@ -260,7 +263,7 @@ export function MeetupVerification({
       "HANDOFF_PENDING",
       "IN_USE",
       "RETURN_PENDING",
-    ].includes(data?.bookingStatus ?? "");
+    ].includes(data?.physicalStage ?? "");
   async function submitArrival(body: Record<string, unknown>) {
     const saved = arrivalRetry.current;
     const signature = JSON.stringify(body);
@@ -506,13 +509,13 @@ export function MeetupVerification({
         {data.automatic ? "Rental meetup · mandatory GPS and QR verification" : "MRT pickup and return verification · isolated preview"}
       </h2>
       {data.enabled && <div className="space-y-2" aria-label="Rental verification stages">
-        <p><strong>Current stage:</strong> {bookingStatus.replaceAll("_"," ")}</p>
+        <p><strong>Current stage:</strong> {physicalStage.replaceAll("_"," ")}</p>
         <ol className="list-inside list-decimal space-y-1 text-sm">
           <li>{p === "PICKUP" ? "Owner may save condition evidence before check-in. Both participants then submit independent fresh location readings at the agreed meeting area." : "Both participants submit independent fresh location readings at the agreed meeting area."}</li>
           <li>{p === "PICKUP" ? "After evidence and both check-ins, the owner generates the pickup QR." : "Borrower saves return evidence; borrower generates return QR."}</li>
           <li>{p === "PICKUP" ? "Borrower scans with their own authenticated device and acknowledges condition and actual receipt." : "Owner scans with their own authenticated device and acknowledges physical return. Inspection is a separate decision."}</li>
         </ol>
-        <p role="status">{bookingStatus === "PENDING" ? "Next: owner accepts the booking request. Verification is already required; it cannot be skipped." : bookingStatus === "CONFIRMED" ? "Next: owner may save condition evidence; both participants must check in before pickup QR issuance." : bookingStatus === "IN_USE" ? "Next: both participants check in, then borrower submits return evidence." : bookingStatus === "HANDOFF_PENDING" ? "Next: both participants check in before the owner generates the pickup QR; the borrower scans and separately confirms physical receipt." : bookingStatus === "RETURN_PENDING" ? "Next: borrower generates return QR; owner scans and separately confirms physical return." : "Meetup stage ended. Existing receipts are preserved; inspection and disputes remain separate."}</p>
+        <p role="status">{physicalStage === "PENDING" ? "Next: owner accepts the booking request. Verification is already required; it cannot be skipped." : physicalStage === "CONFIRMED" ? "Next: owner may save condition evidence; both participants must check in before pickup QR issuance." : physicalStage === "IN_USE" ? "Next: both participants check in, then borrower submits return evidence." : physicalStage === "HANDOFF_PENDING" ? "Next: both participants check in before the owner generates the pickup QR; the borrower scans and separately confirms physical receipt." : physicalStage === "RETURN_PENDING" ? "Next: borrower generates return QR; owner scans and separately confirms physical return." : "Meetup stage ended. Existing receipts are preserved; inspection and disputes remain separate."}</p>
         {data.blockedReason && <p className="text-sm">Location verification pending: {data.blockedReason}</p>}
       </div>}
       {!data.enabled ? (
