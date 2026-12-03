@@ -4,7 +4,7 @@ R06 reconstructs the operational guard on the delivered R05 source. One Booking 
 
 ## Acquisition and release
 
-Both pickup acknowledgement entry points delegate to `submitRentalStage`. The service locks the acquiring Booking and checks the participant, stage, owner's preparation, independent condition acknowledgement and open case. `requirePickupAvailability` takes the Listing row lock. A separate statement under explicit READ COMMITTED sees earlier committed sibling writes after the wait. It reads the whole listing history without taking sibling booking locks. This includes the acquiring booking so a partial historical acknowledgement on that booking also blocks acquisition. A sibling with outstanding pickup, contradictory evidence, open case or pending inspection prevents acquisition. The conflict response contains no sibling identifiers. Proof completion, acknowledgement event, evidence photos, Handoff confirmation and Booking transition commit together. Preparing another reservation alone leaves both reservations intact.
+The participant handoff POST delegates through `rentalStageRoute` to `submitRentalStage` for both enrolled and historical acknowledgements. Booking PATCH delegates its complete action to inspection and its enrolled inspect action to the physical return service. The service locks the acquiring Booking and checks the participant, stage, owner's preparation, independent condition acknowledgement and open case. `requirePickupAvailability` takes the Listing row lock. A separate statement under explicit READ COMMITTED sees earlier committed sibling writes after the wait. It reads the whole listing history without taking sibling booking locks. This includes the acquiring booking so a partial historical acknowledgement on that booking also blocks acquisition. A sibling with outstanding pickup, contradictory evidence, open case or pending inspection prevents acquisition. The conflict response contains no sibling identifiers. Proof completion, acknowledgement event, evidence photos, Handoff confirmation and Booking transition commit together. Preparing another reservation alone leaves both reservations intact.
 
 The read-only RentalCustody projection remains the authority for physical evidence. The first eligible acquisition can commit. A competing transaction sees that commit after obtaining the listing lock. A sibling release in progress can cause a conservative refusal. A committed physical receipt removes the physical hold, while a separate inspection or open case may continue to prevent pickup. Return submission, elapsed scheduled time and scan alone leave possession outstanding. The same guard applies to limited-provenance bilateral historical pickups and to each enrolled assurance mode. A replay of an already committed acknowledgement checks the original actor and payload and never acquires custody again.
 
@@ -39,5 +39,20 @@ The Admin Workbench and listing investigation show ambiguous histories and multi
 2. Verify the 34 delivered migrations, including the R05 evidence view and revision triggers. Review historical conflicts in the scoped Admin listing queue. Keep conflicted listings blocked pending authorized investigation.
 3. Activate compatible writers together. Verify the shared acquisition boundary, receipt, independent case state and denial from a retired writer principal on a disposable copy.
 4. To roll back, fence affected operations and keep all reservations, original condition records, challenge events, verified receipts and case history. Restore writers only when they enforce the same guard. Existing role inheritance or ownership can defeat a simple table privilege revocation and must be checked operationally.
+
+## Measured projection cost
+
+A PostgreSQL 17.12 fixture at commit b0a29c1 contained 32 listings, 640 bookings, 32 cases, 256 completed pickup challenges, 512 check-ins and 768 events. Each listing intentionally had eight plausible holders. The application query plans below used warmed buffers after fixture creation and ANALYZE.
+
+| Query | Planning ms | Execution ms | Shared block hits |
+| --- | ---: | ---: | ---: |
+| One booking | 3.278 | 0.743 | 57 |
+| One listing history | 3.267 | 1.106 | 468 |
+| Acquisition holds | 2.485 | 0.640 | 324 |
+| Participant fields | 1.995 | 0.241 | 39 |
+| Admin booking checkpoint | 1.999 | 0.298 | 42 |
+| Workbench queue counts | 2.852 | 10.942 | 11210 |
+
+All six plans recorded zero shared block reads. The listing query for acquisition used Booking_listingId_status_idx, the booking/purpose challenge index, check-in primary key and booking-indexed events. Workbench examines histories across the whole dataset and had the greatest buffer traffic. These observations support retaining the existing indexes at the measured size.
 
 The dedicated integrity test records PostgreSQL JSON plans for booking, listing, acquisition, participant, investigation and Workbench queries. Its synthetic histories intentionally include multiple holders. The listing-lock observer records waiting database requests and uses bounded polling. These measurements describe the test database only. L-23 transaction reliability remains open. Future founder authorization, claims and settlement may consume the evidence through their own authorized contracts. None of them establishes physical possession.
