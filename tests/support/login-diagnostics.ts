@@ -1,9 +1,26 @@
-import type { Page } from "@playwright/test";
+import type { Frame, Page, Request, Response } from "@playwright/test";
 import type { Client } from "pg";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+// Both locked Playwright clients supply these metadata methods.
+type LoginRequest = Pick<Request, "url" | "method" | "headers" | "isNavigationRequest">;
+type LoginFrame = Pick<Frame, "url">;
+type LoginResponse = Pick<Response, "url" | "status"> & { request(): LoginRequest };
+interface LoginEvents {
+  request: LoginRequest;
+  response: LoginResponse;
+  framenavigated: LoginFrame;
+  pageerror: Error;
+}
+interface LoginPage extends Pick<Page, "url" | "evaluate"> {
+  mainFrame(): LoginFrame;
+  context(): { cookies(): Promise<{ name: string; httpOnly: boolean }[]> };
+  on<K extends keyof LoginEvents>(event: K, listener: (value: LoginEvents[K]) => void): unknown;
+  off<K extends keyof LoginEvents>(event: K, listener: (value: LoginEvents[K]) => void): unknown;
+}
+
 /** Test-only bounded metadata. Never capture body, query, cookie value, email or password. */
-export async function loginDiagnostics(page: Page, db: Client, label: string) {
+export async function loginDiagnostics(page: LoginPage, db: Client, label: string) {
   const started = Date.now(),
     events: object[] = [];
   const add = (event: object) => {
@@ -21,7 +38,7 @@ export async function loginDiagnostics(page: Page, db: Client, label: string) {
       ? p
       : "OTHER";
   };
-  const relevant = (r: import("@playwright/test").Request) =>
+  const relevant = (r: LoginRequest) =>
     r.isNavigationRequest() ||
     [
       "/login",
@@ -30,7 +47,7 @@ export async function loginDiagnostics(page: Page, db: Client, label: string) {
       "/api/auth/login",
       "/api/auth/me",
     ].includes(new URL(r.url()).pathname);
-  const onRequest = (request: import("@playwright/test").Request) => {
+  const onRequest = (request: LoginRequest) => {
     if (relevant(request))
       add({
         event: "request",
@@ -40,7 +57,7 @@ export async function loginDiagnostics(page: Page, db: Client, label: string) {
         rsc: request.headers()["rsc"] === "1",
       });
   };
-  const onResponse = (response: import("@playwright/test").Response) => {
+  const onResponse = (response: LoginResponse) => {
     if (relevant(response.request()))
       add({
         event: "response",
@@ -50,7 +67,7 @@ export async function loginDiagnostics(page: Page, db: Client, label: string) {
         rsc: response.request().headers()["rsc"] === "1",
       });
   };
-  const onFrame = (frame: import("@playwright/test").Frame) => {
+  const onFrame = (frame: LoginFrame) => {
     if (frame === page.mainFrame() && /^https?:/.test(frame.url()))
       add({ event: "main_frame_committed", path: safePath(frame.url()) });
   };

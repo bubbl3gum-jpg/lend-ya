@@ -1,3 +1,4 @@
+import { observeDirectoryNavigation } from "./support/browser-diagnostics";
 import { nextDevBundlerArgs } from "./support/next-bundler";
 import { connectTestDatabase } from "./support/test-database";
 import "dotenv/config";
@@ -751,7 +752,7 @@ test(
       );
       await t.test(
         "real admin login, all navigation/details, search, pagination, mobile and logout",
-        async () => {
+        async (browserTest) => {
           browser = await chromium.launch({
             executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium",
             headless: true,
@@ -872,6 +873,8 @@ test(
             fullPage: true,
             style: "nextjs-portal { display: none !important; }",
           });
+          const directory = observeDirectoryNavigation(page, process.env.MRT_TEST_ARTIFACT_DIR!);
+          browserTest.after(() => directory.stop());
           await page
             .getByRole("navigation", { name: "Administration", exact: true })
             .getByRole("link", { name: "Users", exact: true })
@@ -894,6 +897,7 @@ test(
               name: `User #${viewer.id} · Directory target ${tag}`,
             }),
           ).toBeVisible();
+          directory.detailVisible("user");
           await page.goto(`${base}/admin/users?pageSize=1`);
           await page
             .getByRole("navigation", { name: "Pagination" })
@@ -929,6 +933,7 @@ test(
               name: `Listing #${inactiveId} · Hidden admin fixture ${tag}`,
             }),
           ).toBeVisible();
+          directory.detailVisible("listing");
           await page
             .getByRole("navigation", { name: "Administration", exact: true })
             .getByRole("link", { name: "Bookings", exact: true })
@@ -945,6 +950,7 @@ test(
               name: `Booking #${bookingIds[3]} · Hidden admin fixture ${tag}`,
             }),
           ).toBeVisible();
+          directory.detailVisible("booking");
           assert.equal(
             (
               await api(`/api/listings/${inactiveId}`, viewer.cookie, "PATCH", {

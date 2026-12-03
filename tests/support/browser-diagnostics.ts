@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Frame, Page, Request, Response } from "@playwright/test";
 import { appendFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -77,6 +77,68 @@ export function browserDiagnostics(artifact: string, label: string) {
         await page.screenshot({ path: prefix + ".png", fullPage: true, timeout: 5000 }).catch(() => {});
         await writeFile(prefix + ".html", await page.content().catch(() => "Unavailable"), { mode: 0o600 });
       }
+    },
+  };
+}
+
+/** Opt-in timeline for directory navigation. Use only allowlisted route metadata. */
+export function observeDirectoryNavigation(page: Page, artifact: string) {
+  const file = path.join(artifact, "admin-directory.ndjson");
+  const ids = new WeakMap<Request, number>();
+  let nextId = 0;
+  let writeFailed = false;
+  function record(event: string, metadata: object) {
+    if (writeFailed) return;
+    try {
+      appendFileSync(file, JSON.stringify({ time: Date.now(), event, ...metadata }) + "\n", { mode: 0o600 });
+    } catch {
+      writeFailed = true;
+      console.warn("Admin directory diagnostics unavailable");
+    }
+  }
+  function route(url: string) {
+    const pathname = new URL(url).pathname;
+    return /^\/admin(?:\/(?:users|listings|bookings)(?:\/\d+)?)?$/.test(pathname)
+      ? pathname : "OTHER";
+  }
+  function started(request: Request) {
+    const document = request.isNavigationRequest() && request.resourceType() === "document";
+    const rsc = request.headers()["rsc"] === "1";
+    if (!document && !rsc) return;
+    const id = ++nextId;
+    ids.set(request, id);
+    record("request", { id, document, rsc, path: route(request.url()) });
+  }
+  function responded(response: Response) {
+    const id = ids.get(response.request());
+    if (id !== undefined) record("response", { id, status: response.status() });
+  }
+  function finished(request: Request) {
+    const id = ids.get(request);
+    if (id !== undefined) record("finished", { id });
+  }
+  function failed(request: Request) {
+    const id = ids.get(request);
+    if (id !== undefined) record("failed", { id, aborted: request.failure()?.errorText === "net::ERR_ABORTED" });
+  }
+  function committed(frame: Frame) {
+    if (frame === page.mainFrame()) record("committed", { path: route(frame.url()) });
+  }
+  page.on("request", started);
+  page.on("response", responded);
+  page.on("requestfinished", finished);
+  page.on("requestfailed", failed);
+  page.on("framenavigated", committed);
+  record("observing", {});
+  return {
+    detailVisible(detail: "user" | "listing" | "booking") { record("detail-visible", { detail }); },
+    stop() {
+      page.off("request", started);
+      page.off("response", responded);
+      page.off("requestfinished", finished);
+      page.off("requestfailed", failed);
+      page.off("framenavigated", committed);
+      record("stopped", {});
     },
   };
 }
