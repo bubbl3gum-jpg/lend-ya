@@ -19,6 +19,8 @@ export const workbenchReasons = {
     "Completed state has incomplete accepted inspection",
   ADMIN_CLOSED_RETURN_UNCONFIRMED:
     "Administrative closure does not confirm physical return",
+  AMBIGUOUS_CUSTODY: "Physical custody evidence requires review",
+  MULTIPLE_POSSIBLE_HOLDERS: "Multiple bookings indicate possible outstanding possession",
   ADMIN_RESTRICTED: "Listing is administratively restricted",
   OPEN_LISTING_REPORT: "Listing has an open report",
   OPEN_REPORT: "Listing report remains OPEN",

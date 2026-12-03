@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 
 export function bookingCheckpointRows(includeReceiptPaths = false) {
-  return Prisma.sql`SELECT b.id,b.status,b."createdAt",b."endAt",
+  return Prisma.sql`SELECT b.id,b."listingId",c.ambiguous,b.status,b."createdAt",b."endAt",
     c."pickupAt" IS NOT NULL AS handoff_ok, c."receivedAt" IS NOT NULL AS return_ok,
     ${includeReceiptPaths ? Prisma.sql`(c."receivedAt" IS NOT NULL AND NOT c.enrolled) AS owner_receipt,
       (c."receivedAt" IS NOT NULL AND c.enrolled) AS qr_receipt,` : Prisma.empty}
@@ -13,7 +13,11 @@ export function bookingCheckpointRows(includeReceiptPaths = false) {
 // Fixed SQL only. All request values use Prisma's parameter bindings. No evidence,
 // free-text case contents, contact details, credentials or actor names are selected.
 export function queueRows(asOf: Date) {
-  return Prisma.sql`WITH flags AS (${bookingCheckpointRows()}  ), entries AS (
+  return Prisma.sql`WITH flags AS (${bookingCheckpointRows()}), custody_by_listing AS (
+    SELECT "listingId", bool_or(ambiguous) AS uncertain,
+      count(*) FILTER (WHERE (handoff_ok OR ambiguous) AND NOT return_ok)>1 AS competing
+    FROM flags GROUP BY "listingId"
+  ), entries AS (
     SELECT 'BOOKING_CASES'::text category,id,'BOOKING'::text kind,status::text,status_time AS "recordedAt","endAt",NULL::int AS "relatedId",reasons FROM (
       SELECT *,"createdAt" status_time,array_remove(ARRAY[CASE WHEN status='DISPUTED' THEN 'DISPUTED_BOOKING_STATE' END,CASE WHEN open_case THEN 'OPEN_RENTAL_CASE' END],NULL) reasons FROM flags WHERE status='DISPUTED' OR open_case
     ) booking_cases
@@ -31,8 +35,11 @@ export function queueRows(asOf: Date) {
       (NOT handoff_ok OR (((status='COMPLETED' AND NOT return_ok) OR (status='INSPECTION' AND NOT return_submitted))) OR (status='COMPLETED' AND NOT inspection_ok) OR (status='ADMIN_CLOSED' AND NOT return_ok))
     UNION ALL
     SELECT 'LISTING_REVIEW',l.id,'LISTING',l.status::text,l."createdAt",NULL::timestamp,NULL::int,
-      array_remove(ARRAY[CASE WHEN l."adminRestricted" THEN 'ADMIN_RESTRICTED' END,CASE WHEN EXISTS(SELECT 1 FROM "ListingReport" p WHERE p."listingId"=l.id AND p.status='OPEN') THEN 'OPEN_LISTING_REPORT' END],NULL)
-    FROM "Listing" l WHERE l."adminRestricted" OR EXISTS(SELECT 1 FROM "ListingReport" p WHERE p."listingId"=l.id AND p.status='OPEN')
+      array_remove(ARRAY[CASE WHEN l."adminRestricted" THEN 'ADMIN_RESTRICTED' END,
+        CASE WHEN c.uncertain THEN 'AMBIGUOUS_CUSTODY' END,
+        CASE WHEN c.competing THEN 'MULTIPLE_POSSIBLE_HOLDERS' END,CASE WHEN EXISTS(SELECT 1 FROM "ListingReport" p WHERE p."listingId"=l.id AND p.status='OPEN') THEN 'OPEN_LISTING_REPORT' END],NULL)
+    FROM "Listing" l LEFT JOIN custody_by_listing c ON c."listingId"=l.id
+    WHERE c.uncertain OR c.competing OR l."adminRestricted" OR EXISTS(SELECT 1 FROM "ListingReport" p WHERE p."listingId"=l.id AND p.status='OPEN')
     UNION ALL
     SELECT 'OPEN_REPORTS',id,'REPORT',status::text,"createdAt",NULL::timestamp,"listingId",ARRAY['OPEN_REPORT'] FROM "ListingReport" WHERE status='OPEN'
     UNION ALL

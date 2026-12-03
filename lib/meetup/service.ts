@@ -29,6 +29,7 @@ import {
   currentTestCentre,
   createTestCentre,
   revokeTestCentre,
+  retireTestCentre,
   testLocationEnvironment,
   testLocationParticipant,
   testChecksMatch,
@@ -744,6 +745,7 @@ async function validChallenge(
     throw new RentalError(
       "Arrival verification changed. Generate a new challenge.",
     );
+  return centre?.generation;
 }
 export async function verify(
   id: number,
@@ -1034,7 +1036,7 @@ export async function requireMeetupReceipt(
   const session = await tx.meetupSession.findUnique({
     where: { bookingId: b.id },
   });
-  if (!session) return null;
+  if (!session) return undefined;
   if (!submission.physicalReceipt || !submission.meetupChallengeId)
     throw new RentalError(
       "Verify the stage challenge and explicitly acknowledge physical receipt; condition evidence remains mandatory.",
@@ -1056,14 +1058,13 @@ export async function requireMeetupReceipt(
       disputes: { where: { status: "OPEN" }, take: 1 },
     },
   });
-  await validChallenge(tx, full, c, p);
+  const generation = await validChallenge(tx, full, c, p);
   await tx.meetupChallenge.update({
     where: { id: c.id },
     data: { completedAt: new Date(), completionHash },
   });
   await meetupEvent(tx, b.id, userId, p, "PHYSICAL_RECEIPT_ACK", c.id);
-  revokeTestCentre(b.id);
-  return c;
+  return generation;
 }
 export async function replayReceipt(
   tx: Tx,
@@ -1112,7 +1113,8 @@ export async function receiveReturn(
       action: "inspect",
     }),
   );
-  return prisma.$transaction(async (tx) => {
+  let generation: string | undefined;
+  const result = await prisma.$transaction(async (tx) => {
     const b = await locked(tx, id, userId);
     if (userId !== b.ownerId)
       throw new RentalError(
@@ -1143,7 +1145,7 @@ export async function receiveReturn(
       throw new RentalError(
         "A valid borrower return and bilateral pickup are required.",
       );
-    await requireMeetupReceipt(
+    generation = await requireMeetupReceipt(
       tx,
       b,
       userId,
@@ -1161,6 +1163,8 @@ export async function receiveReturn(
       inspectionRequired: true,
     };
   });
+  if (generation) retireTestCentre(id, generation);
+  return result;
 }
 /** Reuse the existing scoped coordination-case intake even when free-text chat/GPS is unavailable. */
 export async function assistance(

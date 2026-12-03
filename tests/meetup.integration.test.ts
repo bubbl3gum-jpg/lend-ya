@@ -438,6 +438,22 @@ test(
           assert.equal((await op(r.id, "verify", borrower, { purpose: "PICKUP", challengeId: pickup.json.challengeId, manualCode: pickup.json.manualCode, requestKey: randomUUID() })).status, 403);
           assert.equal((await op(r.id, "verify", borrower, { purpose: "PICKUP", challengeId: pickup.json.challengeId, qrPayload: pickup.json.qrPayload, requestKey: randomUUID() })).status, 200);
           assert.equal((await api(`/api/bookings/${r.id}/handoff`, borrower, "POST", { ...evidence, meetupChallengeId: pickup.json.challengeId, physicalReceipt: false })).status, 409);
+          // Force a late write failure after challenge completion and the acknowledgement event.
+          await db.query(`CREATE FUNCTION fixture_fail_pickup() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'synthetic late pickup failure'; END $$`);
+          try {
+            await db.query(`CREATE TRIGGER fixture_fail_pickup BEFORE UPDATE ON "Booking"
+              FOR EACH ROW WHEN (NEW.status='IN_USE') EXECUTE FUNCTION fixture_fail_pickup()`);
+            const failed = await api(`/api/bookings/${r.id}/handoff`, borrower, "POST", { ...evidence, meetupChallengeId: pickup.json.challengeId, physicalReceipt: true });
+            assert.equal(failed.status, 500);
+            const unchanged = await db.query(`SELECT c."completedAt",h."confirmedBy",
+              EXISTS(SELECT FROM "MeetupEvent" e WHERE e."challengeId"=c.id AND e.kind='PHYSICAL_RECEIPT_ACK') AS acknowledged
+              FROM "MeetupChallenge" c JOIN "Handoff" h USING ("bookingId") WHERE c.id=$1`, [pickup.json.challengeId]);
+            assert.deepEqual(unchanged.rows, [{completedAt:null, confirmedBy:null, acknowledged:false}]);
+          } finally {
+            await db.query('DROP TRIGGER IF EXISTS fixture_fail_pickup ON "Booking"');
+            await db.query('DROP FUNCTION fixture_fail_pickup()');
+          }
           assert.equal((await api(`/api/bookings/${r.id}/handoff`, borrower, "POST", { ...evidence, meetupChallengeId: pickup.json.challengeId, physicalReceipt: true })).status, 200);
           assert.equal((await api(`/api/bookings/${r.id}/return`, borrower, "POST", evidence)).status, 409);
           await simulate("RETURN");

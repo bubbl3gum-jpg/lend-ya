@@ -5,7 +5,7 @@ import {inspectionWindow,responseWindow,notificationExamples,previewInput} from 
 import {identityAuthorizationUnavailable,validateVisionObservation,visionInferenceUnavailable} from "../lib/inspection/future-contracts";
 test("inspection is a stable half-open 24-hour window from authoritative return, never page refresh",()=>{
  const at="2026-10-28T03:00:00.000Z",first=inspectionWindow(at,new Date("2026-10-28T04:00:00Z")),reload=inspectionWindow(at,new Date("2026-10-28T05:00:00Z"));
- assert.equal(first.deadline,"2026-10-29T03:00:00.000Z");assert.equal(first.deadline,reload.deadline);assert(first.open);assert(!inspectionWindow(at,new Date("2026-10-29T03:00:00Z")).open);assert(!inspectionWindow(at,new Date("2026-10-30T03:00:00Z")).open);assert.equal(inspectionWindow(null,new Date()).deadline,null);assert.equal(inspectionWindow(at,new Date("2026-10-27T03:00:00Z")).returnedAt,null);
+ assert.equal(first.deadline,"2026-10-29T03:00:00.000Z");assert.equal(first.deadline,reload.deadline);assert(first.open);assert(!inspectionWindow(at,new Date("2026-10-29T03:00:00Z")).open);assert(!inspectionWindow(at,new Date("2026-10-30T03:00:00Z")).open);assert.equal(inspectionWindow(null,new Date()).deadline,null);assert.deepEqual(inspectionWindow(at,new Date("2026-10-27T03:00:00Z")),{...first,open:false});
 });
 test("only explicit synthetic delivered event demonstrates 48 hours; queued/failed/missing never start, silence never liability",()=>{
  assert.equal(responseWindow(notificationExamples[0]).deadline,"2026-10-30T03:00:00.000Z");for(const e of [null,notificationExamples[1],notificationExamples[2]])assert.equal(responseWindow(e).deadline,null);

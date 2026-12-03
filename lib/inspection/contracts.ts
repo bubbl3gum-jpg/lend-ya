@@ -1,8 +1,8 @@
 export const concerns=["VISIBLE_DAMAGE","POSSIBLE_DIFFERENCE","UNCONFIRMED_ACCESSORY","FUNCTIONAL_TEST_NEEDED","INSUFFICIENT_EVIDENCE"] as const;
 export function inspectionWindow(returnedAt:string|null,now:Date){
  const at=returnedAt===null?NaN:Date.parse(returnedAt);
- if(!Number.isFinite(at)||at>now.getTime())return {returnedAt:null,deadline:null,open:false};
- return {returnedAt:new Date(at).toISOString(),deadline:new Date(at+24*3600_000).toISOString(),open:now.getTime()<at+24*3600_000};
+ if(!Number.isFinite(at))return {returnedAt:null,deadline:null,open:false};
+ return {returnedAt:new Date(at).toISOString(),deadline:new Date(at+24*3600_000).toISOString(),open:now.getTime()>=at&&now.getTime()<at+24*3600_000};
 }
 export type TestNotification={id:string;kind:"TEST_DELIVERED"|"QUEUED"|"FAILED";occurredAt:string;source:"SYNTHETIC_FIXTURE_NOT_DELIVERY_PROOF"};
 /** Demonstration only. No production delivery adapter, clock override or enforceable borrower deadline. */

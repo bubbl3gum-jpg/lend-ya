@@ -285,7 +285,7 @@ test(
             BOOKING_CASES: [active.id, past.id],
             RENTAL_END_PASSED: [past.id],
             CUSTODY_REVIEW: [anomaly.id, closed.id],
-            LISTING_REVIEW: [confirmed.listingId, active.listingId],
+            LISTING_REVIEW: [confirmed.listingId, active.listingId, past.listingId, anomaly.listingId, closed.listingId],
             OPEN_REPORTS: openReports,
             OPEN_DISPUTES: openDisputes,
           };

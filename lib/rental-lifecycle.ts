@@ -1,3 +1,4 @@
+import { retireTestCentre } from "./meetup/test-location";
 import { requirePickupAvailability, rentalCustody, returnPhase } from "./rental-custody";
 import { digest, requireStageArrivals, requireMeetupReceipt, replayReceipt } from "@/lib/meetup/service";
 import { requireActiveAccounts } from "@/lib/marketplace-permissions";
@@ -19,7 +20,8 @@ export async function submitRentalStage(
       mimeType: photo.mimeType, hash: digest(Buffer.from(photo.data).toString("base64")),
     })),
   })) : "";
-  return prisma.$transaction(async (transaction) => {
+  let generation: string | undefined;
+  const result = await prisma.$transaction(async (transaction) => {
     // All lifecycle writers coordinate on the authoritative Booking row.
     await transaction.$queryRaw`SELECT id FROM "Booking" WHERE id = ${bookingId} FOR UPDATE`;
     const booking = await transaction.booking.findUnique({
@@ -115,7 +117,7 @@ export async function submitRentalStage(
         );
       if (booking.disputes.length) throw new RentalError("A pending case prevents pickup.");
       await requirePickupAvailability(transaction, booking);
-      await requireMeetupReceipt(transaction,booking,userId,"PICKUP",submission,completionHash);
+      generation = await requireMeetupReceipt(transaction,booking,userId,"PICKUP",submission,completionHash);
       const photos = await savePhotos("HANDOFF_BORROWER");
       await transaction.handoff.update({
         where: { bookingId },
@@ -227,4 +229,6 @@ export async function submitRentalStage(
       inspectionAccepted: submission.acceptable,
     };
   }, { isolationLevel: "ReadCommitted" });
+  if (generation) retireTestCentre(bookingId, generation);
+  return result;
 }

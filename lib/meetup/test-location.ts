@@ -40,6 +40,11 @@ export function currentTestCentre(id: number, now = Date.now()) {
 export function revokeTestCentre(id: number) {
   testCentres().delete(id);
 }
+/** A delayed commit must never retire the next simulated meetup. */
+export function retireTestCentre(id: number, generation: string | undefined) {
+  const centres = testCentres();
+  if (generation && centres.get(id)?.generation === generation) centres.delete(id);
+}
 export function createTestCentre(
   id: number,
   uid: number,

@@ -6,6 +6,7 @@ import { getCurrentUser } from "../auth";
 import { disposableDatabaseUrl } from "../disposable-database-url";
 import { validatePrivatePhotos } from "../booking-evidence";
 import { RentalError } from "../rental-errors";
+import { rentalCustody } from "../rental-custody";
 import { inspectionSummary } from "../inspection/service";
 import { logOperationalError } from "../operational-error";
 import { checklistFor, pixelHints } from "./checklists";
@@ -30,9 +31,8 @@ async function bookingSummary(id:number,userId:number) {
  const b = await prisma.booking.findFirst({where:{id,OR:[{ownerId:userId},{renterId:userId}]},select:{id:true,ownerId:true,renterId:true,listing:{select:{category:true}},handoff:{select:{performedBy:true,confirmedBy:true,conditionNotes:true,borrowerConditionNotes:true,checklist:true,borrowerChecklist:true,confirmedAt:true,ownerConditionConfirmed:true,conditionConfirmed:true}},return:{select:{conditionNotes:true,checklist:true}},}});
  if(!b)throw new Denied(404);
  const s=await inspectionSummary(id,userId);
- const pickupEvent=await prisma.meetupEvent.findFirst({where:{bookingId:id,purpose:"PICKUP",kind:"PHYSICAL_RECEIPT_ACK",actorId:b.renterId,challengeId:{not:null}},orderBy:{createdAt:"asc"},select:{challengeId:true}});
- const pickupChallenge=pickupEvent?.challengeId?await prisma.meetupChallenge.findFirst({where:{id:pickupEvent.challengeId,bookingId:id,purpose:"PICKUP",issuerId:b.ownerId,verifierId:b.renterId,consumedAt:{not:null},completedAt:{not:null},completionHash:{not:null}},select:{completedAt:true}}):null;
- const pickupReceiptAt=b.handoff?.performedBy===b.ownerId&&b.handoff?.confirmedBy===b.renterId&&b.handoff.ownerConditionConfirmed&&b.handoff.conditionConfirmed?pickupChallenge?.completedAt?.toISOString()??null:null;
+ const custody=await rentalCustody(prisma,id);
+ const pickupReceiptAt=custody.enrolled ? custody.pickupAt?.toISOString() ?? null : null;
  return {kind:"booking" as const,bookingId:s.bookingId,title:s.title,evidence:s.evidence,evidenceTruncated:s.evidenceTruncated,returnedAt:s.returnedAt,accessories:s.accessories,pickupReceiptAt,checklist:checklistFor(b.listing.category),pickup:b.handoff,returnRecord:b.return,vision:unavailableVision(),areaMapping:"UNRECORDED_LEGACY_EVIDENCE" as const};
 }
 async function form(request:Request) {

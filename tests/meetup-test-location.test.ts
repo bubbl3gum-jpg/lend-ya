@@ -4,6 +4,7 @@ import {
   createTestCentre,
   currentTestCentre,
   revokeTestCentre,
+  retireTestCentre,
   TEST_LOCATION_TTL,
   testLocationEnvironment,
   testLocationParticipant,
@@ -12,6 +13,19 @@ import {
 import { evaluateLocation, stationCoordinates } from "../lib/meetup/location";
 import { createRequire } from "node:module";
 import path from "node:path";
+
+test("committed cleanup retires only the generation used by the receipt", () => {
+  const first = createTestCentre(917, 1, 22, 121);
+  const next = createTestCentre(917, 1, 22, 121);
+  try {
+    retireTestCentre(917, first.generation);
+    assert.equal(currentTestCentre(917), next);
+    retireTestCentre(917, next.generation);
+    assert.equal(currentTestCentre(917), undefined);
+  } finally {
+    revokeTestCentre(917);
+  }
+});
 
 test("separate route-module copies share a centre only within the same process and test binding", () => {
   const load = createRequire(path.join(process.cwd(), "package.json"));
