@@ -192,6 +192,7 @@ model ListingStation {
 }
 
 model Booking {
+  returnVerificationRevision Int @default(0)
   conditionClaim DevConditionClaim?
 
   documentationContextId String? @unique @db.Uuid
@@ -640,6 +641,7 @@ model MeetupFallback {
   @@unique([bookingId,purpose,ownerCheckId,borrowerCheckId], map:"MeetupFallback_check_pair_key")
 }
 model MeetupChallenge {
+  returnContext String? @db.VarChar(64)
   id String @id @db.VarChar(36)
   bookingId Int
   purpose String @db.VarChar(8)
