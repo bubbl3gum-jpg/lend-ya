@@ -16,7 +16,56 @@ Date: 2026-10-14 (Asia/Taipei). This is a focused source/API/browser review, not
 | File handling / optional video | Verified control | File extension/signature spoof rejected; randomized filenames; no path traversal; valid generated MP4 accepted | Files stored outside public; ffprobe pipe-only protocol whitelist, bounded input/output and timeout; supported container/video stream required | ffprobe inspects container/stream metadata, not exhaustive frame integrity or universal browser codec support; no antivirus/content moderation service |
 | Destructive test fixture ownership | Verified control | Runner invoked against existing test users refuses execution and preserves their records | `_mvp_test` suffix plus empty-at-entry ownership flag before cleanup; separate nested guard probe removes inherited Node test context to execute for real | Do not repurpose dedicated test databases for real/demo data; other suites have their documented guards |
 
-## Dependency advisories and remediation
+## R03 dependency reconstruction — 2026-12-03 UTC
+
+The starting point was the delivered R02 tree at `3d9030e50f5f4db629247585fcf3456cf2832600`. On Node 24.19.0 and npm 11.9.0, registry.npmjs.org reported 12 affected package entries in the full tree (8 moderate, 3 high, 1 critical) and five with development dependencies omitted (1 moderate, 3 high, 1 critical). Eleven unique identifiers appeared in the registry report. Two further Windows notices came from the cross-spawn maintainer. All 13 matched installed versions. No public HTTP path to the critical Windows process-launch finding was identified.
+
+The full report includes propagated entries for Prisma and @prisma/config via Effect, and for typescript-eslint and its eslint-plugin, parser, type-utils, typescript-estree and utils via minimatch. The production-installed report includes Next, cross-spawn, Effect, @prisma/config and Prisma. The older milestone audit below is historical.
+
+### Remediation decisions
+
+| Package path and installation | Starting → selected | Decision, compatibility and regression coverage |
+| --- | --- | --- |
+| Direct next, its @next/env and eight platform SWC packages (application) | 16.4.3 → 16.4.5 | First patched 16.x for all seven notices. Exercise App Router rendering, proxy, sessions and production build, plus default and Webpack browser suites. Platform-specific SWC artifacts stay aligned in the lock. |
+| prisma → @prisma/config → effect (production-installed tooling) | 3.20.0 → 3.22.1 | Latest stable Prisma 7.10.1 pins the affected version exactly. The registry's prisma latest tag points to an 8.0.0 release candidate. Limit the exact override to this config dependency. Config uses Either, Function.pipe and Schema decoding, with no TemplateLiteral call found. Verify generation, migrations, seed and PostgreSQL transactions. Remove the override when a supported Prisma release resolves an unaffected Effect and these checks pass. |
+| prisma → @prisma/dev → foreground-child and development eslint → cross-spawn | 7.0.6 → 7.1.2 | Shared compatible 7.x resolution. 7.1.0 still falls within one maintainer range. 7.1.1 is outside all three published 7.x ranges. Retain the previously exercised 7.1.2 patch. Windows execution remains untested. |
+| eslint-config-next → typescript-eslint and ten aligned @typescript-eslint packages → typescript-estree → minimatch (development) | 8.71.0 → 8.73.0, nested 10.2.6 → 11.0.10 | Parser 8.72.0 still requires minimatch 10.x. Parser 8.73.0 accepts ^11.0.1. The historical 11.0.8 falls in the maintainer's new cache-weighting advisory. First patched version 11.0.10 adds @isaacs/nonrecursive-glob-match 1.1.0 versus the baseline. Verify lint and type generation. Root minimatch 3.1.5 remains outside these ranges. |
+
+Prisma CLI, client, adapter, scoped mysql2 override, React/DOM, both Playwright versions, root ESLint and eslint-config-next retain their locked versions. No global override, framework major upgrade or direct Effect dependency is needed. The original historical lockfile is unavailable. This reconstruction selects a later nested minimatch because of the additional advisory.
+
+### Applicability and independent range checks
+
+The following rows use the version ranges published by GitHub or the package maintainer. Package versions were compared separately from npm audit. R02 matched 13 of the 19 notices listed below. The selected lock matches zero. Ranges are semver expressions. The independent installation and final registry audit results are recorded with the delivery verification.
+
+| Advisory and authoritative source | Package | Affected ranges | Affected operation | R02 exposure |
+| --- | --- | --- | --- | --- |
+| [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) | cross-spawn | >= 7.0.0 < 7.1.0 or < 6.0.7 | Windows batch process launch | POTENTIALLY REACHABLE on Windows tooling |
+| [GHSA-m6qr-m48x-3xhh](https://github.com/moxystudio/node-cross-spawn/security/advisories/GHSA-m6qr-m48x-3xhh) | cross-spawn | >= 7.0.4 < 7.1.0 or = 6.0.6 | Windows process argument quoting | POTENTIALLY REACHABLE on Windows tooling |
+| [GHSA-w3gc-668g-rf8f](https://github.com/moxystudio/node-cross-spawn/security/advisories/GHSA-w3gc-668g-rf8f) | cross-spawn | >= 7.0.0 < 7.1.1 or >= 6.0.0 < 6.0.8 or < 6.0.0 | Windows command-name handling | POTENTIALLY REACHABLE on Windows tooling |
+| [GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw) | effect | <= 3.22.0 | TemplateLiteral schema compiled in Prisma configuration tooling | INSTALLED BUT AFFECTED PATH NOT FOUND |
+| [GHSA-23c5-xmqv-rm74](https://github.com/isaacs/minimatch/security/advisories/GHSA-23c5-xmqv-rm74) | minimatch | >=10.0.0 < 10.2.3 or >=9.0.0 <9.0.7 or >=8.0.0 <8.0.6 or >=7.0.0 <7.4.8 or >=6.0.0 <6.2.2 or >=5.0.0 <5.1.8 or >=4.0.0 <4.2.5 or >=0.0.0 <=3.1.3 | Earlier extglob backtracking | Outside starting range (lint tooling) |
+| [GHSA-3924-r96c-gp9w](https://github.com/isaacs/minimatch/security/advisories/GHSA-3924-r96c-gp9w) | minimatch | >= 11.0.6 <= 11.0.9 | Shared matcher cache weighting in the 11.x upgrade path | Outside starting range (lint tooling) |
+| [GHSA-3ppc-4f35-3m26](https://github.com/isaacs/minimatch/security/advisories/GHSA-3ppc-4f35-3m26) | minimatch | 10 <10.2.1 &#124;&#124; 3 <3.1.3 &#124;&#124; 4 <4.2.4 &#124;&#124; 5 <5.1.7 &#124;&#124; 6 <6.2.1 &#124;&#124; 7 <7.4.7 &#124;&#124; 8 <8.0.5 &#124;&#124; 9 <9.0.6 | Earlier wildcard backtracking | Outside starting range (lint tooling) |
+| [GHSA-7r86-cg39-jmmj](https://github.com/isaacs/minimatch/security/advisories/GHSA-7r86-cg39-jmmj) | minimatch | >=10.0.0 < 10.2.3 or >=9.0.0 <9.0.7 or >=8.0.0 <8.0.6 or >=7.0.0 <7.4.8 or >=6.0.0 <6.2.2 or >=5.0.0 <5.1.8 or >=4.0.0 <4.2.5 or >=0.0.0 <3.1.3 | Earlier globstar backtracking | Outside starting range (lint tooling) |
+| [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) | minimatch | >= 7.4.0 <= 11.0.7 | Literal escaping in lint tooling | DEVELOPMENT OR BUILD ONLY |
+| [GHSA-cf2h-pxjq-68xw](https://github.com/isaacs/minimatch/security/advisories/GHSA-cf2h-pxjq-68xw) | minimatch | >= 11.0.0 <= 11.0.6 | Wildcard compilation in earlier 11.x releases | Outside starting range (lint tooling) |
+| [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) | minimatch | >= 7.0.0 < 11.0.1 | Glob expansion in lint tooling | DEVELOPMENT OR BUILD ONLY |
+| [GHSA-hqmv-qgp3-jx75](https://github.com/isaacs/minimatch/security/advisories/GHSA-hqmv-qgp3-jx75) | minimatch | >= 11.0.3 <= 11.0.7 | Shared expansion cache in earlier 11.x releases | Outside starting range (lint tooling) |
+| [GHSA-7qx7-33qx-rqx2](https://github.com/advisories/GHSA-7qx7-33qx-rqx2) | next | >= 15.0.0 <= 15.5.28 or >= 16.0.0 <= 16.4.4 | Image optimizer SVG rejection | NOT APPLICABLE UNDER VERIFIED CONDITIONS |
+| [GHSA-f3mh-rxg3-f5g2](https://github.com/advisories/GHSA-f3mh-rxg3-f5g2) | next | >= 15.0.0 <= 15.5.28 or >= 16.0.0 <= 16.4.4 | HttpOnly cookie on an Edge runtime response | INSTALLED BUT AFFECTED PATH NOT FOUND |
+| [GHSA-mfr8-8qww-v76h](https://github.com/advisories/GHSA-mfr8-8qww-v76h) | next | >= 16.3.0 <= 16.4.4 | Cached function nested under unstable_cache | NOT APPLICABLE UNDER VERIFIED CONDITIONS |
+| [GHSA-pc58-hwjq-p385](https://github.com/advisories/GHSA-pc58-hwjq-p385) | next | >= 16.0.0 <= 16.4.4 or <= 15.5.28 | Self-hosted handler forwarding a fetched response | INSTALLED BUT AFFECTED PATH NOT FOUND |
+| [GHSA-rhh4-g77r-r9qj](https://github.com/advisories/GHSA-rhh4-g77r-r9qj) | next | >= 16.0.0 <= 16.4.4 | Cached function with binary arguments | NOT APPLICABLE UNDER VERIFIED CONDITIONS |
+| [GHSA-vc7v-qv4w-wrv8](https://github.com/advisories/GHSA-vc7v-qv4w-wrv8) | next | >= 16.2.0 <= 16.4.4 | Nested cached functions and delayed stream metadata | NOT APPLICABLE UNDER VERIFIED CONDITIONS |
+| [GHSA-vvgp-ww4w-46vf](https://github.com/advisories/GHSA-vvgp-ww4w-46vf) | next | >= 16.4.0 <= 16.4.4 | Shared fallback shell with Cache Components | NOT APPLICABLE UNDER VERIFIED CONDITIONS |
+
+`next.config.ts` leaves Cache Components disabled and sets images.unoptimized. No use-cache directive or unstable_cache call was found in application code. Listing media has its own validation and access handlers. Login in app/api/auth/login/route.ts calls the Node session service in lib/auth.ts. The proxy rewrites legacy media paths and enforces mutation-origin and development gates. The reviewed handlers showed no forwarding of an upstream fetch response. Ingress, shared caches and reverse-proxy configuration remain deployment-specific.
+
+The application uses PrismaPg, while prisma7.config.ts supplies repository-controlled configuration to the CLI. No marketplace request supplies Effect schemas, lint globs or cross-spawn commands. The media service uses Node execFile. Windows process-launch findings depend on the platform and the inputs to tooling. Linux regression tests exercise tooling and application integration. Windows native behavior, non-Linux SWC targets and hosted ingress require separate verification.
+
+ESLint 9.39.5 is marked unsupported by its publisher. A supported major lint migration needs separate compatibility work. New advisories can change these results. Rollback can restore both manifests from the R02 commit for isolated diagnosis. Doing so restores the documented vulnerable ranges and requires renewed review before release. No schema rollback is involved. [ESLint version support](https://eslint.org/version-support/)
+
+## Historical milestone dependency advisories and remediation
 
 Actual commands: `npm audit --json`, `npm audit --omit=dev --json`, `npm ls`, `npm view`, and `npm audit fix --dry-run --json`. An initial npm metadata command used the unwritable default cache; it was rerun successfully with `/tmp/lend-ya-npm-cache`. No TLS/checksum verification was disabled.
 
