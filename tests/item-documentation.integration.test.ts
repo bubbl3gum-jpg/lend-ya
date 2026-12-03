@@ -5,6 +5,7 @@ import {writeFile} from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import {expect} from "playwright/test";
+import {historicalMeetupProof} from "./support/historical-meetup-proof";
 import {connectTestDatabase} from "./support/test-database";
 import {launchBrowser,collectBrowserErrors} from "./support/browser";
 import type {ListingDocumentation} from "../lib/item-documentation/service";
@@ -42,6 +43,18 @@ test("13D owned documentation review, real image decoding, protected comparison,
  for(const actor of [owner,borrower]){const r:Response=await fetch(base+`/api/bookings/${booking}/evidence/${ids[0]}`,{headers:{Cookie:"p2p_session="+actor.token}});assert.equal(r.status,200);assert.equal(createHash("sha256").update(Buffer.from(await r.arrayBuffer())).digest("hex"),createHash("sha256").update(bytes).digest("hex"));}
  assert.equal((await fetch(base+`/api/bookings/${booking}/evidence/${ids[0]}`,{headers:{Cookie:"p2p_session="+other.token}})).status,403);
  assert.equal((await fetch(base+`/api/bookings/${booking+1}/evidence/${ids[0]}`,{headers:{Cookie:"p2p_session="+owner.token}})).status,404);
+ await t.test("documentation requires the corroborated enrolled pickup instant",async()=>{
+   const at=new Date("2026-01-01T12:00:00.000Z");
+   await db.query('INSERT INTO "MeetupSession"("bookingId","enabledBy") VALUES($1,$2)',[booking,owner.id]);
+   await db.query(`INSERT INTO "Handoff"("bookingId","performedBy","confirmedBy","ownerConditionConfirmed","conditionConfirmed","timestamp","confirmedAt","updatedAt")
+     VALUES ($1,$2,$3,true,true,$4::timestamp-interval '1 minute',$4::timestamp+interval '1 second',now())`,[booking,owner.id,borrower.id,at]);
+   const challenge=await historicalMeetupProof(db,booking,owner.id,borrower.id,"PICKUP",at);
+   const readPickup=async()=>{const r=await get("booking",booking,borrower.token);assert.equal(r.status,200);return (await r.json()).pickupReceiptAt;};
+   assert.equal(await readPickup(),at.toISOString());
+   await db.query(`INSERT INTO "MeetupEvent"("bookingId","actorId",purpose,kind,"challengeId")
+     VALUES ($1,$2,'PICKUP','PHYSICAL_RECEIPT_ACK',$3)`,[booking,borrower.id,challenge]);
+   assert.equal(await readPickup(),null,"Two acknowledgements cannot supply one authoritative pickup instant");
+ });
  const browser=await launchBrowser();t.after(async()=>{await browser.close();});const context=await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:"reduce"}),errors:string[]=[],external:string[]=[];collectBrowserErrors(context,errors);context.on("request",r=>{const u=new URL(r.url());if(![base,"null"].includes(u.origin))external.push(u.origin);});const page=await context.newPage();
  await page.goto(base+"/login");await page.getByLabel("Email address",{exact:true}).fill(owner.email);await page.getByLabel("Password",{exact:true}).fill(owner.password);await page.getByRole("button",{name:"Log in",exact:true}).click();await expect(page).not.toHaveURL(/\/login$/);
  await page.goto(base+"/dev/item-documentation");await page.getByLabel("Record ID",{exact:true}).fill(String(listing));await page.getByRole("button",{name:"Open record",exact:true}).click();await expect(page.getByRole("heading",{name:"Synthetic camera documentation fixture",exact:true})).toBeVisible();
