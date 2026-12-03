@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { withListingWaiters, waitForListingLocks } from "./listing-lock-observer";
 import type { TestContext } from "node:test";
 import { connectTestDatabase } from "./test-database";
 
@@ -68,40 +69,6 @@ export async function reservationRegressions(
     }
     return rows;
   }
-  /** Count real lock waits, including PostgreSQL's soft blocker queue, before releasing. */
-  async function waiting(pid: number, count: number) {
-    const until = performance.now() + 3000;
-    do {
-      const rows = (await db.query(`WITH RECURSIVE blocked AS (
-        SELECT pid,query FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))
-        UNION
-        SELECT a.pid,a.query FROM pg_stat_activity a JOIN blocked b ON b.pid=ANY(pg_blocking_pids(a.pid)) WHERE a.datname=current_database()
-      ) SELECT DISTINCT pid,query FROM blocked WHERE query LIKE '%Listing%' AND query LIKE '%FOR UPDATE%'`, [pid])).rows;
-      if (rows.length === count) {
-        console.log(JSON.stringify({ case: "R5 observed listing lock waits", waiters: rows.length }));
-        return;
-      }
-      await new Promise(resolve => setTimeout(resolve, 20));
-    } while (performance.now() < until);
-    assert.fail(`Did not observe ${count} API listing-lock waiter(s); race not established.`);
-  }
-  async function locked<T>(listingId: number, start: () => Promise<T>[]) {
-    const blocker = await connectTestDatabase();
-    let requests: Promise<T>[] = [];
-    try {
-      await blocker.query("BEGIN");
-      await blocker.query('SELECT id FROM "Listing" WHERE id=$1 FOR UPDATE', [listingId]);
-      const pid = (await blocker.query("SELECT pg_backend_pid() pid")).rows[0].pid;
-      requests = start();
-      await waiting(pid, requests.length);
-      await blocker.query("COMMIT");
-      return await Promise.all(requests);
-    } finally {
-      await blocker.query("ROLLBACK");
-      await Promise.allSettled(requests);
-      await blocker.end();
-    }
-  }
   try {
     await t.test("exact adjacency reserves both; equivalent offsets and 1ms overlap preserve losing pending rows", async () => {
       const id = await listing();
@@ -135,7 +102,7 @@ export async function reservationRegressions(
       const first = await pending(terms(id));
       const second = await pending(conflicting ? terms(id) : terms(id, "2042-01-02T02:00:00.000Z", "2042-01-03T02:00:00.000Z"));
       const before = await records([first, second]);
-      const results = await locked(id, () => [accept(first), accept(second)]);
+      const results = await withListingWaiters(db, id, () => [accept(first), accept(second)]);
       assert.deepEqual(results.map(r => r.status).sort(), conflicting ? [200, 409] : [200, 200]);
       const rows = await assertStates([first, second], conflicting ? ["CONFIRMED", "PENDING"] : ["CONFIRMED", "CONFIRMED"]);
       for (let i = 0; i < rows.length; i++) {
@@ -160,7 +127,7 @@ export async function reservationRegressions(
         await blocker.query('SELECT id FROM "Listing" WHERE id=$1 FOR UPDATE', [id]);
         const pid = (await blocker.query("SELECT pg_backend_pid() pid")).rows[0].pid;
         request = create(body, key);
-        await waiting(pid, 1);
+        await waitForListingLocks(db, pid, 1);
         await blocker.query('UPDATE "Listing" SET price=13.37,"updatedAt"=NOW() WHERE id=$1', [id]);
         await blocker.query("COMMIT");
         const failed = await request;

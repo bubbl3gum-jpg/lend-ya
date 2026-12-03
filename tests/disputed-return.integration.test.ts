@@ -6,6 +6,7 @@ import sharp from "sharp";
 import { launchBrowser } from "./support/browser";
 import { meetupFixture } from "./support/meetup-fixture";
 import { connectTestDatabase } from "./support/test-database";
+import { withListingWaiters } from "./support/listing-lock-observer";
 import { checklistItems } from "../lib/rental-checklist";
 
 test("case-independent physical return", {timeout: 360000}, async t => {
@@ -191,7 +192,7 @@ test("case-independent physical return", {timeout: 360000}, async t => {
   await t.test("competing accepted reservations serialize at acquisition",async()=>{
     const first=await booking(), second=await booking(first.listing,3);
     const bookings=[first,second],proofs=await Promise.all(bookings.map(b=>prepare(b.id)));
-    const outcomes=await Promise.all(bookings.map((b,i)=>acquire(b.id,proofs[i])));
+    const outcomes=await withListingWaiters(db,first.listing,()=>bookings.map((b,i)=>acquire(b.id,proofs[i])));
     assert.deepEqual(outcomes.map(r=>r.status).sort(),[200,409]);
     const loser=outcomes.findIndex(r=>r.status===409);
     assert.equal((await custody(bookings[loser].id)).status,"HANDOFF_PENDING");
@@ -199,5 +200,57 @@ test("case-independent physical return", {timeout: 360000}, async t => {
     const result=await db.query('SELECT "consumedAt","completedAt" FROM "MeetupChallenge" WHERE id=$1',[proofs[loser].meetupChallengeId]);
     assert.ok(result.rows[0].consumedAt);assert.equal(result.rows[0].completedAt,null);
     assert.equal((await db.query('SELECT FROM "RentalCustody" WHERE "listingId"=$1 AND "pickupAt" IS NOT NULL',[first.listing])).rowCount,1);
+    const held = bookings[1-loser].id, next = bookings[loser].id;
+    const attempt = () => acquire(next, proofs[loser]);
+    await fixture.arrivals(held,"RETURN");
+    assert.equal((await stage(held,"return",renter.cookie,evidence())).status,200);
+    assert.equal((await attempt()).status,409);
+    const receipt = await fixture.scanPayload(held,"RETURN");
+    assert.equal((await attempt()).status,409);
+    const [received, competing] = await Promise.all([ack(held,receipt.meetupChallengeId),attempt()]);
+    assert.equal(received.status,200);
+    assert.equal(competing.status,409);
+    assert.ok((await custody(held)).receivedAt);
+    assert.equal((await attempt()).status,409,"Physical receipt leaves the independent inspection hold");
+    assert.equal((await stage(held,"inspection",owner.cookie,evidence({acceptable:true}))).status,200);
+    assert.equal((await attempt()).status,200);
+    assert.equal((await custody(held)).status,"COMPLETED");
+    assert.equal((await custody(next)).status,"IN_USE");
+  });
+  await t.test("historical ambiguity blocks acquisition and surfaces an internal investigation reason",async()=>{
+    const first=await booking(), next=await booking(first.listing,3);
+    await prepare(next.id);
+    await db.query(`UPDATE "Booking" SET status='ADMIN_CLOSED' WHERE id=$1`,[first.id]);
+    const original=await custody(first.id);
+    assert.equal(original.ambiguous,true);
+    const browser=await launchBrowser();
+    try {
+      const page=await browser.newPage();
+      await page.goto(base+"/login");
+      await page.getByLabel("Email address",{exact:true}).fill(renter.email);
+      await page.getByLabel("Password",{exact:true}).fill(password);
+      await page.getByRole("button",{name:"Log in",exact:true}).click();
+      await expect(page).toHaveURL(base+"/dashboard",{timeout:30000});
+      await expect(page.getByRole("heading",{name:"Welcome, "+renter.name,exact:true})).toBeVisible({timeout:30000});
+      await page.goto(base+`/bookings/${next.id}`);
+      const form=page.locator("form").filter({has:page.getByRole("heading",{name:"Confirm receipt as borrower"})});
+      await expect(form).toBeVisible();
+      for (const select of await form.getByRole("combobox").all()) await select.selectOption("yes");
+      await form.getByLabel("Condition notes").fill("Owned condition record");
+      for(const box of await form.getByRole("checkbox").all()) await box.check();
+      page.once("dialog",dialog=>dialog.accept());
+      const [response]=await Promise.all([page.waitForResponse(r=>r.url().endsWith("/handoff")&&r.request().method()==="POST"),
+        form.getByRole("button",{name:"Confirm receipt as borrower"}).click()]);
+      assert.equal(response.status(),409);
+      await expect(form.getByRole("alert")).toHaveText("Pickup unavailable: the item has outstanding or uncertain physical custody.");
+      await page.close();
+      const staff=await browser.newContext();
+      await staff.addCookies([{name:"p2p_session",value:admin.cookie.split("=")[1],url:base}]);
+      const detail=await staff.newPage();
+      await detail.goto(base+`/admin/listings/${first.listing}?wbCategory=LISTING_REVIEW`);
+      await expect(detail.getByLabel("Investigation context")).toContainText("Physical custody evidence requires review");
+    } finally {await browser.close();}
+    assert.deepEqual(await custody(first.id),original);
+    assert.equal((await custody(next.id)).pickupAt,null);
   });
 });
