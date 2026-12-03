@@ -1,3 +1,4 @@
+import { founderFixture } from "./support/founder-fixture";
 import { developmentNavigation } from "./support/dev-navigation";
 import { browserDiagnostics } from "./support/browser-diagnostics";
 import { nextDevBundlerArgs } from "./support/next-bundler";
@@ -596,11 +597,12 @@ test(
           const adminId = userIds[2];
           await pool.query(`UPDATE "User" SET role='ADMIN' WHERE id=$1`, [adminId]);
           const dispute = (await pool.query('SELECT id FROM "Dispute" WHERE "bookingId"=$1', [id])).rows[0].id;
-          const closed = await outsider.request.post(`${base}/api/admin/disputes/${dispute}/resolve`, {
-            headers: { Origin: base },
-            data: { finding: "ISSUE_CONFIRMED", outcome: "CLOSE_RETURNED", reason: "Synthetic navigation fixture: returned equipment inspected; preserve evidence." },
-          });
-          assert.equal(closed.status(), 200, await closed.text());
+          const payload = { finding: "ISSUE_CONFIRMED", outcome: "CLOSE_RETURNED", reason: "Synthetic navigation fixture: returned equipment inspected; preserve evidence." };
+          const denied = await outsider.request.post(`${base}/api/admin/disputes/${dispute}/resolve`, {headers:{Origin:base},data:payload});
+          assert.equal(denied.status(),403);
+          const founders = await founderFixture(base);
+          const closed = await founders.resolve(dispute,payload);
+          assert.equal(closed.status,200,await closed.text());
           await owner.reload({waitUntil:"commit"}); await borrower.reload({waitUntil:"commit"});
           await reopen(id, "ADMIN_CLOSED");
           assert.equal((await pool.query('SELECT status FROM "Booking" WHERE id=$1', [id])).rows[0].status, "ADMIN_CLOSED");

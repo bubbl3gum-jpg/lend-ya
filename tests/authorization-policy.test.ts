@@ -365,6 +365,7 @@ test("production source never imports shadow policy and all Admin API routes rem
     ).adminApiRoutes,
     JSON.parse(readFileSync("docs/admin/ADMIN_ENTRYPOINTS_BATCH_10A.json", "utf8")).adminApiRoutes,
     JSON.parse(readFileSync("docs/admin/ADMIN_ENTRYPOINTS_BATCH_10B.json", "utf8")).adminApiRoutes,
+    JSON.parse(readFileSync("docs/admin/ADMIN_ENTRYPOINTS_R07A.json", "utf8")).adminApiRoutes,
     JSON.parse(readFileSync("docs/admin/ADMIN_ENTRYPOINTS_BATCH_12B.json", "utf8")).adminApiRoutes,
   ) as { file: string; sha256: string }[];
   assert.deepEqual(
@@ -401,6 +402,11 @@ test("production source never imports shadow policy and all Admin API routes rem
         readFileSync("lib/admin/locations.ts", "utf8"),
         /user.role !== "ADMIN" \|\| user.accountStatus !== "ACTIVE"/,
       );
+    } else if (file === "app/api/admin/disputes/[id]/decisions/route.ts") {
+      const route = readFileSync(file,"utf8");
+      assert.match(route,/return adminMutation/);
+      assert.match(route,/founderAction\(adminRecordId/);
+      assert.match(readFileSync("lib/admin/founder-decisions.ts","utf8"),/founder_decision.apply_decision/);
     } else if (file === "app/api/admin/ai-case-brief/route.ts") {
       const source=readFileSync(file,"utf8");
       assert.match(source,/if\(!syntheticBriefEnabled\(\)\)/);

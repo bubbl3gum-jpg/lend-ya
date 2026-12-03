@@ -33,6 +33,7 @@ test(
         "Runner must supply an empty owned database",
       );
       await cp("prisma/migrations", migrations, { recursive: true });
+      await rm(path.join(migrations,"20261203120000_founder_rental_decisions"),{recursive:true});
       // Exclude the later SQL-managed Support candidate from this historical fixture.
       await rm(path.join(migrations,"20261026010000_scoped_support_candidate"),{recursive:true});
       await rm(path.join(migrations,"20261024180000_staff_webauthn_foundation"),{recursive:true});

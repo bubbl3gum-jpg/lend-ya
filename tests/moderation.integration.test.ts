@@ -1,3 +1,4 @@
+import { founderFixture } from "./support/founder-fixture";
 import { nextDevBundlerArgs } from "./support/next-bundler";
 import { connectTestDatabase } from "./support/test-database";
 import { meetupFixture } from "./support/meetup-fixture";
@@ -251,12 +252,13 @@ test(
         expectedRestricted,
         reason: "Review listing restriction",
       });
+    let founders: Awaited<ReturnType<typeof founderFixture>>;
     const resolve = (
       id: number,
       outcome: string,
       finding = "INSUFFICIENT_EVIDENCE",
     ) =>
-      api(`/api/admin/disputes/${id}/resolve`, admin.cookie, "POST", {
+      founders.resolve(id,{
         finding,
         outcome,
         reason: "Participant-visible reviewed decision",
@@ -324,6 +326,7 @@ test(
       });
       assert.equal(login.status, 200);
       admin.cookie = login.cookie;
+      founders = await founderFixture(base,{...admin,password});
       stationId = (
         await pool.query("SELECT id FROM \"MrtStation\" WHERE code='TPE'")
       ).rows[0].id;
@@ -1289,7 +1292,7 @@ test(
             const url = new URL(request.url());
             if (request.isNavigationRequest() && (url.searchParams.has("reason") || url.searchParams.has("adminNotes"))) leakedQueries.push(url.pathname);
           });
-          const confirm = async () => {
+          const confirm = async (button = "Confirm decision") => {
             page.once("dialog", (d) => d.accept());
             const result = page.waitForResponse(
               (r) =>
@@ -1297,7 +1300,7 @@ test(
                 ["PATCH", "POST"].includes(r.request().method()),
             );
             await page
-              .getByRole("button", { name: "Confirm decision", exact: true })
+              .getByRole("button", { name: button, exact: true })
               .click();
             const response = await result;
             assert.equal(response.status(), 200, await response.text());
@@ -1397,9 +1400,14 @@ test(
           await page
             .getByLabel("Confidential internal notes")
             .fill("Only investigators see this note");
-          await confirm();
+          await confirm("Create decision revision");
+          const revision = (await founders.latest(caseId))!;
+          for(const reviewer of [founders.first,founders.second])
+            assert.equal((await founders.review(caseId,revision,reviewer)).status,200);
+          assert.equal((await founders.execute(caseId,revision)).status,200);
+          await page.reload();
           await expect(
-            page.getByRole("button", { name: "Confirm decision", exact: true }),
+            page.getByRole("button", { name: "Create decision revision", exact: true }),
           ).toHaveCount(0);
           assert.equal((await detail(rental.id)).status, "ADMIN_CLOSED");
           await page.screenshot({

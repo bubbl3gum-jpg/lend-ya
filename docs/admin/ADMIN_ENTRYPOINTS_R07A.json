@@ -1,0 +1,9 @@
+{
+  "adminApiRoutes": [
+    {
+      "file": "app/api/admin/disputes/[id]/decisions/route.ts",
+      "sha256": "630a9baf63611f063c98712e22d59253a002bde132202077ce99a9fbe46cc9b9"
+    }
+  ],
+  "boundary": "Active Admin session, same-origin JSON mutation, two-slot canonical authority and revision-specific protected database functions."
+}

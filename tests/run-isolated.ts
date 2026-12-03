@@ -2,7 +2,7 @@ import {randomBytes} from "node:crypto";
 import { logOperationalError } from "../lib/operational-error";
 import "dotenv/config";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdir, appendFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, appendFile, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { nextDevBundlerArgs } from "./support/next-bundler";
 import net from "node:net";
@@ -47,6 +47,9 @@ async function main() {
     TEST_DATABASE_URL: url.toString(),
     CHROMIUM_PATH: process.env.MRT_BROWSER_PATH ?? process.env.CHROMIUM_PATH,
   };
+  delete env.FOUNDER_DECISION_DATABASE_URL;
+  const reviewRole = "rental_reviews_" + runId;
+  let reviewRoleCreated = false;
   async function run(args: string[]): Promise<void> {
     const verified = await connectTestDatabaseTarget(url);
     try { await assertOwnedDatabase(verified, url, runId); }
@@ -129,6 +132,7 @@ async function main() {
       "scoped-reads",
       "staff-migration",
       "staff-schema",
+      "founder-migration",
       "custody-integrity",
       "custody-migration",
       "meetup-migration",
@@ -168,6 +172,7 @@ async function main() {
           "scoped-reads": "tests/scoped-reads.test.ts",
           "staff-migration": "tests/staff-migration.test.ts",
           "staff-schema": "tests/staff-schema.test.ts",
+          "founder-migration": "tests/founder-migration.test.ts",
           "custody-integrity": "tests/custody-integrity.test.ts",
           "custody-migration": "tests/custody-migration.test.ts",
           "meetup-migration": "tests/meetup-migration.test.ts",
@@ -196,7 +201,7 @@ async function main() {
     else if (process.argv.includes("--migration"))
       await run(["node_modules/tsx/dist/cli.mjs", "tests/mrt-migration.ts"]);
     else {
-      if (!["custody-migration","recovery-room-migration","condition-claims-migration","rental-documentation-migration","password-change-migration","platform-settings-migration","announcements-migration","support-staff-migration","support-channel-migration","support-ticket-migration","admin-migration","meetup-migration","staff-migration","staff-session-migration","approval-migration","mfa-migration"].includes(legacyGroup??""))
+      if (!["founder-migration","custody-migration","recovery-room-migration","condition-claims-migration","rental-documentation-migration","password-change-migration","platform-settings-migration","announcements-migration","support-staff-migration","support-channel-migration","support-ticket-migration","admin-migration","meetup-migration","staff-migration","staff-session-migration","approval-migration","mfa-migration"].includes(legacyGroup??""))
         await run([
           "node_modules/prisma/build/index.js",
           "migrate",
@@ -204,6 +209,21 @@ async function main() {
           "--config",
           "prisma7.config.ts",
         ]);
+      if (["--founder-decisions","--moderation","--disputed-return","--case-history","--support-workspace","--recovery-room","--rental-browser"].some(arg => process.argv.includes(arg))) {
+        const owner = await connectTestDatabaseTarget(url);
+        try {
+          await assertOwnedDatabase(owner,url,runId);
+          const secret = randomBytes(32).toString("hex");
+          await owner.query(`CREATE ROLE "${reviewRole}" LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${secret}'`);
+          reviewRoleCreated = true;
+          const grants = await readFile("scripts/founder-decision-grants.sql","utf8");
+          const service = grants.slice(grants.indexOf("GRANT EXECUTE ON FUNCTION founder_decision.inspect"),grants.indexOf("COMMIT;"));
+          await owner.query(`GRANT USAGE ON SCHEMA founder_decision TO "${reviewRole}"`);
+          await owner.query(service.replace(':"review_service"', '"'+reviewRole+'"'));
+          const binding = new URL(url); binding.username=reviewRole; binding.password=secret;
+          env.FOUNDER_DECISION_DATABASE_URL=binding.toString();
+        } finally {await owner.end();}
+      }
       if(process.argv.includes("--postgres-utc")) {await run(["node_modules/tsx/dist/cli.mjs","--test","tests/postgres-utc.integration.test.ts"]);} else if(process.argv.includes("--build")) {await run(["node_modules/next/dist/bin/next","build"]);} else if (standalone) {
         if (legacyGroup === "mvp") await run(["node_modules/next/dist/bin/next", "build"]);
         if (process.argv.includes("--camera-production")) {
@@ -353,6 +373,8 @@ async function main() {
           await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/admin-support.integration.test.ts"]);
         else if (process.argv.includes("--case-history"))
           await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/admin-case-history.integration.test.ts"]);
+        else if (process.argv.includes("--founder-decisions"))
+          await run(["node_modules/tsx/dist/cli.mjs","--test","tests/founder-decisions.integration.test.ts"]);
         else if (process.argv.includes("--disputed-return"))
           await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/disputed-return.integration.test.ts"]);
         else if (process.argv.includes("--workbench"))
@@ -425,6 +447,7 @@ async function main() {
           await client.end();
         }
         await admin.query(`DROP DATABASE "${database}"`);
+        if (reviewRoleCreated) await admin.query(`DROP ROLE "${reviewRole}"`);
         console.log(
           `Removed owned test database ${database} and its recorded uploads.`,
         );

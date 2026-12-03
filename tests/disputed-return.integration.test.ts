@@ -1,3 +1,4 @@
+import { founderFixture } from "./support/founder-fixture";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { test } from "node:test";
@@ -27,6 +28,7 @@ test("case-independent physical return", {timeout: 360000}, async t => {
   }
   const owner = await actor("Return Owner"), renter = await actor("Return Renter"), admin = await actor("Return Investigator");
   await db.query(`UPDATE "User" SET role='ADMIN' WHERE id=$1`,[admin.id]);
+  const founders = await founderFixture(base,{...admin,password});
   const station = (await db.query(`SELECT id FROM "MrtStation" WHERE code='TPE'`)).rows[0].id;
   const fixture = meetupFixture(base, owner.cookie, renter.cookie);
   const image = await sharp({create:{width:32,height:32,channels:3,background:"#985a54"}}).png().toBuffer();
@@ -72,13 +74,17 @@ test("case-independent physical return", {timeout: 360000}, async t => {
     await t.test(timing,async()=>{
       const {id} = await booking();
       assert.equal((await acquire(id,await prepare(id))).status,200);
-      let caseId: number | undefined;
+      let caseId: number | undefined, pending: string | undefined;
       const open = async () => {
         const r=await stage(id,"dispute",owner.cookie,reason);assert.equal(r.status,201);caseId=(await r.json()).dispute.id;
       };
       try {
       if(timing==="before submission"){
         await open();
+        const proposal=await founders.propose(caseId!,{outcome:"CONTINUE_RETURN",finding:"INSUFFICIENT_EVIDENCE",reason:"Pending review before return"});
+        assert.equal(proposal.status,200);
+        pending=(await proposal.json()).id;
+        for(const reviewer of [founders.first,founders.second]) assert.equal((await founders.review(caseId!,pending!,reviewer)).status,200);
         await db.query(`UPDATE "User" SET "accountStatus"='SUSPENDED' WHERE id=$1`,[renter.id]);
         assert.equal((await post("/api/bookings",renter.cookie,{listingId:1,meetingStationId:station,startAt:"2038-03-10T10:00:00+08:00",endAt:"2038-03-11T10:00:00+08:00"})).status,403);
       }
@@ -137,6 +143,7 @@ test("case-independent physical return", {timeout: 360000}, async t => {
             await expect(detail.getByRole("region",{name:"Investigation context",exact:true})).toContainText("inspection pending");
           } finally {await browser.close();}
         } else assert.equal((await ack(id,proof.challengeId)).status,200);
+        if(pending) assert.equal((await founders.execute(caseId!,pending)).status,409);
         const recorded=(await custody(id)).receivedAt;assert.ok(recorded);
         if(timing==="after receipt")await open();
         assert.equal((await custody(id)).openCase,true);
@@ -148,7 +155,7 @@ test("case-independent physical return", {timeout: 360000}, async t => {
         assert.equal((await stage(id,"inspection",owner.cookie,evidence({acceptable:true}))).status,409);
         assert.equal((await stage(id,"meetup/issue",renter.cookie,{purpose:"RETURN",requestKey:randomUUID()})).status,409);
         if(timing==="after receipt"){
-          const resolve=(outcome:string)=>post(`/api/admin/disputes/${caseId}/resolve`,admin.cookie,{outcome,reason:"Synthetic reviewed decision",finding:"NO_ACTIONABLE_ISSUE"});
+          const resolve=(outcome:string)=>founders.resolve(caseId!,{outcome,reason:"Synthetic reviewed decision",finding:"NO_ACTIONABLE_ISSUE"});
           assert.equal((await resolve("CONTINUE_RETURN")).status,409);
           assert.equal((await resolve("CLOSE_RETURNED")).status,409);
           assert.equal((await resolve("RESUME_INSPECTION")).status,200);
@@ -184,7 +191,7 @@ test("case-independent physical return", {timeout: 360000}, async t => {
     assert.equal((await scan(id,stale)).status,409);
     const bound=await deadlines(current.challengeId);
     // The case was opened after submission. Its existing RESUME_INSPECTION outcome is eligible before receipt.
-    assert.equal((await post(`/api/admin/disputes/${caseId}/resolve`,admin.cookie,{outcome:"RESUME_INSPECTION",finding:"INSUFFICIENT_EVIDENCE",reason:"Owned historical return review"})).status,200);
+    assert.equal((await founders.resolve(caseId!,{outcome:"RESUME_INSPECTION",finding:"INSUFFICIENT_EVIDENCE",reason:"Owned historical return review"})).status,200);
     assert.equal((await scan(id,current)).status,200);
     assert.deepEqual((await deadlines(current.challengeId)).expiresAt,bound.expiresAt);
     assert.equal((await ack(id,current.challengeId)).status,200);

@@ -1,3 +1,4 @@
+import { founderFixture } from "./support/founder-fixture";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
@@ -98,10 +99,8 @@ test(
         `INSERT INTO "Handoff" ("bookingId","performedBy","confirmedBy","ownerConditionConfirmed","conditionConfirmed","confirmedAt","updatedAt") VALUES ($1,$2,$3,true,true,now(),now())`,
         [booking, owner.id, ordinary.id],
       );
-      const disputeDecision = await api(
-        `/api/admin/disputes/${dispute}/resolve`,
-        admin.cookie,
-        "POST",
+      const founders = await founderFixture(base,{...admin,password});
+      const disputeDecision = await founders.resolve(dispute,
         {
           finding: "INSUFFICIENT_EVIDENCE",
           outcome: "CONTINUE_RETURN",
