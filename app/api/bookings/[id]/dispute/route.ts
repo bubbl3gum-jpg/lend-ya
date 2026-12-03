@@ -69,6 +69,7 @@ export async function POST(
       const current = await transaction.booking.findUniqueOrThrow({
         where: { id: bookingId },
       });
+      if (currentUser.id !== current.ownerId && currentUser.id !== current.renterId) throw new Error("DISPUTE_STATE_CONFLICT");
       if (!["IN_USE", "RETURN_PENDING", "INSPECTION"].includes(current.status))
         throw new Error("DISPUTE_STATE_CONFLICT");
       const created = await transaction.dispute.create({

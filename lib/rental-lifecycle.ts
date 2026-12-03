@@ -1,3 +1,4 @@
+import { rentalCustody, returnPhase } from "./rental-custody";
 import { digest, requireStageArrivals, requireMeetupReceipt, replayReceipt } from "@/lib/meetup/service";
 import { requireActiveAccounts } from "@/lib/marketplace-permissions";
 import type { Prisma } from "@prisma/client";
@@ -106,6 +107,13 @@ export async function submitRentalStage(
         throw new RentalError(
           "The handoff is missing a valid owner confirmation or is already confirmed.",
         );
+      if (booking.disputes.length) throw new RentalError("A pending case prevents pickup.");
+      // READ COMMITTED gives the sibling read a new snapshot after the listing lock grants.
+      await transaction.$queryRaw`SELECT id FROM "Listing" WHERE id=${booking.listingId} FOR UPDATE`;
+      const conflicts = await transaction.$queryRaw<{busy:boolean}[]>`
+        SELECT EXISTS(SELECT FROM "RentalCustody" WHERE "listingId"=${booking.listingId}
+          AND "bookingId"<>${bookingId} AND ("pickupAt" IS NOT NULL OR ambiguous) AND "receivedAt" IS NULL) AS busy`;
+      if (conflicts[0].busy) throw new RentalError("Pickup unavailable: the item has outstanding or uncertain physical custody.");
       await requireMeetupReceipt(transaction,booking,userId,"PICKUP",submission,completionHash);
       const photos = await savePhotos("HANDOFF_BORROWER");
       await transaction.handoff.update({
@@ -141,7 +149,7 @@ export async function submitRentalStage(
           "Explicitly confirm that you are returning the item.",
           400,
         );
-      if (booking.status !== "IN_USE" || booking.return || !bilateralHandoff)
+      if (booking.return || !bilateralHandoff || returnPhase(await rentalCustody(transaction, bookingId)) !== "IN_USE")
         throw new RentalError(
           "Only an in-use booking with a confirmed bilateral handoff can begin a return.",
         );
@@ -157,11 +165,9 @@ export async function submitRentalStage(
           photos,
         },
       });
-      await transaction.booking.update({
-        where: { id: bookingId },
-        data: { status: "RETURN_PENDING" },
-      });
-      return { status: "RETURN_PENDING" };
+      const status = booking.disputes.length ? "DISPUTED" : "RETURN_PENDING";
+      if (status !== booking.status) await transaction.booking.update({ where: { id: bookingId }, data: { status } });
+      return { status };
     }
     if (userId !== booking.ownerId)
       throw new RentalError("Only the owner can inspect the return.", 403);
@@ -188,6 +194,8 @@ export async function submitRentalStage(
       throw new RentalError(
         "This inspection decision has already been recorded. Open a dispute if a problem was found.",
       );
+    const custody = await rentalCustody(transaction, bookingId);
+    if (custody.enrolled && !custody.receivedAt) throw new RentalError("Verified physical return is required for inspection.");
     const photos = await savePhotos("INSPECTION_OWNER");
     const inspectedAt = new Date();
     await transaction.return.update({
@@ -217,5 +225,5 @@ export async function submitRentalStage(
       status: submission.acceptable ? "COMPLETED" : "INSPECTION",
       inspectionAccepted: submission.acceptable,
     };
-  });
+  }, { isolationLevel: "ReadCommitted" });
 }

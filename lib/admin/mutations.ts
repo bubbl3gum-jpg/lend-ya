@@ -1,3 +1,4 @@
+import { rentalCustody } from "../rental-custody";
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { getCurrentUser } from "@/lib/auth";
@@ -364,7 +365,8 @@ export async function resolveDispute(
         "Valid bilateral handoff evidence is required; legacy record needs explicit remediation.",
         409,
       );
-    let status: "IN_USE" | "RETURN_PENDING" | "ADMIN_CLOSED";
+    const custody = await rentalCustody(tx, booking.id);
+    let status: "IN_USE" | "RETURN_PENDING" | "INSPECTION" | "ADMIN_CLOSED";
     if (body.outcome === "CONTINUE_RETURN") {
       if (r)
         throw new AdminInputError(
@@ -384,7 +386,9 @@ export async function resolveDispute(
             "Recorded inspection is immutable. Use the returned administrative closure after reviewing it.",
             409,
           );
-        status = "RETURN_PENDING";
+        if (r.createdAt > dispute.createdAt)
+          throw new AdminInputError("Return evidence was submitted during this case. Independent founder review is required.", 409);
+        status = custody.receivedAt ? "INSPECTION" : "RETURN_PENDING";
       } else {
         if (
           r.inspectedBy !== booking.ownerId ||

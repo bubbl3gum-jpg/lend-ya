@@ -1,4 +1,5 @@
 import "server-only";
+import { rentalCustody, returnPhase } from "../rental-custody";
 import {AUTOMATIC_ENROLLMENT} from "./enrollment";
 export {activateNewBooking} from "./enrollment";
 import {
@@ -40,7 +41,7 @@ async function automaticBooking(tx:Tx,id:number) {
 export async function requireStageArrivals(tx:Tx,id:number,p:Purpose) {
   if(!await automaticBooking(tx,id)) return;
   const b=await tx.booking.findUniqueOrThrow({where:{id},include:{meetup:true,handoff:true,return:true,meetingStation:true,disputes:{where:{status:"OPEN"},take:1}}});
-  eligible(b,p); await arrivals(tx,b,p);
+  await eligible(tx,b,p); await arrivals(tx,b,p);
 }
 async function testAllowed(tx: Tx, b: Pick<Booking, "ownerId" | "renterId">) {
   if (
@@ -98,8 +99,8 @@ export async function temporaryLocation(
     if (body.action === "revoke") {
       revokeTestCentre(id);
     } else {
-      eligible(
-        b,
+      await eligible(
+        tx, b,
         ["CONFIRMED", "HANDOFF_PENDING"].includes(b.status)
           ? "PICKUP"
           : "RETURN",
@@ -216,24 +217,24 @@ async function locked(tx: Tx, id: number, userId: number) {
   return b;
 }
 type RecordBooking = Awaited<ReturnType<typeof locked>>;
-function eligible(b: RecordBooking, p: Purpose) {
-  if (!b.meetup)
-    throw new RentalError(
-      "This booking has no enrolled meetup verification workflow.",
-      409,
-    );
-  if (
-    b.disputes.length ||
-    ![
-      ...(p === "PICKUP"
-        ? ["CONFIRMED", "HANDOFF_PENDING"]
-        : ["IN_USE", "RETURN_PENDING"]),
-    ].includes(b.status)
-  )
-    throw new RentalError(
-      "This rental stage is not eligible for meetup verification. Use the dispute or Customer Service workflow.",
-      409,
-    );
+async function eligible(tx: Tx, b: RecordBooking, p: Purpose) {
+  if (!b.meetup) throw new RentalError("This booking has no enrolled meetup verification workflow.");
+  if (p === "PICKUP") {
+    if (!b.disputes.length && ["CONFIRMED", "HANDOFF_PENDING"].includes(b.status)) return b.status;
+  } else {
+    const phase = returnPhase(await rentalCustody(tx, b.id));
+    if (phase) return phase;
+  }
+  throw new RentalError("This rental stage is not eligible for meetup verification. Use the dispute or Customer Service workflow.");
+}
+
+type BoundFields = Pick<MeetupChallenge, "id" | "issuerId" | "verifierId" | "ownerCheckId" | "borrowerCheckId" | "fallbackId" | "expiresAt">;
+function returnContext(b: RecordBooking, c: BoundFields) {
+  const station = b.meetingStation.canonicalId ?? "";
+  return digest(JSON.stringify(["return-v1", b.id, b.listingId, b.returnVerificationRevision,
+    b.ownerId, b.renterId, b.return?.id, b.return?.initiatedBy, b.return?.returnConfirmed,
+    b.meetingStationId, station, LOCATION_POLICY, locationSettings(station),
+    c.id, c.issuerId, c.verifierId, c.ownerCheckId, c.borrowerCheckId, c.fallbackId, c.expiresAt.getTime()]));
 }
 async function limit(
   tx: Tx,
@@ -379,7 +380,7 @@ export async function checkIn(
   );
   return prisma.$transaction(async (tx) => {
     const b = await locked(tx, id, userId);
-    eligible(b, p);
+    await eligible(tx, b, p);
     const centre = await testCentre(tx, b);
     const old = await tx.meetupCheckIn.findUnique({
       where: {
@@ -528,7 +529,7 @@ export async function acknowledgeFallback(
   const reason = body.reason.trim();
   return prisma.$transaction(async (tx) => {
     const b = await locked(tx, id, userId);
-    eligible(b, p);
+    await eligible(tx, b, p);
     if (currentTestCentre(id))
       throw new RentalError(
         "Fallback cannot replace simulated-location checks.",
@@ -599,7 +600,7 @@ export async function issue(
     key = requestKey(body.requestKey);
   return prisma.$transaction(async (tx) => {
     const b = await locked(tx, id, userId);
-    eligible(b, p);
+    const phase = await eligible(tx, b, p);
     confirmationTtlSeconds();
     const issuer = p === "PICKUP" ? b.ownerId : b.renterId,
       verifier = p === "PICKUP" ? b.renterId : b.ownerId;
@@ -632,7 +633,7 @@ export async function issue(
         ? b.status !== "HANDOFF_PENDING" ||
           !b.handoff?.ownerConditionConfirmed ||
           b.handoff.performedBy !== b.ownerId
-        : b.status !== "RETURN_PENDING" ||
+        : phase !== "RETURN_PENDING" ||
           !b.return?.returnConfirmed ||
           b.return.initiatedBy !== b.renterId
     )
@@ -660,23 +661,20 @@ export async function issue(
         checks.borrower.expiresAt.getTime(),
       ),
     );
+    const binding = {id: challengeId, issuerId: issuer, verifierId: verifier,
+      ownerCheckId: checks.owner.id, borrowerCheckId: checks.borrower.id, fallbackId: checks.fallback?.id ?? null, expiresAt};
     await tx.meetupChallenge.create({
       data: {
-        id: challengeId,
+        ...binding,
+        returnContext: p === "RETURN" ? returnContext(b, binding) : null,
         bookingId: id,
         purpose: p,
-        issuerId: issuer,
         issueKey: key,
-        verifierId: verifier,
         bookingState: b.status,
         bookingVersion: b.meetup!.bookingVersion,
         bookingUpdatedAt: b.updatedAt,
-        ownerCheckId: checks.owner.id,
-        borrowerCheckId: checks.borrower.id,
-        fallbackId: checks.fallback?.id,
         tokenHash: digest(token),
         codeHash: keyed(`${challengeId}:${id}:${p}:${code}`),
-        expiresAt,
       },
     });
     await meetupEvent(tx, id, userId, p, "CHALLENGE_ISSUED", challengeId);
@@ -704,13 +702,14 @@ async function validChallenge(
   c: MeetupChallenge,
   p: Purpose,
 ) {
-  eligible(b, p);
+  await eligible(tx, b, p);
   if (
     c.bookingId !== b.id ||
     c.purpose !== p ||
-    c.bookingState !== b.status ||
-    c.bookingVersion !== b.meetup?.bookingVersion ||
-    c.bookingUpdatedAt.getTime() !== b.updatedAt.getTime() ||
+    (p === "RETURN" && c.returnContext !== null
+      ? c.returnContext !== returnContext(b, c)
+      : c.bookingState !== b.status || c.bookingVersion !== b.meetup?.bookingVersion ||
+        c.bookingUpdatedAt.getTime() !== b.updatedAt.getTime()) ||
     c.revokedAt ||
     (c.consumedAt
       ? !c.confirmationExpiresAt || c.confirmationExpiresAt <= new Date()
@@ -787,7 +786,7 @@ export async function verify(
   );
   return prisma.$transaction(async (tx) => {
     const b = await locked(tx, id, userId);
-    eligible(b, p);
+    await eligible(tx, b, p);
     if (body.manualCode !== undefined && await automaticBooking(tx,id))
       throw new RentalError("QR scanning is required for new bookings. No manual-code exception is approved; request assistance.",403);
     const c = await tx.meetupChallenge.findUnique({
@@ -958,7 +957,9 @@ export async function status(id: number, userId: number) {
     const automatic = await automaticBooking(tx,id);
     let readyForEvidence=false;
     let blockedReason="";
-    if(automatic && ["CONFIRMED","IN_USE"].includes(b.status)) {
+    const custody = await rentalCustody(tx, id);
+    const physicalStage = p === "PICKUP" ? b.status : returnPhase(custody) ?? (custody.receivedAt ? "RECEIVED" : "UNAVAILABLE");
+    if(automatic && ["CONFIRMED","IN_USE"].includes(physicalStage)) {
       try { await arrivals(tx,b,p); readyForEvidence=true; }
       catch(error) { if(!(error instanceof RentalError)) throw error; blockedReason=error.message; }
     }
@@ -988,6 +989,7 @@ export async function status(id: number, userId: number) {
         : null,
       purpose: p,
       bookingStatus: b.status,
+      physicalStage,
       station: {
         name: b.meetingStation.name,
         canonicalId: b.meetingStation.canonicalId,
@@ -1079,7 +1081,9 @@ export async function replayReceipt(
     c.purpose !== p ||
     c.verifierId !== userId ||
     c.completionHash !== completionHash ||
-    b.status !== (p === "PICKUP" ? "IN_USE" : "INSPECTION")
+    (p === "PICKUP" ? b.status !== "IN_USE" :
+      !["INSPECTION", "DISPUTED"].includes(b.status) ||
+      (await rentalCustody(tx, b.id)).receivedAt?.getTime() !== c.completedAt.getTime())
   )
     throw new RentalError(
       "This receipt belongs to a completed or changed operation. Refresh the booking.",
@@ -1126,9 +1130,9 @@ export async function receiveReturn(
       )
     )
       return { status: b.status, replayed: true };
-    eligible(b, "RETURN");
+    const phase = await eligible(tx, b, "RETURN");
     if (
-      b.status !== "RETURN_PENDING" ||
+      phase !== "RETURN_PENDING" ||
       !b.return?.returnConfirmed ||
       b.return.initiatedBy !== b.renterId ||
       !b.handoff?.conditionConfirmed ||
@@ -1147,9 +1151,12 @@ export async function receiveReturn(
       body as { meetupChallengeId: string; physicalReceipt: true },
       hash,
     );
-    await tx.booking.update({ where: { id }, data: { status: "INSPECTION" } });
+    const custody = await rentalCustody(tx, id);
+    if (!custody.receivedAt || custody.ambiguous) throw new RentalError("Physical receipt evidence could not be corroborated.");
+    const status = custody.openCase ? "DISPUTED" : "INSPECTION";
+    if (status !== b.status) await tx.booking.update({ where: { id }, data: { status } });
     return {
-      status: "INSPECTION",
+      status,
       physicalReceiptRecorded: true,
       inspectionRequired: true,
     };
