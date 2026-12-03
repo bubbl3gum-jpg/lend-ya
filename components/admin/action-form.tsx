@@ -20,7 +20,7 @@ export function AdminActionForm({
   title: string;
   options: Option[];
   field?: string;
-  fixed?: Record<string, string | boolean>;
+  fixed?: Record<string, string | boolean | null>;
   dispute?: boolean;
 }) {
   const ready = useSyncExternalStore(subscribeHydration, clientReady, serverNotReady);
@@ -71,7 +71,7 @@ export function AdminActionForm({
               data = await response.json();
             if (!response.ok)
               throw new Error(data.error || "Administrative action failed.");
-            setMessage("Decision saved and audit record created.");
+            setMessage(dispute ? "Proposal recorded. Both founders must explicitly review this revision." : "Decision saved and audit record created.");
             router.refresh();
           } catch (err) {
             setError(true);
@@ -152,7 +152,7 @@ export function AdminActionForm({
           disabled={!ready || busy}
           className="justify-self-start rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
         >
-          {busy ? "Saving…" : "Confirm decision"}
+          {busy ? "Saving…" : dispute ? "Create decision revision" : "Confirm decision"}
         </button>
         </fieldset>
       </form>

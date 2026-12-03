@@ -17,6 +17,8 @@ import {
   adminDate,
   adminMoney,
 } from "@/components/admin/ui";
+import { founderPanel } from "@/lib/admin/founder-decisions";
+import { FounderReview } from "@/components/admin/founder-review";
 import { AdminActionForm } from "@/components/admin/action-form";
 import { RentalEvidence } from "@/components/rental-evidence";
 export async function AdminCaseDirectory({
@@ -351,6 +353,8 @@ export async function AdminCaseDetail({
         <CaseHistory type="REPORT" id={id} searchParams={historySearchParams} />
       </>
     );
+  const panel = await founderPanel(id);
+  const endpoint = `/api/admin/disputes/${id}/decisions`;
   const b = record.booking,
     h = b.handoff,
     r = b.return;
@@ -484,10 +488,29 @@ export async function AdminCaseDetail({
           }
         />
       </section>
-      {record.status === "OPEN" ? (
+      {panel?.revisions.map(decision => (
+        <AdminPanel key={decision.id} title={`Decision revision ${decision.revision}`}>
+          <DetailFields fields={[
+            ["Review status", decision.state], ["Proposed by", `Founder seat ${decision.proposer}`],
+            ["Finding", decision.finding], ["Booking consequence", decision.outcome],
+            ["Participant-visible explanation", decision.reason], ["Confidential internal notes", decision.notes],
+            ["Evidence revision", decision.evidenceRevision], ["Proposed", adminDate(new Date(decision.createdAt))],
+          ]}/>
+          <ul>{decision.votes.map(v => <li key={v.slot+v.choice}>
+            Founder seat {v.slot} · {v.choice} · {v.reason} · {adminDate(new Date(v.reviewedAt))}
+          </li>)}</ul>
+          {["AWAITING_REVIEWS","READY"].includes(decision.state) &&
+            <FounderReview endpoint={endpoint} decision={decision} slot={panel.slot}/>}
+          {["SESSION_CHANGED","AUTHORITY_CHANGED","EVIDENCE_CHANGED","REJECTED"].includes(decision.state) &&
+            <p>Both founders must review a fresh decision revision.</p>}
+        </AdminPanel>
+      ))}
+      {record.status === "OPEN" && !panel && <p>Final rental decisions require two currently appointed founders.</p>}
+      {record.status === "OPEN" && panel ? (
         <AdminActionForm
-          title="Resolve rental dispute"
-          endpoint={`/api/admin/disputes/${id}/resolve`}
+          title="Propose rental dispute decision"
+          endpoint={endpoint}
+          fixed={{ operation:"PROPOSE", revision:panel.revisions[0]?.id ?? null }}
           field="finding"
           dispute
           options={[

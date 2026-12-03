@@ -151,9 +151,12 @@ export async function deleteCurrentSession(): Promise<void> {
   cookieStore.delete(sessionCookieName);
 }
 
+export async function currentSessionToken() {
+  return (await cookies()).get(sessionCookieName)?.value ?? null;
+}
+
 export async function getCurrentUser() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(sessionCookieName)?.value;
+  const token = await currentSessionToken();
   if (!token) {
     return null;
   }
