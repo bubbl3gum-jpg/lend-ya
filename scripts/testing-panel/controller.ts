@@ -258,30 +258,36 @@ export async function controller(
     ).rows;
   }
   async function monitor() {
+    // A tester can switch rentals while the Admin detail request is in flight.
+    const selectedBooking = booking;
+    const selectedListing = listing;
     const bookings = await choices();
     let facts = null,
       events: unknown[] = [];
-    if (booking !== null) {
-      if (!bookings.some((row) => row.id === booking))
+    if (selectedBooking !== null) {
+      if (!bookings.some((row) => row.id === selectedBooking))
         throw new DemoError("Booking is outside this workspace.");
-      const { record } = await json(panel!, "/api/admin/bookings/" + booking);
+      const { record } = await json(
+        panel!,
+        "/api/admin/bookings/" + selectedBooking,
+      );
       if (
         record.ownerId !== ids.OWNER ||
         record.renterId !== ids.RENTER ||
-        record.listingId !== listing
+        record.listingId !== selectedListing
       )
         throw new DemoError("Booking scope changed.");
       const row = (
         await w.db.query(
           'SELECT * FROM "RentalCustody" WHERE "bookingId"=$1 AND "listingId"=$2',
-          [booking, listing],
+          [selectedBooking, selectedListing],
         )
       ).rows[0];
       const checks = (
         await w.db.query(
           `SELECT DISTINCT ON (purpose,role) purpose,role,outcome,"expiresAt"
         FROM "MeetupCheckIn" WHERE "bookingId"=$1 AND "userId" IN ($2,$3) ORDER BY purpose,role,id DESC`,
-          [booking, ids.OWNER, ids.RENTER],
+          [selectedBooking, ids.OWNER, ids.RENTER],
         )
       ).rows;
       facts = {
@@ -316,7 +322,7 @@ export async function controller(
       events = (
         await w.db.query(
           'SELECT kind,purpose,"actorId","createdAt" FROM "MeetupEvent" WHERE "bookingId"=$1 ORDER BY id DESC LIMIT 12',
-          [booking],
+          [selectedBooking],
         )
       ).rows;
     }
@@ -324,13 +330,13 @@ export async function controller(
       build,
       workspace: w.id,
       ids,
-      listing,
-      booking,
+      listing: selectedListing,
+      booking: selectedBooking,
       bookings,
       facts,
       events,
       observations: observations.filter(
-        (o) => o.booking === null || o.booking === booking,
+        (o) => o.booking === null || o.booking === selectedBooking,
       ),
       refreshed: new Date().toISOString(),
     };

@@ -105,7 +105,7 @@ test("local bindings and reports omit bearer material", () => {
 test(
   "owned workspace, isolated sessions, selected booking and preserved evidence",
   { timeout: 300000 },
-  async () => {
+  async (t) => {
     const headless = process.env.MANUAL_PANEL_VISIBLE_TEST !== "1";
     const session = await start(undefined, headless);
     const { w, windows, origin, fixture } = session;
@@ -319,12 +319,39 @@ test(
         )
       ).rows[0];
       assert.equal(custody.pickupAt, null);
-      await chooseConfirmation(
-        admin,
-        "Start another rental",
-        /Navigate the role windows/,
-        true,
+      // Hold the selected booking's read across the actual switch to listing two.
+      const reachedDetail = Promise.withResolvers<void>();
+      const releaseDetail = Promise.withResolvers<void>();
+      const client = admin.context().request;
+      const get = client.get.bind(client);
+      const delayed = t.mock.method(
+        client,
+        "get",
+        async (...args: Parameters<typeof get>) => {
+          if (args[0] === origin + "/api/admin/bookings/" + id) {
+            reachedDetail.resolve();
+            await releaseDetail.promise;
+          }
+          return get(...args);
+        },
       );
+      const oldRefresh = call("poll");
+      try {
+        await reachedDetail.promise;
+        await chooseConfirmation(
+          admin,
+          "Start another rental",
+          /Navigate the role windows/,
+          true,
+        );
+        await renter.waitForURL((url) => url.pathname.startsWith("/listings/"));
+      } finally {
+        delayed.mock.restore();
+        releaseDetail.resolve();
+      }
+      const oldState = await oldRefresh;
+      assert.equal(oldState.facts.status, "HANDOFF_PENDING");
+      assert.equal(oldState.listing, fixture.listing);
       await expect
         .poll(async () => (await call("poll")).listing)
         .not.toBe(fixture.listing);
