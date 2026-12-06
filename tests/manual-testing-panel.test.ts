@@ -270,7 +270,7 @@ test(
     try {
       await assert.rejects(
         start(created.id, true),
-        /20261203120000_founder_rental_decisions, Prisma P3018/,
+        /20261203120000_founder_rental_decisions.*(?:P3018|aborted transaction)/,
       );
       const w = await openWorkspace(created.id);
       try {

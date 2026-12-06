@@ -126,6 +126,7 @@ export type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 
 export function migrationFailure(output: string) {
   const name =
+    output.match(/The `([0-9]{14}_[a-z0-9_]+)` migration started/)?.[1] ??
     output.match(/Migration name:\s*([0-9]{14}_[a-z0-9_]+)/)?.[1] ??
     [...output.matchAll(/Applying migration `([0-9]{14}_[a-z0-9_]+)`/g)].at(
       -1,
@@ -135,6 +136,11 @@ export function migrationFailure(output: string) {
   const dbCode =
     output.match(/Database error code:\s*([0-9A-Z]{5})\b/)?.[1] ??
     "unavailable";
+  const reason = /current transaction is aborted/i.test(output)
+    ? " PostgreSQL reported an aborted transaction."
+    : /permission denied/i.test(output)
+      ? " PostgreSQL denied permission."
+      : "";
   return new DemoError(
     "Schema setup failed. Migration " +
       name +
@@ -142,7 +148,9 @@ export function migrationFailure(output: string) {
       code +
       ", PostgreSQL " +
       dbCode +
-      ". The workspace is preserved. Review the migration before resuming.",
+      "." +
+      reason +
+      " The workspace is preserved. Review the migration before resuming.",
   );
 }
 export async function deploy(w: Workspace) {
