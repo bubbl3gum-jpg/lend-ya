@@ -1,0 +1,286 @@
+import { randomBytes } from "node:crypto";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import type { Client } from "pg";
+import {
+  testRunId,
+  testDatabaseUrl,
+  connectTestDatabaseTarget,
+  assertOwnedDatabase,
+} from "../../tests/support/test-database";
+
+export const roles = ["OWNER", "RENTER", "ADMIN"] as const;
+export type Role = (typeof roles)[number];
+export class DemoError extends Error {}
+export type Keys = {
+  runtime: string;
+  qr: string;
+  passwords: Record<Role, string>;
+};
+const secret = () => randomBytes(32).toString("hex");
+export function workspaceUrl(id: string) {
+  if (process.env.NODE_ENV === "production" || !/^[a-f0-9]{24}$/.test(id))
+    throw new DemoError("Invalid development workspace.");
+  const url = testDatabaseUrl(
+    process.env.MRT_TEST_DATABASE_URL ||
+      "postgres://p2p_user:p2p_password@127.0.0.1:55433/hustlen_test_template",
+    process.env.DATABASE_URL,
+  );
+  url.pathname = "/hustlen_test_panel_" + id;
+  return testDatabaseUrl(url.toString(), process.env.DATABASE_URL);
+}
+
+export async function openWorkspace(requested?: string) {
+  const id = requested ?? testRunId();
+  const url = workspaceUrl(id);
+  const dir = path.resolve(".test-artifacts", id);
+  const database = url.pathname.slice(1);
+  const runtime = "panel_app_" + id;
+  const marker = "manual-panel-" + id;
+  const admin = await connectTestDatabaseTarget(url, true);
+  let db: Client | undefined;
+  try {
+    const lock = await admin.query(
+      "SELECT pg_try_advisory_lock(hashtext($1),73491) AS acquired",
+      [database],
+    );
+    if (!lock.rows[0].acquired)
+      throw new DemoError("This workspace already has a running controller.");
+    let keys: Keys;
+    if (requested)
+      keys = JSON.parse(await readFile(path.join(dir, "private.json"), "utf8"));
+    else {
+      await mkdir(path.dirname(dir), { recursive: true });
+      await mkdir(dir, { mode: 0o700 });
+      keys = {
+        runtime: secret(),
+        qr: secret(),
+        passwords: { OWNER: secret(), RENTER: secret(), ADMIN: secret() },
+      };
+      await writeFile(path.join(dir, "private.json"), JSON.stringify(keys), {
+        flag: "wx",
+        mode: 0o600,
+      });
+      await admin.query('CREATE DATABASE "' + database + '"');
+      await admin.query(
+        'COMMENT ON DATABASE "' +
+          database +
+          "\" IS 'hustlen-mrt-test:" +
+          id +
+          "'",
+      );
+    }
+    db = await connectTestDatabaseTarget(url);
+    const client = db;
+    const verify = () => assertOwnedDatabase(client, url, id);
+    await verify();
+    if (
+      ![keys.runtime, keys.qr, ...roles.map((r) => keys.passwords[r])].every(
+        (s) => typeof s === "string" && /^[0-9a-f]{64}$/.test(s),
+      )
+    )
+      throw new DemoError("Private workspace settings are invalid.");
+    const appUrl = new URL(url);
+    appUrl.username = runtime;
+    appUrl.password = keys.runtime;
+    const email = (role: Role) =>
+      role.toLowerCase() + "-" + id + "@fixture.test";
+    async function cleanup() {
+      await verify();
+      const existing = await admin.query(
+        "SELECT shobj_description(oid,'pg_authid') AS marker FROM pg_roles WHERE rolname=$1",
+        [runtime],
+      );
+      if (existing.rowCount && existing.rows[0].marker !== marker)
+        throw new DemoError("Runtime principal ownership mismatch.");
+      await client.end();
+      await admin.query('DROP DATABASE "' + database + '" WITH (FORCE)');
+      if (existing.rowCount) await admin.query('DROP ROLE "' + runtime + '"');
+    }
+    return {
+      id,
+      dir,
+      db: client,
+      admin,
+      url,
+      appUrl,
+      runtime,
+      marker,
+      keys,
+      email,
+      verify,
+      cleanup,
+    };
+  } catch (error) {
+    await db?.end();
+    await admin.end();
+    if (error instanceof DemoError) throw error;
+    throw new DemoError(
+      "Could not open an owned disposable database. Check local PostgreSQL and the workspace ID.",
+    );
+  }
+}
+export type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
+
+export function migrationFailure(output: string) {
+  const name =
+    output.match(/Migration name:\s*([0-9]{14}_[a-z0-9_]+)/)?.[1] ??
+    [...output.matchAll(/Applying migration `([0-9]{14}_[a-z0-9_]+)`/g)].at(
+      -1,
+    )?.[1] ??
+    "unavailable";
+  const code = output.match(/\b(P[0-9]{4})\b/)?.[1] ?? "unavailable";
+  const dbCode =
+    output.match(/Database error code:\s*([0-9A-Z]{5})\b/)?.[1] ??
+    "unavailable";
+  return new DemoError(
+    "Schema setup failed. Migration " +
+      name +
+      ", Prisma " +
+      code +
+      ", PostgreSQL " +
+      dbCode +
+      ". The workspace is preserved. Review the migration before resuming.",
+  );
+}
+export async function deploy(w: Workspace) {
+  await w.verify();
+  for (const operation of ["deploy", "status"]) {
+    try {
+      await promisify(execFile)(
+        process.execPath,
+        [
+          "node_modules/prisma/build/index.js",
+          "migrate",
+          operation,
+          "--config",
+          "prisma7.config.ts",
+        ],
+        {
+          env: { ...process.env, DATABASE_URL: w.url.toString() },
+          maxBuffer: 2_000_000,
+        },
+      );
+    } catch (error) {
+      const result = error as { stdout?: string; stderr?: string };
+      throw migrationFailure(
+        String(result.stdout ?? "") + "\n" + String(result.stderr ?? ""),
+      );
+    }
+  }
+}
+
+export async function newListing(w: Workspace, owner: number) {
+  await w.verify();
+  await w.db.query("BEGIN");
+  try {
+    const result = await w.db.query(
+      `INSERT INTO "Listing"("ownerId",title,description,category,price,condition,"updatedAt")
+      VALUES($1,'Synthetic cordless drill','Manual testing fixture with a charged battery and carrying case.','Tools',120,'Good',now()) RETURNING id`,
+      [owner],
+    );
+    const id: number = result.rows[0].id;
+    const station = await w.db.query(
+      `INSERT INTO "ListingStation"("listingId","stationId")
+      SELECT $1,id FROM "MrtStation" WHERE code='TPE' AND operational AND "canonicalId" IS NOT NULL`,
+      [id],
+    );
+    if (station.rowCount !== 1)
+      throw new DemoError(
+        "The migrated station catalogue lacks Taipei Main Station.",
+      );
+    await w.db.query(
+      `INSERT INTO "ListingMedia"("listingId",url,"mimeType",kind)
+      VALUES($1,'/heritage/plate-tool.webp','image/webp','PHOTO')`,
+      [id],
+    );
+    await w.db.query("INSERT INTO manual_panel.listing(id) VALUES($1)", [id]);
+    await w.db.query("COMMIT");
+    return id;
+  } catch (error) {
+    await w.db.query("ROLLBACK");
+    throw error;
+  }
+}
+
+export async function fixtures(w: Workspace) {
+  await w.verify();
+  if (
+    !(
+      await w.db.query("SELECT to_regclass('manual_panel.listing') AS existing")
+    ).rows[0].existing
+  ) {
+    const { hashPassword } = await import("../../lib/auth");
+    await w.db.query("BEGIN");
+    try {
+      await w.db.query(
+        'CREATE ROLE "' +
+          w.runtime +
+          "\" LOGIN NOINHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB PASSWORD '" +
+          w.keys.runtime +
+          "'",
+      );
+      await w.db.query(
+        'COMMENT ON ROLE "' + w.runtime + "\" IS '" + w.marker + "'",
+      );
+      await w.db.query(
+        'CREATE SCHEMA manual_panel; CREATE TABLE manual_panel.listing(id int PRIMARY KEY REFERENCES public."Listing")',
+      );
+      // The synthetic app login has no founder schema, staff provisioning, DDL or setup credentials.
+      const r = '"' + w.runtime + '"';
+      await w.db.query("GRANT USAGE ON SCHEMA public TO " + r);
+      await w.db.query(
+        'GRANT SELECT ON "User","Listing","ListingMedia","ListingStation","MrtStation","ListingReport","RentalCustody","ChatReviewer","DevDocSelection","DevDocReviewContext","DevItemVersion","DevDisplaySetting","Announcement","AdminAuditLog","StaffAccountAssociation" TO ' +
+          r,
+      );
+      await w.db.query(
+        'GRANT UPDATE(id) ON "User","Listing","MrtStation" TO ' + r,
+      );
+      await w.db.query(
+        'GRANT SELECT,INSERT,UPDATE,DELETE ON "AuthSession","AuthRateLimit","Booking","Handoff","Return","Dispute","BookingEvidencePhoto","MeetupSession","MeetupCheckIn","MeetupFallback","MeetupChallenge","MeetupEvent","MeetupRate","VerifiedReview" TO ' +
+          r,
+      );
+      await w.db.query("GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO " + r);
+      for (const role of roles)
+        await w.db.query(
+          `INSERT INTO "User"(name,email,"passwordHash",role,"updatedAt") VALUES($1,$2,$3,$4,now())`,
+          [
+            "Test " + role,
+            w.email(role),
+            await hashPassword(w.keys.passwords[role]),
+            role === "ADMIN" ? "ADMIN" : "USER",
+          ],
+        );
+      await w.db.query("COMMIT");
+    } catch (error) {
+      await w.db.query("ROLLBACK");
+      throw error;
+    }
+  }
+  const ids = {} as Record<Role, number>;
+  for (const role of roles) {
+    const user = (
+      await w.db.query('SELECT id,role FROM "User" WHERE email=$1', [
+        w.email(role),
+      ])
+    ).rows[0];
+    if (!user || user.role !== (role === "ADMIN" ? "ADMIN" : "USER"))
+      throw new DemoError("Synthetic identity or role mismatch.");
+    ids[role] = user.id;
+  }
+  const last = (
+    await w.db.query("SELECT max(id) AS id FROM manual_panel.listing")
+  ).rows[0].id;
+  return { ids, listing: Number(last || (await newListing(w, ids.OWNER))) };
+}
+export function source() {
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { encoding: "utf8" }).trim();
+  return {
+    branch: git("branch", "--show-current") || "detached",
+    sha: git("rev-parse", "HEAD"),
+    dirty: Boolean(git("status", "--porcelain")),
+  };
+}

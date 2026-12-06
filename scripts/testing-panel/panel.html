@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Rental testing panel</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f7f5ef;
+      color: #242d25;
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 940px;
+      margin: auto;
+      padding: 3vw 20px;
+    }
+    h1,
+    h2 {
+      font-family: Georgia, serif;
+      font-weight: 500;
+      margin: 0 0 0.6rem;
+    }
+    h1 {
+      font-size: 2.3rem;
+    }
+    section {
+      background: #fffefa;
+      border: 1px solid #d7d6ca;
+      border-radius: 12px;
+      margin: 1rem 0;
+      padding: 1.2rem;
+    }
+    button,
+    select {
+      padding: 0.55rem 0.8rem;
+      border: 1px solid #859488;
+      background: white;
+      border-radius: 6px;
+      color: inherit;
+      font: inherit;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:focus-visible,
+    select:focus-visible {
+      outline: 3px solid #45694f;
+    }
+    label {
+      display: grid;
+      gap: 0.2rem;
+    }
+    nav,
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+      align-items: end;
+    }
+    dl {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 0.15rem 1rem;
+    }
+    dd {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+    dt {
+      color: #4c5c51;
+    }
+    small {
+      display: block;
+    }
+    ul {
+      padding-left: 1.4rem;
+    }
+    #health {
+      font-weight: 600;
+    }
+    button.primary {
+      background: #244e36;
+      color: white;
+    }
+  </style>
+  <main>
+    <h1>Rental testing panel</h1>
+    <p id="health" role="status">Checking Admin session…</p>
+    <small id="source"></small><small id="actors"></small>
+    <section>
+      <h2>Workspace</h2>
+      <nav>
+        <button data-action="owner">Open Owner</button
+        ><button data-action="renter">Open Renter</button
+        ><button data-action="detail">Open Admin booking detail</button>
+      </nav>
+      <p id="selection"></p>
+      <div class="controls">
+        <label>Workspace bookings<select id="booking"></select></label
+        ><button class="primary" data-action="follow">
+          Follow in all windows</button
+        ><button data-action="another">Start another rental</button>
+      </div>
+    </section>
+    <section>
+      <h2>Rental monitor</h2>
+      <dl id="facts"></dl>
+      <h3>Persisted meetup events</h3>
+      <ul id="events"></ul>
+      <h3>Browser-observed requests</h3>
+      <ul id="attempts"></ul>
+    </section>
+    <section>
+      <h2>Capture problem</h2>
+      <div class="controls">
+        <label>Actor<select id="actor"></select></label
+        ><label>What I expected<select id="expected"></select></label
+        ><label>What happened<select id="happened"></select></label
+        ><button data-action="capture">Save local report</button>
+      </div>
+    </section>
+    <nav>
+      <button data-action="stop">Stop and preserve</button
+      ><button data-action="clean">Stop and delete workspace</button>
+    </nav>
+    <p id="result" role="status"></p>
+  </main>
+  <script id="report-choices" type="application/json">
+    /*REPORT_CHOICES*/
+  </script>
+  <script>
+    const choices = JSON.parse(
+      document.getElementById("report-choices").textContent,
+    );
+    const el = (id) => document.getElementById(id);
+    function options(id, values) {
+      for (const v of values) el(id).add(new Option(v, v));
+    }
+    options("actor", ["OWNER", "RENTER", "ADMIN"]);
+    options("expected", choices.expected);
+    options("happened", choices.happened);
+    function lines(id, values) {
+      el(id).replaceChildren(
+        ...(values.length ? values : ["None recorded"]).map((v) => {
+          const li = document.createElement("li");
+          li.textContent = v;
+          return li;
+        }),
+      );
+    }
+    let last = "",
+      polling = false;
+    async function refresh() {
+      if (polling) return;
+      polling = true;
+      try {
+        const s = await manualPanel("poll");
+        last = new Date(s.refreshed).toLocaleTimeString();
+        el("health").textContent =
+          "Application ready · Monitor connected · Last refreshed " + last;
+        el("source").textContent =
+          s.build.branch +
+          " · " +
+          s.build.sha +
+          (s.build.dirty ? " · Local edits present" : "") +
+          " · Workspace " +
+          s.workspace;
+        el("actors").textContent = Object.entries(s.ids)
+          .map(([role, id]) => "Test " + role + " #" + id)
+          .join("  /  ");
+        el("selection").textContent =
+          "Listing #" +
+          s.listing +
+          " · " +
+          (s.booking
+            ? "Following booking #" + s.booking
+            : "Choose the booking to follow after submitting a request.");
+        const select = el("booking"),
+          previous = select.value;
+        select.replaceChildren(new Option("Select a booking", ""));
+        for (const b of s.bookings)
+          select.add(
+            new Option(
+              "#" + b.id + " · listing #" + b.listingId + " · " + b.status,
+              b.id,
+            ),
+          );
+        select.value = s.bookings.some((b) => String(b.id) === previous)
+          ? previous
+          : s.booking
+            ? String(s.booking)
+            : s.bookings.length === 1
+              ? String(s.bookings[0].id)
+              : "";
+        const labels = {
+          checkIns: "Latest check-ins",
+          status: "Booking state",
+          pickup: "Verified pickup",
+          pickupAssurance: "Pickup provenance",
+          returned: "Verified return",
+          returnAssurance: "Return provenance",
+          ownerEvidence: "Owner pickup evidence",
+          borrowerEvidence: "Renter return evidence",
+          inspection: "Owner inspection",
+          next: "Next action",
+        };
+        el("facts").replaceChildren();
+        for (const [k, v] of Object.entries(
+          s.facts || { status: "Select a booking" },
+        )) {
+          const dt = document.createElement("dt"),
+            dd = document.createElement("dd");
+          dt.textContent = labels[k];
+          dd.textContent = v;
+          el("facts").append(dt, dd);
+        }
+        lines(
+          "events",
+          s.events.map(
+            (e) =>
+              e.createdAt +
+              " · " +
+              e.purpose +
+              " · " +
+              e.kind +
+              " · actor #" +
+              e.actorId,
+          ),
+        );
+        lines(
+          "attempts",
+          s.observations.map(
+            (o) =>
+              o.time +
+              " · " +
+              o.actor +
+              " · " +
+              o.action +
+              " · " +
+              o.method +
+              " " +
+              o.status,
+          ),
+        );
+      } catch {
+        el("health").textContent =
+          "Monitor unavailable · Last successful refresh " +
+          (last || "unavailable");
+      } finally {
+        polling = false;
+      }
+    }
+    for (const button of document.querySelectorAll("button"))
+      button.onclick = async () => {
+        const a = button.dataset.action;
+        if (
+          a === "clean" &&
+          !confirm(
+            "Permanently delete this disposable database and its three accounts? Local reports are retained.",
+          )
+        )
+          return;
+        if (
+          (a === "follow" || a === "another") &&
+          !confirm(
+            "Navigate the role windows? Finish or save any unsent form first.",
+          )
+        )
+          return;
+        button.disabled = true;
+        try {
+          const arg =
+            a === "follow"
+              ? Number(el("booking").value)
+              : a === "capture"
+                ? {
+                    actor: el("actor").value,
+                    expected: el("expected").value,
+                    happened: el("happened").value,
+                  }
+                : null;
+          el("result").textContent = (await manualPanel(a, arg)).message;
+          if (a !== "stop" && a !== "clean") await refresh();
+        } catch (e) {
+          el("result").textContent = e.message;
+        } finally {
+          button.disabled = false;
+        }
+      };
+    refresh();
+    setInterval(refresh, 4000);
+  </script>
+</html>

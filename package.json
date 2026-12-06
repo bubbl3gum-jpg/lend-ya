@@ -132,7 +132,8 @@
     "db:seed": "prisma db seed --config prisma7.config.ts",
     "typecheck": "next typegen && tsc --noEmit",
     "test:postgres-utc": "tsx tests/run-isolated.ts --postgres-utc",
-    "test:baseline": "tsx tests/run-isolated.ts --baseline"
+    "test:baseline": "tsx tests/run-isolated.ts --baseline",
+    "demo:testing": "tsx scripts/manual-testing.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",

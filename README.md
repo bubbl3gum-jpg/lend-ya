@@ -2,6 +2,8 @@
 
 Lend-Ya is a booking-based peer-to-peer marketplace MVP built with Next.js, Prisma, and PostgreSQL. A Booking owns the rental lifecycle; handoff, return, and dispute records are attached directly to it.
 
+For a three-window manual rental test with a phone and laptop camera, use the [manual testing panel](docs/manual-testing-panel.md).
+
 ## Local development
 
 1. Use Node **24.19.0** (see `.node-version`) and npm **11.x**, then install
