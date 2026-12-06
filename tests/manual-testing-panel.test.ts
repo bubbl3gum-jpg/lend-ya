@@ -10,6 +10,48 @@ import {
 } from "../scripts/testing-panel/workspace";
 import { observedRequest } from "../scripts/testing-panel/controller";
 import type { Page } from "playwright";
+import { expect } from "@playwright/test";
+
+// Observe the native dialog through a separate DevTools session. A Playwright
+// "dialog" listener in this test would itself prevent the launcher regression.
+async function chooseConfirmation(
+  page: Page,
+  button: string,
+  message: RegExp,
+  accept: boolean,
+) {
+  const observer = await page.context().newCDPSession(page);
+  try {
+    await observer.send("Page.enable");
+    const opened = new Promise<string>((resolve) =>
+      observer.once("Page.javascriptDialogOpening", (event) =>
+        resolve(event.message),
+      ),
+    );
+    const click = page
+      .getByRole("button", { name: button, exact: true })
+      .click();
+    await Promise.all([
+      click,
+      opened.then(async (prompt) => {
+        assert.match(prompt, message);
+        // Verify the signed-in role is still available while the tester is deciding.
+        // This also lets an accidental auto-dismiss take effect before the choice.
+        const status = await page.request.get(
+          new URL("/api/auth/me", page.url()).href,
+        );
+        try {
+          assert.equal(status.status(), 200);
+        } finally {
+          await status.dispose();
+        }
+        await observer.send("Page.handleJavaScriptDialog", { accept });
+      }),
+    ]);
+  } finally {
+    await observer.detach();
+  }
+}
 
 test("local bindings and reports omit bearer material", () => {
   assert.equal(
@@ -111,36 +153,70 @@ test(
         ).length > 1000,
         true,
       );
-      const station = (
-        await w.db.query(
-          'SELECT "stationId" FROM "ListingStation" WHERE "listingId"=$1',
-          [fixture.listing],
-        )
-      ).rows[0].stationId;
-      const data = {
-        listingId: fixture.listing,
-        meetingStationId: station,
-        startAt: new Date(Date.now() + 3600000).toISOString(),
-        endAt: new Date(Date.now() + 90000000).toISOString(),
-      };
-      const response = await renter
-        .context()
-        .request.post(origin + "/api/bookings", {
-          headers: { Origin: origin },
-          data,
-        });
-      assert.equal(response.status(), 201);
-      const id = (await response.json()).booking.id;
+      // The inputs represent Taipei wall time, irrespective of the test machine.
+      const taipeiTomorrow = new Date(Date.now() + 32 * 3600000);
+      const startAt = taipeiTomorrow.toISOString().slice(0, 16);
+      const endAt = new Date(taipeiTomorrow.getTime() + 86400000)
+        .toISOString()
+        .slice(0, 16);
+      await renter.getByLabel("Start date").fill(startAt);
+      await renter.getByLabel("End date").fill(endAt);
+      await renter
+        .getByRole("button", { name: "Choose meeting station" })
+        .click();
+      await renter
+        .getByRole("button", { name: /^Taipei Main Station ·/ })
+        .click();
+      await renter
+        .getByRole("button", { name: "Confirm meeting station" })
+        .click();
+      await renter.getByRole("button", { name: "Review quotation" }).click();
+      await renter
+        .getByRole("button", { name: "Confirm and submit request" })
+        .click();
+      await renter.waitForURL(/\/bookings\/\d+$/);
+      const id = Number(new URL(renter.url()).pathname.split("/").pop());
       await assert.rejects(call("follow", id + 99999));
-      await call("follow", id);
+      await admin.getByLabel("Workspace bookings").selectOption(String(id));
+      await chooseConfirmation(
+        admin,
+        "Follow in all windows",
+        /Navigate the role windows/,
+        false,
+      );
+      assert.equal(owner.url(), origin + "/listings/" + fixture.listing);
+      await chooseConfirmation(
+        admin,
+        "Follow in all windows",
+        /Navigate the role windows/,
+        true,
+      );
+      await admin
+        .getByText("Following booking #" + id, { exact: false })
+        .waitFor({ timeout: 30000 });
       assert.equal(new URL(renter.url()).pathname, "/bookings/" + id);
       assert.equal(new URL(owner.url()).pathname, "/bookings/" + id);
-      assert.ok(
-        admin
-          .context()
-          .pages()
-          .some((p) => p.url() === origin + "/admin/bookings/" + id),
-      );
+      await expect
+        .poll(
+          () =>
+            admin
+              .context()
+              .pages()
+              .some((p) => p.url() === origin + "/admin/bookings/" + id),
+          { timeout: 30000 },
+        )
+        .toBe(true);
+      await expect
+        .poll(
+          () =>
+            admin
+              .getByRole("button", { name: "Follow in all windows" })
+              .isEnabled(),
+          { timeout: 30000 },
+        )
+        .toBe(true);
+      assert.match(await owner.title(), /^OWNER · /);
+      assert.match(await renter.title(), /^RENTER · /);
       const state = await call("poll");
       assert.equal(state.facts.status, "PENDING");
       await owner.close();
@@ -161,7 +237,29 @@ test(
         }, id);
       assert.equal(await accept(renter), 403);
       assert.equal((await call("poll")).facts.status, "PENDING");
-      assert.equal(await accept(reopened), 200);
+      await expect
+        .poll(() =>
+          reopened
+            .getByRole("button", { name: "Accept request", exact: true })
+            .isEnabled(),
+        )
+        .toBe(true);
+      await chooseConfirmation(
+        reopened,
+        "Accept request",
+        /Confirm accept booking/,
+        false,
+      );
+      assert.equal((await call("poll")).facts.status, "PENDING");
+      await chooseConfirmation(
+        reopened,
+        "Accept request",
+        /Confirm accept booking/,
+        true,
+      );
+      await reopened
+        .getByRole("button", { name: "Submit owner handoff", exact: true })
+        .waitFor();
       assert.equal((await call("poll")).facts.status, "CONFIRMED");
       await assert.rejects(
         call("capture", {
@@ -196,12 +294,45 @@ test(
         "p2p_session",
       ])
         assert.equal(text.includes(hidden), false);
-      await call("another");
-      assert.notEqual((await call("poll")).listing, fixture.listing);
+      const form = reopened.locator("form").filter({
+        has: reopened.getByRole("button", { name: "Submit owner handoff" }),
+      });
+      for (const field of await form.getByRole("combobox").all())
+        await field.selectOption({ index: 1 });
+      await form
+        .getByLabel("Condition notes")
+        .fill("Synthetic drill checked before pickup.");
+      await form.getByRole("checkbox").check();
+      await chooseConfirmation(
+        reopened,
+        "Submit owner handoff",
+        /condition record will be saved permanently/,
+        true,
+      );
+      await expect
+        .poll(async () => (await call("poll")).facts.status)
+        .toBe("HANDOFF_PENDING");
+      const custody = (
+        await w.db.query(
+          'SELECT "pickupAt" FROM "RentalCustody" WHERE "bookingId"=$1',
+          [id],
+        )
+      ).rows[0];
+      assert.equal(custody.pickupAt, null);
+      await chooseConfirmation(
+        admin,
+        "Start another rental",
+        /Navigate the role windows/,
+        true,
+      );
+      await expect
+        .poll(async () => (await call("poll")).listing)
+        .not.toBe(fixture.listing);
+
       assert.equal(
         (await w.db.query('SELECT status FROM "Booking" WHERE id=$1', [id]))
           .rows[0].status,
-        "CONFIRMED",
+        "HANDOFF_PENDING",
       );
       await assert.rejects(openWorkspace(w.id));
       const second = await start(undefined, headless);

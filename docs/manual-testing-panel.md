@@ -8,7 +8,7 @@ From the repository, run the following commands. The Docker command creates a de
 
 ```sh
 git fetch origin
-git switch feature/stephen/manual-testing-panel
+git switch feature/stephen/manual-handoff-testing
 npm ci
 npm run db:generate
 npx playwright install chromium
@@ -17,6 +17,18 @@ npm run demo:testing
 ```
 
 On a minimal Linux desktop, install Chromium's system dependencies with `npx playwright install-deps chromium`. If the browser download is unavailable, use an installed Chromium. On the tested Debian desktop, run `export MRT_BROWSER_PATH=/usr/bin/chromium` in the launcher terminal, then run `npm run demo:testing`. An existing dedicated local PostgreSQL installation can use `MRT_TEST_DATABASE_URL` with a loopback host, explicit port and a `hustlen_test_*` database name. If port 55433 belongs to another service, choose an unused loopback port for the test container and set this variable to that port. Its setup login needs permission to create databases and roles. Keep custom credentials in your private environment. The launcher creates its own uniquely named database and restricted application login.
+
+### Update a Mac with an existing panel workspace
+
+Copy the workspace ID printed at startup. In the running launcher terminal, type `stop` and press Return to preserve the rental. In that same terminal run:
+
+```sh
+git fetch origin feature/stephen/manual-handoff-testing
+git switch -c feature/stephen/manual-handoff-testing FETCH_HEAD
+npm run demo:testing -- --resume YOUR_WORKSPACE_ID
+```
+
+Replace `YOUR_WORKSPACE_ID` with the copied ID. Reuse the same database container and `MRT_TEST_DATABASE_URL`. The branch uses the same dependencies and schema as the original panel. In Admin, select the pending booking, click **Follow in all windows** and confirm. Click **Open Owner**, then **Accept request** and **OK**. Cancel leaves the booking pending. The next Owner form is **Submit owner handoff**. Saving that form records condition evidence. Pickup still requires the real QR and renter receipt.
 
 ### Every session
 

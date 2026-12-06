@@ -138,6 +138,18 @@ export async function controller(
         exact: true,
       })
       .waitFor({ timeout: 15000 });
+    if (booking !== null) {
+      // The server renders rental actions disabled until the client is ready.
+      await page
+        .locator('[data-booking-ready="true"]')
+        .waitFor({ timeout: 30000 })
+        .catch(() => {
+          throw new DemoError(
+            role +
+              " booking controls did not finish loading. Refresh that window and follow the booking again.",
+          );
+        });
+    }
   }
   async function open(role: Role, navigate = false) {
     await w.verify();
@@ -150,20 +162,23 @@ export async function controller(
       });
       try {
         const ctx = await browser.newContext({ viewport: null });
+        // Without a listener Playwright dismisses native confirmations immediately.
+        // Leave them open for the tester's own OK or Cancel, including in reopened tabs.
+        ctx.on("dialog", () => {});
         await ctx.addInitScript((name) => {
           document.addEventListener("DOMContentLoaded", () => {
-            const label = () => {
-              if (!document.title.startsWith(name + " · "))
-                document.title = name + " · " + document.title;
-            };
-            label();
-            const title = document.querySelector("title");
-            if (title)
-              new MutationObserver(label).observe(title, {
-                childList: true,
-                subtree: true,
-                characterData: true,
-              });
+            const prefix = name + " · ";
+            // This callback runs in Chromium, outside the launcher's TS runtime.
+            new MutationObserver(() => {
+              if (!document.title.startsWith(prefix))
+                document.title = prefix + document.title;
+            }).observe(document.head, {
+              childList: true,
+              subtree: true,
+              characterData: true,
+            });
+            if (!document.title.startsWith(prefix))
+              document.title = prefix + document.title;
           });
         }, role);
         const page = await ctx.newPage();
