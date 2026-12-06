@@ -119,6 +119,7 @@ export default async function BookingPage({
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
           id: true,
+          preparationRole: true,
           stage: true,
           mimeType: true,
           uploaderId: true,

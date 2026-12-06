@@ -91,7 +91,7 @@ test("Milestone 1: retries, auth isolation, evidence auditing and transport boun
         assert.equal((await db.query('SELECT status FROM "Booking" WHERE id=$1', [id])).rows[0].status, "CONFIRMED");
         const evidence = new FormData();
         evidence.set("payload", JSON.stringify({ checklist: Object.fromEntries(Object.keys(checklistItems).map((key) => [key, "yes"])), conditionConfirmed: true }));
-        evidence.append("photos", new File([new Uint8Array(image)], "condition.png", { type: "image/png" }));
+        evidence.append("cameraPhoto", new File([new Uint8Array(image)], "condition.png", { type: "image/png" }));
         assert.equal((await api(`/api/bookings/${id}/handoff`, owner.cookie, "POST", evidence)).status, 409);
         assert.equal((await db.query('SELECT count(*)::int n FROM "Handoff" WHERE "bookingId"=$1', [id])).rows[0].n, 0);
         assert.equal((await db.query('SELECT count(*)::int n FROM "BookingEvidencePhoto" WHERE "bookingId"=$1', [id])).rows[0].n, 0);

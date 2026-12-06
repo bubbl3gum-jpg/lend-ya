@@ -198,7 +198,7 @@ test(
         }),
       );
       form.append(
-        "photos",
+        action === "handoff" && who === owner ? "cameraPhoto" : "photos",
         new File([image], "condition.png", { type: "image/png" }),
       );
       const result = await api(`/api/bookings/${id}/${action}`, who.cookie, "POST", form);

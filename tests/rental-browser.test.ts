@@ -304,6 +304,9 @@ test(
         await form.getByLabel("Condition notes", { exact: true }).fill(notes);
         if (title === "Submit owner handoff") await form.getByLabel("Serial number (optional)").fill("BROWSER-SERIAL-123");
         if (title === "Submit owner handoff") {
+          await form.getByLabel(/Additional photos from your device/).setInputFiles({
+            name: "scratch.png", mimeType: "image/png", buffer: image,
+          });
           await form.getByRole("button",{name:"Open preparation camera"}).click();
           await form.getByRole("button",{name:"Take photo",exact:true}).click();
         } else await form.getByLabel(/Condition photos \(optional\)/).setInputFiles({
@@ -336,7 +339,9 @@ test(
           await owner.reload({waitUntil:"commit"});
           await expect(owner.getByText("Owner: scratch documented", { exact: true })).toBeVisible();
           await expect(owner.getByText("Serial number: BROWSER-SERIAL-123", { exact: true })).toBeVisible();
-          await expect(owner.locator('img[alt*="condition photo"]')).toHaveCount(1);
+          await expect(owner.locator('img[alt*="condition photo"]')).toHaveCount(2);
+          const supporting = await owner.getByRole("link", {name: /Supporting photo/}).getAttribute("href");
+          assert.ok(supporting);
           const preparationPhoto = await owner.getByAltText("Owner handoff condition photo 1").getAttribute("src");
           assert.ok(preparationPhoto);
           const early = (await pool.query('SELECT b.status,h."confirmedAt",h.checklist FROM "Booking" b JOIN "Handoff" h ON h."bookingId"=b.id WHERE b.id=$1', [completedId])).rows[0];
@@ -354,8 +359,10 @@ test(
             "Borrower: scratch acknowledged",
           );
           await reopen(completedId, "IN_USE");
-          for (const participant of [owner, borrower])
-            await expect(participant.getByAltText("Owner handoff condition photo 1")).toHaveAttribute("src", preparationPhoto);
+          for (const participant of [owner, borrower]) {
+            await expect(participant.getByRole("link", {name: /Required camera photo/})).toHaveAttribute("href", preparationPhoto);
+            await expect(participant.getByRole("link", {name: /Supporting photo/})).toHaveAttribute("href", supporting);
+          }
           await expect(
             borrower.getByRole("heading", { name: "Submit item return" }),
           ).toBeVisible();
@@ -365,8 +372,10 @@ test(
             "Borrower: returned unchanged",
           );
           await reopen(completedId, "RETURN_PENDING");
-          for (const participant of [owner, borrower])
-            await expect(participant.getByAltText("Owner handoff condition photo 1")).toHaveAttribute("src", preparationPhoto);
+          for (const participant of [owner, borrower]) {
+            await expect(participant.getByRole("link", {name: /Required camera photo/})).toHaveAttribute("href", preparationPhoto);
+            await expect(participant.getByRole("link", {name: /Supporting photo/})).toHaveAttribute("href", supporting);
+          }
           await owner.reload({waitUntil:"commit"});
           await (await browserMeetupFixture(base,owner.context(),borrower.context())).scanPayload(Number(new URL(owner.url()).pathname.split("/").pop()),"RETURN");
           await owner.getByRole("button",{name:"Refresh verification status",exact:true}).click();
@@ -404,7 +413,7 @@ test(
             ).toBeVisible();
             await expect(
               page.locator('img[alt*="condition photo"]'),
-            ).toHaveCount(4);
+            ).toHaveCount(5);
           }
           const row = (
             await pool.query(

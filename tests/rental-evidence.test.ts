@@ -99,3 +99,20 @@ test("submission limits are enforced even without Content-Length", async () => {
   });
   await assert.rejects(readRentalSubmission(invalid), /JSON object/);
 });
+
+test("only the dedicated multipart camera field identifies the primary photo", async () => {
+  const form = new FormData();
+  form.set("payload", JSON.stringify({ checklist, hasPreparationCameraPhoto: true }));
+  const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: "blue" } })
+    .png().toBuffer();
+  const image = new File([new Uint8Array(png)], "detail.png", { type: "image/png" });
+  form.append("photos", image);
+  const read = () => readRentalSubmission(new Request("http://test/evidence", { method: "POST", body: form }));
+  assert.equal((await read()).hasPreparationCameraPhoto, undefined);
+  form.append("cameraPhoto", image);
+  const capture = await read();
+  assert.equal(capture.hasPreparationCameraPhoto, true);
+  assert.equal(capture.photos.length, 2);
+  form.append("cameraPhoto", image);
+  await assert.rejects(read(), /valid evidence submission/);
+});

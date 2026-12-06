@@ -116,7 +116,7 @@ test(
         }),
       );
       f.append(
-        "photos",
+        action === "handoff" && cookie === owner.cookie ? "cameraPhoto" : "photos",
         new File([image], "condition.png", { type: "image/png" }),
       );
       const r = await api(`/api/bookings/${id}/${action}`, cookie, "POST", f);

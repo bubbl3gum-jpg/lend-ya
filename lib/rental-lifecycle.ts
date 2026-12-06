@@ -35,15 +35,18 @@ export async function submitRentalStage(
     if (!booking) throw new RentalError("Booking not found.", 404);
     if (userId !== booking.ownerId && userId !== booking.renterId)
       throw new RentalError("Participants only.", 403);
+    if (submission.hasPreparationCameraPhoto && (action !== "handoff" || userId !== booking.ownerId))
+      throw new RentalError("Only the owner may submit a preparation camera photo at handoff.", 403);
     if(action==="handoff"&&await replayReceipt(transaction,booking,userId,"PICKUP",submission.meetupChallengeId,completionHash))return {status:booking.status,replayed:true};
     const savePhotos = async (stage: string) => {
       const urls: string[] = [];
-      for (const photo of submission.photos) {
+      for (const [index, photo] of submission.photos.entries()) {
         const saved = await transaction.bookingEvidencePhoto.create({
           data: {
             bookingId,
             uploaderId: userId,
             stage,
+            ...(stage === "HANDOFF_OWNER" ? { preparationRole: index === 0 ? "CAMERA" : "SUPPORTING" } : {}),
             mimeType: photo.mimeType,
             data: photo.data,
           },
@@ -81,8 +84,8 @@ export async function submitRentalStage(
           throw new RentalError("Only the owner can submit the handoff.", 403);
         if (booking.handoff)
           throw new RentalError("A handoff has already been recorded.");
-        if (!submission.photos.length)
-          throw new RentalError("Take at least one preparation photo before submitting the owner handoff.", 400);
+        if (!submission.hasPreparationCameraPhoto || !submission.photos.length)
+          throw new RentalError("Take the required preparation photo with the in-app camera before submitting the owner handoff.", 400);
         const photos = await savePhotos("HANDOFF_OWNER");
         await transaction.handoff.create({
           data: {

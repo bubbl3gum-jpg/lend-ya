@@ -367,6 +367,7 @@ model VerifiedReview {
 }
 
 model BookingEvidencePhoto {
+  preparationRole String? @db.VarChar(16)
   id         String   @id @default(uuid())
   bookingId  Int
   uploaderId Int

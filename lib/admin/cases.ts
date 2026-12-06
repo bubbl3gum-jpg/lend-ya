@@ -230,6 +230,7 @@ export async function caseDetail(kind: "reports" | "disputes", id: number) {
           evidencePhotos: {
             select: {
               id: true,
+              preparationRole: true,
               stage: true,
               uploaderId: true,
               mimeType: true,

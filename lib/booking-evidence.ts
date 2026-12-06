@@ -13,6 +13,7 @@ export type RentalSubmission = {
   serialNumber: string | null;
   checklist: RentalChecklist;
   photos: PrivatePhoto[];
+  hasPreparationCameraPhoto?: true;
   meetupChallengeId?: string;
   physicalReceipt?: boolean;
 };
@@ -167,6 +168,7 @@ export async function readRentalSubmission(
   );
   let body: unknown;
   let files: File[] = [];
+  let hasPreparationCameraPhoto = false;
   try {
     if (multipart) {
       const form = await new Response(bytes, {
@@ -180,12 +182,15 @@ export async function readRentalSubmission(
       )
         throw new Error("Invalid payload.");
       body = JSON.parse(payload);
-      const photos = form.getAll("photos");
+      const camera = form.getAll("cameraPhoto");
+      if (camera.length > 1) throw new Error("Only one primary camera photo is allowed.");
+      hasPreparationCameraPhoto = camera.length === 1;
+      const photos = [...camera, ...form.getAll("photos")];
       if (photos.some((file) => !(file instanceof File)))
         throw new Error("Invalid photo field.");
       files = photos as File[];
       for (const [key] of form)
-        if (key !== "payload" && key !== "photos")
+        if (key !== "payload" && key !== "photos" && key !== "cameraPhoto")
           throw new Error("Unexpected upload field.");
     } else {
       if (!contentType.startsWith("application/json"))
@@ -203,6 +208,7 @@ export async function readRentalSubmission(
     throw new RentalError("Provide a JSON object.", 400);
   return {
     ...parseEvidence(body as Record<string, unknown>),
+    ...(hasPreparationCameraPhoto ? { hasPreparationCameraPhoto: true as const } : {}),
     photos: await validatePrivatePhotos(files),
   };
 }

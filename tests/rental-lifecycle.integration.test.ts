@@ -131,7 +131,9 @@ test("Milestone 3: real participant lifecycle, protected evidence, reviews and d
   ) => {
     const form = new FormData();
     form.set("payload", JSON.stringify({ ...evidence, ...(action==="handoff"&&cookie===borrowerCookie?pickupProof.get(id):{}), ...overrides }));
-    files.forEach((file) => form.append("photos", file));
+    files.forEach((file, index) => form.append(
+      action === "handoff" && cookie === ownerCookie && index === 0 ? "cameraPhoto" : "photos", file,
+    ));
     const result=await api(`/api/bookings/${id}/${action}`, cookie, "POST", form);
     if(result.status===200 && action==="handoff" && cookie===ownerCookie) pickupProof.set(id,await verification.scanPayload(id,"PICKUP"));
     if(result.status===200 && action==="handoff" && cookie===borrowerCookie) await verification.arrivals(id,"RETURN");
@@ -281,6 +283,14 @@ test("Milestone 3: real participant lifecycle, protected evidence, reviews and d
           ).status,
           409,
         );
+        const attachments = new FormData();
+        attachments.set("payload", JSON.stringify(evidence));
+        attachments.append("photos", new File([image], "scratch.png", { type: "image/png" }));
+        const uploadOnly = await api(`/api/bookings/${id}/handoff`, owner.cookie, "POST", attachments);
+        assert.equal(uploadOnly.status, 400);
+        assert.match(uploadOnly.json.error ?? "", /in-app camera/);
+        assert.equal((await detail(id)).status, "CONFIRMED");
+        assert.equal((await detail(id)).evidencePhotos.length, 0);
         const missingPhoto = await submit(id, "handoff", owner.cookie, {}, []);
         assert.equal(missingPhoto.status, 400);
         assert.match(missingPhoto.json.error ?? "", /preparation photo/);

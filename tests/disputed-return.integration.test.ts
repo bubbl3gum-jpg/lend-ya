@@ -32,11 +32,11 @@ test("case-independent physical return", {timeout: 360000}, async t => {
   const station = (await db.query(`SELECT id FROM "MrtStation" WHERE code='TPE'`)).rows[0].id;
   const fixture = meetupFixture(base, owner.cookie, renter.cookie);
   const image = await sharp({create:{width:32,height:32,channels:3,background:"#985a54"}}).png().toBuffer();
-  function evidence(extra: object = {}) {
+  function evidence(extra: object = {}, field = "photos") {
     const form = new FormData();
     form.set("payload", JSON.stringify({checklist:Object.fromEntries(Object.keys(checklistItems).map(k=>[k,"yes"])),
       conditionNotes:"Owned independent condition record", conditionConfirmed:true, returnConfirmed:true, ...extra}));
-    form.append("photos", new Blob([new Uint8Array(image)], {type:"image/png"}), "owned.png");
+    form.append(field, new Blob([new Uint8Array(image)], {type:"image/png"}), "owned.png");
     return form;
   }
   async function booking(listingId?: number, offset = 0, enrolled = true) {
@@ -53,7 +53,7 @@ test("case-independent physical return", {timeout: 360000}, async t => {
   }
   const stage = (id:number, route:string, cookie:string, payload:object) => post(`/api/bookings/${id}/${route}`,cookie,payload);
   async function prepare(id:number) {
-    assert.equal((await stage(id,"handoff",owner.cookie,evidence())).status,200);
+    assert.equal((await stage(id,"handoff",owner.cookie,evidence({}, "cameraPhoto"))).status,200);
     await fixture.arrivals(id,"PICKUP");
     return fixture.scanPayload(id,"PICKUP");
   }
@@ -258,7 +258,7 @@ test("case-independent physical return", {timeout: 360000}, async t => {
   });
   await t.test("limited-provenance acquisition and obligations under later restrictions",async()=>{
     const first=await booking(undefined,0,false), next=await booking(first.listing,3,false);
-    for(const b of [first,next]) assert.equal((await stage(b.id,"handoff",owner.cookie,evidence())).status,200);
+    for(const b of [first,next]) assert.equal((await stage(b.id,"handoff",owner.cookie,evidence({}, "cameraPhoto"))).status,200);
     await db.query('UPDATE "Listing" SET "adminRestricted"=true WHERE id=$1',[first.listing]);
     await db.query(`UPDATE "User" SET "accountStatus"='SUSPENDED' WHERE id=$1`,[renter.id]);
     try {
@@ -273,7 +273,7 @@ test("case-independent physical return", {timeout: 360000}, async t => {
       assert.equal((await custody(first.id)).receiptProvenance,"HISTORICAL");
       assert.equal((await stage(next.id,"handoff",renter.cookie,evidence())).status,200);
       const fresh=await booking(first.listing,6,false);
-      assert.equal((await stage(fresh.id,"handoff",owner.cookie,evidence())).status,403);
+      assert.equal((await stage(fresh.id,"handoff",owner.cookie,evidence({}, "cameraPhoto"))).status,403);
     } finally {await db.query(`UPDATE "User" SET "accountStatus"='ACTIVE' WHERE id=$1`,[renter.id]);}
   });
   await t.test("partial acknowledgement on the acquiring booking cannot be overwritten",async()=>{

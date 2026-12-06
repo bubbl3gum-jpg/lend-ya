@@ -9,6 +9,7 @@ import {
   workspaceUrl,
 } from "../scripts/testing-panel/workspace";
 import { observedRequest } from "../scripts/testing-panel/controller";
+import { withPreparationPhoto } from "./support/preparation-photo";
 import type { Page } from "playwright";
 import { expect } from "@playwright/test";
 
@@ -305,7 +306,11 @@ test(
       await form.getByRole("checkbox").check();
       const submitHandoff = form.getByRole("button", { name: "Submit owner handoff" });
       assert.equal(await submitHandoff.isDisabled(), true);
-      assert.equal(await form.locator('input[type="file"]').count(), 0);
+      const sample = withPreparationPhoto({}).get("cameraPhoto") as File;
+      await form.getByLabel("Additional photos from your device", { exact: false }).setInputFiles({
+        name: "scratch.png", mimeType: sample.type, buffer: Buffer.from(await sample.arrayBuffer()),
+      });
+      assert.equal(await submitHandoff.isDisabled(), true);
       // Only this browser test supplies video frames. The launcher uses the device camera.
       await reopened.bringToFront();
       await reopened.evaluate(() => {
@@ -335,11 +340,15 @@ test(
           },
         });
       });
-      for (const name of ["Open preparation camera", "Open camera for another photo"]) {
-        await form.getByRole("button", { name }).click();
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await form.getByRole("button", { name: "Open preparation camera" }).click();
         await form.getByRole("button", { name: "Take photo", exact: true }).click();
+        await form.getByAltText("Preparation photo 1").waitFor();
+        if (attempt === 0) {
+          await form.getByRole("button", { name: "Remove photo 1" }).click();
+          assert.equal(await submitHandoff.isDisabled(), true);
+        }
       }
-      await form.getByAltText("Preparation photo 2").waitFor();
       const [handoff] = await Promise.all([
         reopened.waitForResponse(response =>
           response.url() === origin + "/api/bookings/" + id + "/handoff" &&
@@ -365,11 +374,13 @@ test(
       assert.equal(custody.pickupAt, null);
       await renter.reload();
       await renter.getByAltText("Owner handoff condition photo 2").waitFor();
+      await renter.getByText("Required camera photo", { exact: true }).waitFor();
+      await renter.getByText("Supporting photo", { exact: true }).waitFor();
       const photos = (await w.db.query(
-        'SELECT id, "createdAt" FROM "BookingEvidencePhoto" WHERE "bookingId"=$1 AND stage=$2',
+        'SELECT id, "createdAt", "preparationRole" FROM "BookingEvidencePhoto" WHERE "bookingId"=$1 AND stage=$2',
         [id, "HANDOFF_OWNER"],
       )).rows;
-      assert.equal(photos.length, 2);
+      assert.deepEqual(photos.map(photo => photo.preparationRole).sort(), ["CAMERA", "SUPPORTING"]);
       for (const photo of photos) {
         assert.ok(photo.createdAt instanceof Date);
         const url = origin + "/api/bookings/" + id + "/evidence/" + photo.id;

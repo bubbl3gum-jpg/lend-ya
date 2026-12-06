@@ -33,6 +33,7 @@ export function RentalEvidenceForm({
   const [confirmed, setConfirmed] = useState(false);
   const [decision, setDecision] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  const [cameraFiles, setCameraFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -71,7 +72,7 @@ export function RentalEvidenceForm({
       className="space-y-4 rounded-2xl border border-slate-200 p-4"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (ownerPreparation && !files.length) {
+        if (ownerPreparation && !cameraFiles.length) {
           setError("Take at least one preparation photo before submitting.");
           return;
         }
@@ -101,6 +102,11 @@ export function RentalEvidenceForm({
                 : {}),
             }),
           );
+          if (ownerPreparation) {
+            data.set("cameraPhoto", cameraFiles[0]);
+            for (const extra of cameraFiles.slice(1))
+              data.append("photos", extra);
+          }
           files.forEach((file) => data.append("photos", file));
           const response = await fetch(`/api/bookings/${bookingId}/${action}`, {
             method: "POST",
@@ -156,7 +162,7 @@ export function RentalEvidenceForm({
         Draft notes and checklist stay in this tab until saved; close the tab on
         shared devices.{" "}
         {ownerPreparation
-          ? "Retake unsaved photos after refreshing."
+          ? "After refreshing, retake the camera photo and reselect any attachments."
           : "Reselect unsaved photos after refreshing."}{" "}
         Photograph equipment only, not participants or strangers.
       </p>
@@ -212,7 +218,60 @@ export function RentalEvidenceForm({
           </label>
         ) : null}
         {ownerPreparation ? (
-          <PreparationCamera files={files} onChange={setFiles} />
+          <>
+            <PreparationCamera
+              files={cameraFiles}
+              maxFiles={8 - files.length}
+              onChange={setCameraFiles}
+            />
+            <label className="grid gap-1 text-sm">
+              Additional photos from your device (optional)
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                onChange={(event) => {
+                  const added = Array.from(event.currentTarget.files ?? []);
+                  event.currentTarget.value = "";
+                  if (
+                    files.length +
+                      added.length +
+                      Math.max(cameraFiles.length, 1) >
+                    8
+                  ) {
+                    setError(
+                      "Use up to eight photos total, including the required camera photo.",
+                    );
+                    return;
+                  }
+                  setFiles([...files, ...added]);
+                  setError("");
+                }}
+              />
+              <span>
+                Include a scratch, an accessory, or another detail. Up to eight
+                photos total, including the required camera photo.
+              </span>
+            </label>
+            {files.length > 0 && (
+              <ul className="space-y-1 text-sm">
+                {files.map((file, index) => (
+                  <li key={index}>
+                    {file.name}{" "}
+                    <button
+                      type="button"
+                      className="underline"
+                      onClick={() =>
+                        setFiles(files.filter((_, i) => i !== index))
+                      }
+                    >
+                      Remove attachment {index + 1}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         ) : (
           <label className="grid gap-1 text-sm">
             Condition photos (optional)
@@ -275,7 +334,7 @@ export function RentalEvidenceForm({
         disabled={
           busy ||
           !confirmed ||
-          (ownerPreparation && files.length === 0) ||
+          (ownerPreparation && cameraFiles.length === 0) ||
           (requirePhysicalReceipt &&
             (!meetupChallengeId || !physicalReceipt)) ||
           (action === "inspection" && !decision)

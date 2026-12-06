@@ -294,7 +294,7 @@ test(
         const form = (file: File) => {
           const data = new FormData();
           data.set("payload", JSON.stringify({ ...evidence, conditionNotes: "Early evidence", serialNumber: "TEST-123" }));
-          data.append("photos", file);
+          data.append("cameraPhoto", file);
           return data;
         };
         const photoFile = () => new File([new Uint8Array(photo)], "fixture.png", { type: "image/png" });
@@ -1095,7 +1095,7 @@ test(
       );
       await t.test("13B real return authority, inspection window, private evidence and unsent participant previews",async()=>{
         const sample=await rental();await op(sample.id,"enroll",owner);await check(sample.id,owner);await check(sample.id,borrower);
-        const withPhoto=async(stage:string,a:Actor,extra:object={})=>{const form=new FormData();form.set("payload",JSON.stringify({...evidence,...extra}));form.append("photos",new File([new Uint8Array(photo)],"original.png",{type:"image/png"}));return api(`/api/bookings/${sample.id}/${stage}`,a,"POST",form);};
+        const withPhoto=async(stage:string,a:Actor,extra:object={})=>{const form=new FormData();form.set("payload",JSON.stringify({...evidence,...extra}));form.append(stage==="handoff" && a===owner ? "cameraPhoto" : "photos",new File([new Uint8Array(photo)],"original.png",{type:"image/png"}));return api(`/api/bookings/${sample.id}/${stage}`,a,"POST",form);};
         assert.equal((await withPhoto("handoff",owner)).status,200);
         const read=async(a?:Actor)=>{const r=await fetch(base+`/api/dev/inspection?bookingId=${sample.id}`,{headers:a?{Cookie:a.cookie}:{}});return {status:r.status,value:await r.json()};};
         const draft={bookingId:sample.id,mode:"CLAIM",component:"Camera body",concern:"POSSIBLE_DIFFERENCE",description:"A possible surface difference requires human comparison.",evidenceIds:[] as string[],missingEvidence:true};

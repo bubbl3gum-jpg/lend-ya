@@ -2,7 +2,7 @@ import Image from "next/image";
 import { formatRentalTime } from "@/lib/booking-time";
 import { checklistItems } from "@/lib/rental-checklist";
 
-type Photo = { id: string; stage: string };
+type Photo = { id: string; stage: string; preparationRole?: string | null };
 export function RentalEvidence({
   bookingId,
   evidenceBase,
@@ -32,7 +32,13 @@ export function RentalEvidence({
     checklist && typeof checklist === "object" && !Array.isArray(checklist)
       ? Object.entries(checklist)
       : [];
-  const stagePhotos = photos.filter((photo) => photo.stage === stage);
+  const stagePhotos = photos
+    .filter((photo) => photo.stage === stage)
+    .sort(
+      (a, b) =>
+        Number(b.preparationRole === "CAMERA") -
+        Number(a.preparationRole === "CAMERA"),
+    );
   return (
     <section className="space-y-3 rounded-xl border p-4">
       <h3 className="font-semibold">{title}</h3>
@@ -81,6 +87,13 @@ export function RentalEvidence({
               target="_blank"
               rel="noreferrer"
             >
+              {photo.preparationRole && (
+                <span className="block text-sm font-medium">
+                  {photo.preparationRole === "CAMERA"
+                    ? "Required camera photo"
+                    : "Supporting photo"}
+                </span>
+              )}
               <Image
                 unoptimized
                 src={`${evidenceBase ?? `/api/bookings/${bookingId}/evidence`}/${photo.id}`}

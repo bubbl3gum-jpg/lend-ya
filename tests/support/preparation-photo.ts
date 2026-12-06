@@ -7,7 +7,7 @@ export function withPreparationPhoto(payload: object): FormData {
   const form = new FormData();
   form.set("payload", JSON.stringify(payload));
   form.set(
-    "photos",
+    "cameraPhoto",
     new Blob([image], { type: "image/png" }),
     "preparation.png",
   );

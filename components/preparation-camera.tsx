@@ -55,9 +55,11 @@ const buttonStyle =
 
 export function PreparationCamera({
   files,
+  maxFiles,
   onChange,
 }: {
   files: File[];
+  maxFiles: number;
   onChange: (files: File[]) => void;
 }) {
   const preview = useRef<HTMLVideoElement>(null);
@@ -119,7 +121,7 @@ export function PreparationCamera({
       !video.videoWidth ||
       !video.videoHeight ||
       saving ||
-      files.length >= 8
+      files.length >= maxFiles
     )
       return;
     setSaving(true);
@@ -154,11 +156,10 @@ export function PreparationCamera({
 
   return (
     <fieldset className="space-y-2">
-      <legend className="font-medium">Preparation photos</legend>
+      <legend className="font-medium">Condition photo (required)</legend>
       <p className="text-sm">
-        Take at least one photo of the item now. You can add details such as a
-        scratch or an included charger. Both participants can see these photos
-        once you submit the handoff.
+        Take a photo of the item with the camera before submitting. The first
+        camera photo is saved as the required evidence for this booking.
       </p>
       {files.length > 0 && (
         <ul className="grid gap-3 sm:grid-cols-2">
@@ -188,7 +189,7 @@ export function PreparationCamera({
             className={buttonStyle}
             type="button"
             onClick={capture}
-            disabled={!ready || saving}
+            disabled={!ready || saving || files.length >= maxFiles}
           >
             Take photo
           </button>{" "}
@@ -205,7 +206,7 @@ export function PreparationCamera({
         <button
           type="button"
           className={buttonStyle}
-          disabled={files.length >= 8}
+          disabled={files.length >= maxFiles}
           onClick={() => {
             setError("");
             setReady(false);

@@ -494,7 +494,7 @@ async function main() {
     };
     await check(
       await owner.request.post(`/api/bookings/${bookingId}/handoff`, {
-        multipart: {payload: JSON.stringify(evidence), photos: {name:"preparation.png",mimeType:"image/png",buffer:png}},
+        multipart: {payload: JSON.stringify(evidence), cameraPhoto: {name:"preparation.png",mimeType:"image/png",buffer:png}},
       }),
     );
     const pickupReceipt=await verification.scanPayload(bookingId,"PICKUP");
@@ -554,7 +554,7 @@ async function main() {
     await verification.arrivals(disputedBooking,"PICKUP");
     await check(
       await owner.request.post(`/api/bookings/${disputedBooking}/handoff`, {
-        multipart: {payload: JSON.stringify(evidence), photos: {name:"preparation.png",mimeType:"image/png",buffer:png}},
+        multipart: {payload: JSON.stringify(evidence), cameraPhoto: {name:"preparation.png",mimeType:"image/png",buffer:png}},
       }),
     );
     const disputedReceipt=await verification.scanPayload(disputedBooking,"PICKUP");
