@@ -1,3 +1,4 @@
+import { withPreparationPhoto } from "./support/preparation-photo";
 import { nextDevBundlerArgs } from "./support/next-bundler";
 import "dotenv/config";
 import { test } from "node:test";
@@ -178,7 +179,7 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       const evidence={checklist:Object.fromEntries(Object.keys(checklistItems).map(k=>[k,"yes"])),conditionConfirmed:true,returnConfirmed:true};
       const verification=meetupFixture(base,owner.cookie,borrower.cookie);
       await verification.arrivals(bid,"PICKUP");
-      assert.equal((await api(`/api/bookings/${bid}/handoff`,owner.cookie,"POST",evidence)).status,200);
+      assert.equal((await api(`/api/bookings/${bid}/handoff`,owner.cookie,"POST",withPreparationPhoto(evidence))).status,200);
       const pickupProof=await verification.scanPayload(bid,"PICKUP");
       assert.equal((await api(`/api/bookings/${bid}/handoff`,borrower.cookie,"POST",{...evidence,...pickupProof})).status,200);
       await api(`/api/conversations/${cid}/block`,borrower.cookie,"POST",{blocked:false});await db.query('UPDATE "User" SET "accountStatus"=\'SUSPENDED\' WHERE id=$1',[borrower.id]);assert.equal((await send(borrower,"Suspended free text")).status,403);

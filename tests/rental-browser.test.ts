@@ -107,9 +107,10 @@ test(
       browser = await chromium.launch({
         executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium",
         headless: true,
-        args: ["--no-sandbox", "--disable-dev-shm-usage"],
+        args: ["--no-sandbox", "--disable-dev-shm-usage", "--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"],
       });
       const ownerContext = await browser.newContext({
+        permissions:["camera"],
         timezoneId: "Pacific/Honolulu",
         viewport: { width: 1280, height: 900 },
       });
@@ -302,7 +303,10 @@ test(
             .selectOption(key === "functionTested" ? "unknown" : "yes");
         await form.getByLabel("Condition notes", { exact: true }).fill(notes);
         if (title === "Submit owner handoff") await form.getByLabel("Serial number (optional)").fill("BROWSER-SERIAL-123");
-        await form.getByLabel(/Condition photos \(optional\)/).setInputFiles({
+        if (title === "Submit owner handoff") {
+          await form.getByRole("button",{name:"Open preparation camera"}).click();
+          await form.getByRole("button",{name:"Take photo",exact:true}).click();
+        } else await form.getByLabel(/Condition photos \(optional\)/).setInputFiles({
           name: "condition.png",
           mimeType: "image/png",
           buffer: image,
@@ -333,6 +337,8 @@ test(
           await expect(owner.getByText("Owner: scratch documented", { exact: true })).toBeVisible();
           await expect(owner.getByText("Serial number: BROWSER-SERIAL-123", { exact: true })).toBeVisible();
           await expect(owner.locator('img[alt*="condition photo"]')).toHaveCount(1);
+          const preparationPhoto = await owner.getByAltText("Owner handoff condition photo 1").getAttribute("src");
+          assert.ok(preparationPhoto);
           const early = (await pool.query('SELECT b.status,h."confirmedAt",h.checklist FROM "Booking" b JOIN "Handoff" h ON h."bookingId"=b.id WHERE b.id=$1', [completedId])).rows[0];
           assert.equal(early.status, "HANDOFF_PENDING");
           assert.equal(early.confirmedAt, null);
@@ -348,6 +354,8 @@ test(
             "Borrower: scratch acknowledged",
           );
           await reopen(completedId, "IN_USE");
+          for (const participant of [owner, borrower])
+            await expect(participant.getByAltText("Owner handoff condition photo 1")).toHaveAttribute("src", preparationPhoto);
           await expect(
             borrower.getByRole("heading", { name: "Submit item return" }),
           ).toBeVisible();
@@ -357,6 +365,8 @@ test(
             "Borrower: returned unchanged",
           );
           await reopen(completedId, "RETURN_PENDING");
+          for (const participant of [owner, borrower])
+            await expect(participant.getByAltText("Owner handoff condition photo 1")).toHaveAttribute("src", preparationPhoto);
           await owner.reload({waitUntil:"commit"});
           await (await browserMeetupFixture(base,owner.context(),borrower.context())).scanPayload(Number(new URL(owner.url()).pathname.split("/").pop()),"RETURN");
           await owner.getByRole("button",{name:"Refresh verification status",exact:true}).click();

@@ -116,6 +116,7 @@ export default async function BookingPage({
         },
       },
       evidencePhotos: {
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
           id: true,
           stage: true,

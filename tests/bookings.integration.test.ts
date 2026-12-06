@@ -1,3 +1,4 @@
+import { withPreparationPhoto } from "./support/preparation-photo";
 import {meetupFixture} from "./support/meetup-fixture";
 import { connectTestDatabase } from "./support/test-database";
 import "dotenv/config";
@@ -36,8 +37,8 @@ test("real booking API: two-user persistence, validation, privacy, history and c
   ) => {
     const response = await fetch(`${process.env.TEST_BASE_URL}${path}`, {
       method,
-      headers: { Cookie: cookie, "Content-Type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      headers: { Cookie: cookie, ...(body instanceof FormData ? {} : {"Content-Type": "application/json"}) },
+      ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }),
     });
     const raw = await response.text();
     assert.ok(
@@ -322,7 +323,7 @@ test("real booking API: two-user persistence, validation, privacy, history and c
         const stage = async (id: number, action: string, cookie: string) => {
           if(action==="handoff"&&cookie===owner.cookie) await verification.arrivals(id,"PICKUP");
           if(action==="return") await verification.arrivals(id,"RETURN");
-          const result=await api(`/api/bookings/${id}/${action}`, cookie, "POST", {...evidence,...(action==="handoff"&&cookie===borrower.cookie?pickupProof.get(id):{})});
+          const result=await api(`/api/bookings/${id}/${action}`, cookie, "POST", action==="handoff"&&cookie===owner.cookie ? withPreparationPhoto(evidence) : {...evidence,...(action==="handoff"&&cookie===borrower.cookie?pickupProof.get(id):{})});
           if(result.status===200&&action==="handoff"&&cookie===owner.cookie) pickupProof.set(id,await verification.scanPayload(id,"PICKUP"));
           if(result.status===200&&action==="return") returnProof.set(id,await verification.scanPayload(id,"RETURN"));
           return result;

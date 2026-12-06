@@ -281,6 +281,9 @@ test("Milestone 3: real participant lifecycle, protected evidence, reviews and d
           ).status,
           409,
         );
+        const missingPhoto = await submit(id, "handoff", owner.cookie, {}, []);
+        assert.equal(missingPhoto.status, 400);
+        assert.match(missingPhoto.json.error ?? "", /preparation photo/);
         assert.equal((await submit(id, "handoff", owner.cookie)).status, 200);
         let saved = await detail(id);
         assert.equal(saved.status, "HANDOFF_PENDING");

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
+import { PreparationCamera } from "./preparation-camera";
 import { checklistItems, checklistAnswers } from "@/lib/rental-checklist";
 
 type Props = {
@@ -10,14 +11,14 @@ type Props = {
   action: "handoff" | "return" | "inspection";
   title: string;
   onSaved: (message: string) => void;
-  collectSerialNumber?: boolean;
+  ownerPreparation?: boolean;
 };
 export function RentalEvidenceForm({
   bookingId,
   action,
   title,
   onSaved,
-  collectSerialNumber = false,
+  ownerPreparation = false,
   actorId,
   meetupChallengeId,
   requirePhysicalReceipt = false,
@@ -70,6 +71,10 @@ export function RentalEvidenceForm({
       className="space-y-4 rounded-2xl border border-slate-200 p-4"
       onSubmit={async (event) => {
         event.preventDefault();
+        if (ownerPreparation && !files.length) {
+          setError("Take at least one preparation photo before submitting.");
+          return;
+        }
         if (
           !window.confirm(
             `${title}? This condition record will be saved permanently.`,
@@ -87,7 +92,7 @@ export function RentalEvidenceForm({
               ...(requirePhysicalReceipt
                 ? { meetupChallengeId, physicalReceipt }
                 : {}),
-              ...(collectSerialNumber ? { serialNumber: serial } : {}),
+              ...(ownerPreparation ? { serialNumber: serial } : {}),
               checklist,
               conditionConfirmed: confirmed,
               returnConfirmed: action === "return" && confirmed,
@@ -112,7 +117,7 @@ export function RentalEvidenceForm({
           onSaved(
             result.inspectionAccepted === false
               ? "Inspection concern saved. The booking remains under inspection; open a dispute for administrative review."
-              : collectSerialNumber
+              : ownerPreparation
                 ? "Owner condition evidence saved. Physical handoff and receipt are not confirmed."
                 : "Condition evidence and confirmation saved.",
           );
@@ -127,15 +132,15 @@ export function RentalEvidenceForm({
     >
       <h3 className="text-lg font-semibold">{title}</h3>
       <p className="text-sm text-slate-600">
-        Review the saved evidence on this booking. Record defects and uncertainty
-        honestly; confirmation acknowledges this record, not a claim that the
-        item is perfect.
+        Review the saved evidence on this booking. Record defects and
+        uncertainty honestly; confirmation acknowledges this record, not a claim
+        that the item is perfect.
       </p>
       {requirePhysicalReceipt && (
         <>
           <p>
-            Verify the pickup QR first. Your own checklist and
-            acknowledgement are still required.
+            Verify the pickup QR first. Your own checklist and acknowledgement
+            are still required.
           </p>
           <label className="flex gap-2">
             <input
@@ -149,8 +154,11 @@ export function RentalEvidenceForm({
       )}
       <p className="text-sm">
         Draft notes and checklist stay in this tab until saved; close the tab on
-        shared devices. Photos must be reselected after refresh. Photograph
-        equipment only, not participants or strangers.
+        shared devices.{" "}
+        {ownerPreparation
+          ? "Retake unsaved photos after refreshing."
+          : "Reselect unsaved photos after refreshing."}{" "}
+        Photograph equipment only, not participants or strangers.
       </p>
       <fieldset disabled={busy} className="space-y-3">
         <legend className="font-medium">Condition checklist</legend>
@@ -192,7 +200,7 @@ export function RentalEvidenceForm({
             placeholder="Describe visible damage, missing accessories or anything that could not be checked."
           />
         </div>
-        {collectSerialNumber ? (
+        {ownerPreparation ? (
           <label className="grid gap-1 text-sm">
             Serial number (optional)
             <input
@@ -203,19 +211,25 @@ export function RentalEvidenceForm({
             />
           </label>
         ) : null}
-        <label className="grid gap-1 text-sm">
-          Condition photos (optional)
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            multiple
-            onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
-          />
-          <span className="text-slate-500">
-            Up to 8 still photos, 5 MB each, 20 MB total. JPEG, PNG or WebP;
-            maximum 4096 × 4096 pixels.
-          </span>
-        </label>
+        {ownerPreparation ? (
+          <PreparationCamera files={files} onChange={setFiles} />
+        ) : (
+          <label className="grid gap-1 text-sm">
+            Condition photos (optional)
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              multiple
+              onChange={(event) =>
+                setFiles(Array.from(event.target.files ?? []))
+              }
+            />
+            <span className="text-slate-500">
+              Up to 8 still photos, 5 MB each, 20 MB total. JPEG, PNG or WebP;
+              maximum 4096 × 4096 pixels.
+            </span>
+          </label>
+        )}
         {action === "inspection" ? (
           <label className="grid gap-1 text-sm">
             Inspection decision
@@ -246,7 +260,7 @@ export function RentalEvidenceForm({
               ? "I am returning the item and acknowledge the recorded return condition."
               : action === "inspection"
                 ? "I have inspected the returned item and acknowledge this decision and condition record."
-                : collectSerialNumber
+                : ownerPreparation
                   ? "I have reviewed the item and acknowledge the recorded condition. This does not confirm physical handoff or receipt."
                   : "I have reviewed the item and acknowledge the recorded condition and handoff."}
           </span>
@@ -261,6 +275,7 @@ export function RentalEvidenceForm({
         disabled={
           busy ||
           !confirmed ||
+          (ownerPreparation && files.length === 0) ||
           (requirePhysicalReceipt &&
             (!meetupChallengeId || !physicalReceipt)) ||
           (action === "inspection" && !decision)

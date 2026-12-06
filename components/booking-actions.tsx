@@ -156,11 +156,12 @@ export function BookingActions({
       ) : null}
       {status === "CONFIRMED" && isOwner ? (
         <RentalEvidenceForm
+          key={bookingId}
           bookingId={bookingId}
           actorId={currentUserId}
           action="handoff"
           title="Submit owner handoff"
-          collectSerialNumber
+          ownerPreparation
           onSaved={saved}
         />
       ) : null}

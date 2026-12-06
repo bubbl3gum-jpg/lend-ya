@@ -81,6 +81,8 @@ export async function submitRentalStage(
           throw new RentalError("Only the owner can submit the handoff.", 403);
         if (booking.handoff)
           throw new RentalError("A handoff has already been recorded.");
+        if (!submission.photos.length)
+          throw new RentalError("Take at least one preparation photo before submitting the owner handoff.", 400);
         const photos = await savePhotos("HANDOFF_OWNER");
         await transaction.handoff.create({
           data: {

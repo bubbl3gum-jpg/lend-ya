@@ -1,3 +1,4 @@
+import { withPreparationPhoto } from "./support/preparation-photo";
 import { browserDiagnostics } from "./support/browser-diagnostics";
 import { observeCamera } from "./support/camera-diagnostics";
 import "dotenv/config";
@@ -263,7 +264,7 @@ test(
       assert.equal((await check(id, owner)).status, 200);
       assert.equal((await check(id, borrower)).status, 200);
       assert.equal(
-        (await api(`/api/bookings/${id}/handoff`, owner, "POST", evidence))
+        (await api(`/api/bookings/${id}/handoff`, owner, "POST", withPreparationPhoto(evidence)))
           .status,
         200,
       );
@@ -360,7 +361,7 @@ test(
         assert.equal((await api(`/api/bookings/${r.id}/meetup/status`,owner)).json.enabled,true);
         assert.equal((await db.query(`SELECT count(*)::int n FROM "MeetupEvent" WHERE "bookingId"=$1 AND kind='NEW_BOOKING_VERIFICATION'`,[r.id])).rows[0].n,1);
         assert.equal((await db.query(`SELECT count(*)::int n FROM "MeetupSession" WHERE "bookingId"=$1`,[first.id])).rows[0].n,0,"No retrofit of older booking");
-        assert.equal((await api(`/api/bookings/${r.id}/handoff`,owner,"POST",evidence)).status,200);
+        assert.equal((await api(`/api/bookings/${r.id}/handoff`,owner,"POST",withPreparationPhoto(evidence))).status,200);
         assert.equal((await op(r.id,"issue",owner,{purpose:"PICKUP"})).status,409);
         await check(r.id,owner);
         assert.equal((await op(r.id,"issue",owner,{purpose:"PICKUP"})).status,409);
@@ -394,7 +395,7 @@ test(
         try {
           await stop(); await start(ids, 180, 900, 600, true);
           const r = await rental(false);
-          assert.equal((await api(`/api/bookings/${r.id}/handoff`, owner, "POST", evidence)).status, 200);
+          assert.equal((await api(`/api/bookings/${r.id}/handoff`, owner, "POST", withPreparationPhoto(evidence))).status, 200);
           const centre = { latitude: 22.1, longitude: 121.1, accuracy: 10 };
           instance = await chromium.launch({ executablePath: process.env.MRT_BROWSER_PATH ?? "/usr/bin/chromium", headless: true, args: ["--no-sandbox"] });
           const ownerContext = await instance.newContext({ geolocation: centre, permissions: ["geolocation"] });
@@ -605,7 +606,7 @@ test(
                 `/api/bookings/${r.id}/handoff`,
                 owner,
                 "POST",
-                evidence,
+                withPreparationPhoto(evidence),
               )
             ).status,
             200,
@@ -750,7 +751,7 @@ test(
                 `/api/bookings/${first.id}/handoff`,
                 owner,
                 "POST",
-                evidence,
+                withPreparationPhoto(evidence),
               )
             ).status,
             200,
@@ -1705,7 +1706,10 @@ test(
             await form
               .getByLabel("Condition notes", { exact: true })
               .fill("Synthetic equipment inspected independently");
-            await form.locator('input[type="file"]').setInputFiles({
+            if (title === "Submit owner handoff") {
+              await form.getByRole("button",{name:"Open preparation camera"}).click();
+              await form.getByRole("button",{name:"Take photo",exact:true}).click();
+            } else await form.locator('input[type="file"]').setInputFiles({
               name: "camera.png",
               mimeType: "image/png",
               buffer: photo,
@@ -1719,8 +1723,11 @@ test(
           await expect(
             opage.getByText("HANDOFF_PENDING", { exact: true }),
           ).toBeVisible({ timeout: 15000 });
-          for (const page of [opage, bpage])
+          for (const page of [opage, bpage]) {
+            // Timestamp the test device reading at check-in, after owner preparation.
+            await page.context().setGeolocation({ ...point, accuracy: 10 });
             await page.getByRole("button", { name: "I've Arrived", exact: true }).click();
+          }
           await expect(opage.getByText(/Owner: Location verified/)).toBeVisible({ timeout: 15000 });
           await expect(opage.getByText(/Borrower: Location verified/)).toBeVisible({ timeout: 15000 });
           const issuance = opage.waitForResponse(

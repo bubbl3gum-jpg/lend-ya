@@ -1,3 +1,4 @@
+import { withPreparationPhoto } from "./support/preparation-photo";
 import { nextDevBundlerArgs } from "./support/next-bundler";
 import {meetupFixture} from "./support/meetup-fixture";
 import { connectTestDatabase } from "./support/test-database";
@@ -842,7 +843,7 @@ test(
           };
           const verification=meetupFixture(base,owner.cookie,borrower.cookie);
           await verification.arrivals(id,"PICKUP");
-          assert.equal((await api(`/api/bookings/${id}/handoff`,owner.cookie,"POST",evidence)).status,200);
+          assert.equal((await api(`/api/bookings/${id}/handoff`,owner.cookie,"POST",withPreparationPhoto(evidence))).status,200);
           const pickupReceipt=await verification.scanPayload(id,"PICKUP");
           assert.equal((await api(`/api/bookings/${id}/handoff`,borrower.cookie,"POST",{...evidence,...pickupReceipt})).status,200);
           await verification.arrivals(id,"RETURN");

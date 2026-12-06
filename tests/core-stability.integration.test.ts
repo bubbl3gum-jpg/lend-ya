@@ -1,3 +1,4 @@
+import { withPreparationPhoto } from "./support/preparation-photo";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -73,7 +74,7 @@ test("Milestone 1: retries, auth isolation, evidence auditing and transport boun
       const row = (await db.query('SELECT id,status FROM "Booking" WHERE "listingId"=$1 AND "renterId"=$2 ORDER BY id LIMIT 1', [listingId, borrower.id])).rows[0];
       if (row.status === "PENDING") assert.equal((await api(`/api/bookings/${row.id}`, owner.cookie, "PATCH", { action: "accept" })).status, 200);
       const evidence = { checklist: Object.fromEntries(Object.keys(checklistItems).map((key) => [key, "yes"])), conditionConfirmed: true, conditionNotes: "Owner record preserved" };
-      assert.equal((await api(`/api/bookings/${row.id}/handoff`, owner.cookie, "POST", evidence)).status, 200);
+      assert.equal((await api(`/api/bookings/${row.id}/handoff`, owner.cookie, "POST", withPreparationPhoto(evidence))).status, 200);
       assert.equal((await api(`/api/bookings/${row.id}`, borrower.cookie, "PATCH", { action: "cancel" })).status, 409);
       assert.equal((await api(`/api/bookings/${row.id}/dispute`, borrower.cookie, "POST", { reason: "Failed meetup", description: "Policy decision required" })).status, 409);
       assert.equal((await api(`/api/bookings/${row.id}/handoff`, borrower.cookie, "POST", { ...evidence, conditionConfirmed: false })).status, 400);

@@ -303,12 +303,56 @@ test(
         .getByLabel("Condition notes")
         .fill("Synthetic drill checked before pickup.");
       await form.getByRole("checkbox").check();
-      await chooseConfirmation(
-        reopened,
-        "Submit owner handoff",
-        /condition record will be saved permanently/,
-        true,
-      );
+      const submitHandoff = form.getByRole("button", { name: "Submit owner handoff" });
+      assert.equal(await submitHandoff.isDisabled(), true);
+      assert.equal(await form.locator('input[type="file"]').count(), 0);
+      // Only this browser test supplies video frames. The launcher uses the device camera.
+      await reopened.bringToFront();
+      await reopened.evaluate(() => {
+        Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+          configurable: true,
+          async value() { throw new DOMException("Denied", "NotAllowedError"); },
+        });
+      });
+      await form.getByRole("button", { name: "Open preparation camera" }).click();
+      await form.getByRole("alert").filter({ hasText: "Allow camera access" }).waitFor();
+      assert.equal(await submitHandoff.isDisabled(), true);
+      await reopened.evaluate(() => {
+        Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+          configurable: true,
+          async value() {
+            const canvas = document.createElement("canvas");
+            canvas.width = 64;
+            canvas.height = 48;
+            const context = canvas.getContext("2d")!;
+            const stream = canvas.captureStream(10);
+            const timer = setInterval(() => {
+              if (!stream.active) return clearInterval(timer);
+              context.fillStyle = "blue";
+              context.fillRect(0, 0, canvas.width, canvas.height);
+            }, 80);
+            return stream;
+          },
+        });
+      });
+      for (const name of ["Open preparation camera", "Open camera for another photo"]) {
+        await form.getByRole("button", { name }).click();
+        await form.getByRole("button", { name: "Take photo", exact: true }).click();
+      }
+      await form.getByAltText("Preparation photo 2").waitFor();
+      const [handoff] = await Promise.all([
+        reopened.waitForResponse(response =>
+          response.url() === origin + "/api/bookings/" + id + "/handoff" &&
+          response.request().method() === "POST"
+        ),
+        chooseConfirmation(
+          reopened,
+          "Submit owner handoff",
+          /condition record will be saved permanently/,
+          true,
+        ),
+      ]);
+      assert.equal(handoff.status(), 200, await handoff.text());
       await expect
         .poll(async () => (await call("poll")).facts.status)
         .toBe("HANDOFF_PENDING");
@@ -319,6 +363,19 @@ test(
         )
       ).rows[0];
       assert.equal(custody.pickupAt, null);
+      await renter.reload();
+      await renter.getByAltText("Owner handoff condition photo 2").waitFor();
+      const photos = (await w.db.query(
+        'SELECT id, "createdAt" FROM "BookingEvidencePhoto" WHERE "bookingId"=$1 AND stage=$2',
+        [id, "HANDOFF_OWNER"],
+      )).rows;
+      assert.equal(photos.length, 2);
+      for (const photo of photos) {
+        assert.ok(photo.createdAt instanceof Date);
+        const url = origin + "/api/bookings/" + id + "/evidence/" + photo.id;
+        for (const participant of [renter, reopened])
+          assert.equal((await participant.request.get(url)).status(), 200);
+      }
       // Hold the selected booking's read across the actual switch to listing two.
       const reachedDetail = Promise.withResolvers<void>();
       const releaseDetail = Promise.withResolvers<void>();
