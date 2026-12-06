@@ -7,6 +7,7 @@ Use a desktop with Node 24.19.0, npm 11, Docker, a camera and a phone. The launc
 From the repository, run the following commands. The Docker command creates a dedicated local test server using the repository’s development credentials. If your existing local test server already uses port 55433 with those credentials, skip that line.
 
 ```sh
+git fetch origin
 git switch feature/stephen/manual-testing-panel
 npm ci
 npm run db:generate
@@ -15,7 +16,7 @@ docker run -d --name lend-ya-manual-db -p 127.0.0.1:55433:5432 -e POSTGRES_USER=
 npm run demo:testing
 ```
 
-On a minimal Linux desktop, install Chromium's system dependencies with `npx playwright install-deps chromium`. For an installed Chromium executable, set `MRT_BROWSER_PATH` to its full path. An existing dedicated local PostgreSQL installation can use `MRT_TEST_DATABASE_URL` with a loopback host, explicit port and a `hustlen_test_*` database name. Its setup login needs permission to create databases and roles. Keep custom credentials in your private environment. The launcher creates its own uniquely named database and restricted application login.
+On a minimal Linux desktop, install Chromium's system dependencies with `npx playwright install-deps chromium`. If the browser download is unavailable, use an installed Chromium. On the tested Debian desktop, run `export MRT_BROWSER_PATH=/usr/bin/chromium` in the launcher terminal, then run `npm run demo:testing`. An existing dedicated local PostgreSQL installation can use `MRT_TEST_DATABASE_URL` with a loopback host, explicit port and a `hustlen_test_*` database name. If port 55433 belongs to another service, choose an unused loopback port for the test container and set this variable to that port. Its setup login needs permission to create databases and roles. Keep custom credentials in your private environment. The launcher creates its own uniquely named database and restricted application login.
 
 ### Every session
 
@@ -41,3 +42,5 @@ If a QR expires, the issuing participant clicks **Renew pickup QR** or **Renew r
 The panel exists only in the launcher-controlled Admin page. Its actions require the page's local controller binding, the designated Admin session and the current database ownership marker. Ordinary app requests use the restricted synthetic login. The setup login stays in the controller and Prisma migration subprocess. Monitor reads use the existing Admin booking API and a projection of check-ins, meetup events and custody for the selected fixture booking. Browser request outcomes are shown separately from committed facts. This task adds no application routes, migrations, founder permissions or alternative scanning path.
 
 Source baseline `967672a74441f0941ba8dcc423743ada1d4d4d76` comes from `development/governance-mvp` and includes R05/R06 custody and R07A founder decisions. R07B and 08A are on separate branches. Linux Chromium is the exercised platform. Physical laptop-camera acceptance requires the two scans above.
+
+[Validation commands, results and limitations](manual-testing-panel-validation.md)
