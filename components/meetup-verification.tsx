@@ -129,6 +129,20 @@ export function MeetupVerification({
     },
     [bookingId],
   );
+  const invalidateCamera = useCallback(() => {
+    cameraDiagnostic("invalidated");
+    cameraGeneration.current++;
+    trackCleanup.current?.();
+    trackCleanup.current = null;
+    cameraStream.current?.getTracks().forEach((track) => track.stop());
+    cameraStream.current = null;
+    controls.current?.stop();
+    controls.current = null;
+  }, []);
+  // Polls restart when the route catches up with server facts. A scan belongs
+  // to its booking, participant and physical stage, independent of that refresh.
+  const cameraScope = useRef("");
+  useEffect(() => invalidateCamera, [bookingId, userId, invalidateCamera]);
   const load = useCallback(async () => {
     if (!mounted.current || sessionEnded.current) return;
     statusRequest.current?.abort();
@@ -148,6 +162,18 @@ export function MeetupVerification({
         sessionEnded.current
       )
         return;
+      const scope = [
+        bookingId,
+        userId,
+        value.enabled,
+        value.purpose,
+        value.physicalStage,
+      ].join("/");
+      if (cameraScope.current && cameraScope.current !== scope) {
+        invalidateCamera();
+        setCamera(false);
+      }
+      cameraScope.current = scope;
       if (phaseRef.current && phaseRef.current !== value.purpose) {
         setIssued(null);
         setCode("");
@@ -189,6 +215,7 @@ export function MeetupVerification({
       if (!(error instanceof MeetupSessionEnded)) throw error;
       sessionEnded.current = true;
       haltPolling.current();
+      invalidateCamera();
       phaseRef.current = undefined;
       setData(null);
       setIssued(null);
@@ -208,17 +235,16 @@ export function MeetupVerification({
     } finally {
       if (statusRequest.current === controller) statusRequest.current = null;
     }
-  }, [api, onState, userId, bookingStatus, physicalStage, router]);
-  const invalidateCamera = useCallback(() => {
-    cameraDiagnostic("invalidated");
-    cameraGeneration.current++;
-    trackCleanup.current?.();
-    trackCleanup.current = null;
-    cameraStream.current?.getTracks().forEach((track) => track.stop());
-    cameraStream.current = null;
-    controls.current?.stop();
-    controls.current = null;
-  }, []);
+  }, [
+    api,
+    onState,
+    bookingId,
+    userId,
+    bookingStatus,
+    physicalStage,
+    router,
+    invalidateCamera,
+  ]);
   useEffect(() => {
     if (sessionEnded.current) return;
     mounted.current = true;
@@ -233,7 +259,6 @@ export function MeetupVerification({
       pollGeneration.current++;
       statusRequest.current?.abort();
       statusRequest.current = null;
-      invalidateCamera();
     };
     haltPolling.current = halt;
     void Promise.resolve()
@@ -246,7 +271,7 @@ export function MeetupVerification({
       halt();
       if (haltPolling.current === halt) haltPolling.current = () => {};
     };
-  }, [load, invalidateCamera]);
+  }, [load]);
   async function perform(work: () => Promise<void>) {
     setBusy(true);
     setError("");

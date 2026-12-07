@@ -192,7 +192,8 @@ test(
       await page.unroute("**/api/account");
       await page.getByRole("button", { name: "Save settings" }).click();
       await expect(page.getByRole("status")).toHaveText("Settings saved.");
-      await page.getByRole("button", { name: "Sign out", exact: true }).click();
+      await page.getByRole("button", { name: /Account center/ }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Sign out", exact: true }).click();
       await expect(page).toHaveURL(base + "/login");
       assert.equal(await page.locator(".catalogue").count(), 0);
       assert.deepEqual(errors, []);
