@@ -520,6 +520,39 @@ export function MeetupVerification({
     Date.parse(data.challenge.confirmationExpiresAt ?? "") > clock
       ? data.challenge.id
       : null;
+  const qrStage =
+    data.physicalStage === "HANDOFF_PENDING" ||
+    data.physicalStage === "RETURN_PENDING";
+  function guidance() {
+    if (proof)
+      return p === "RETURN"
+        ? "Scan verified. Confirm physical receipt when you have the item."
+        : "Scan verified. Review the condition and confirm physical receipt below.";
+    if (qrStage) {
+      if (
+        canIssue &&
+        data?.challenge?.consumedAt &&
+        data.challenge.confirmationEligible &&
+        !data.challenge.completedAt &&
+        Date.parse(data.challenge.confirmationExpiresAt ?? "") > clock
+      )
+        return "The code was scanned. Waiting for the other participant to confirm physical receipt.";
+      return canIssue
+        ? "After both check-ins, display your code for the other participant."
+        : "After both check-ins, scan the other participant’s code with your camera.";
+    }
+    if (physicalStage === "PENDING")
+      return "The owner reviews the request before meetup.";
+    if (physicalStage === "CONFIRMED")
+      return "Check in at the agreed meeting area before pickup.";
+    if (physicalStage === "IN_USE" && data?.automatic && data.readyForEvidence)
+      return isOwner
+        ? "Waiting for the renter to record the return condition."
+        : "Record the item’s return condition below.";
+    return active
+      ? "Both people must check in at the agreed meeting area."
+      : "Refer to the recorded rental milestones above.";
+  }
   return (
     <section
       className="meetup-journey space-y-3 border p-4 sm:p-6"
@@ -532,27 +565,7 @@ export function MeetupVerification({
       </h2>
       {data.enabled && (
         <p role="status" className="text-muted">
-          {proof
-            ? p === "RETURN"
-              ? "Scan verified. Confirm physical receipt when you have the item."
-              : "Scan verified. Review the condition and confirm physical receipt below."
-            : physicalStage === "PENDING"
-              ? "The owner reviews the request before meetup."
-              : physicalStage === "CONFIRMED"
-                ? "Check in at the agreed meeting area before pickup."
-                : active && !data.readyForEvidence
-                  ? "Both people must check in at the agreed meeting area."
-                  : data.automatic &&
-                      physicalStage === "IN_USE" &&
-                      data.readyForEvidence
-                    ? isOwner
-                      ? "Waiting for the renter to record the return condition."
-                      : "Record the item’s return condition below."
-                    : active && canIssue
-                      ? "Display your code for the other participant when the item is ready."
-                      : active
-                        ? "Use your camera to scan the other participant’s code."
-                        : "Refer to the recorded rental milestones above."}
+          {guidance()}
         </p>
       )}
       {data.blockedReason && <p className="text-sm">{data.blockedReason}</p>}
@@ -766,13 +779,7 @@ export function MeetupVerification({
               <details
                 className="disclosure"
                 open={Boolean(
-                  !data.automatic ||
-                    issued ||
-                    camera ||
-                    proof ||
-                    (data.readyForEvidence &&
-                      (data.physicalStage === "HANDOFF_PENDING" ||
-                        data.physicalStage === "RETURN_PENDING")),
+                  !data.automatic || issued || camera || proof || qrStage,
                 )}
               >
                 <summary>{label} QR and receipt</summary>
