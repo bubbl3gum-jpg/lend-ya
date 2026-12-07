@@ -198,7 +198,7 @@ export function GeofencingLab({
         title="Geofencing Test Lab"
         description="Owned development only · TEST_LOCATION · exploration is never arrival verification or a booking handoff."
       />
-      <p className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm">
+      <p className="rounded-2xl border border-amber-300 bg-caution-surface p-5 text-sm">
         This Lab has no connection to QR issuance, participant consent, custody
         or booking verification. Only your consenting browser location or an
         explicitly synthetic map point may be used. No real participant location
@@ -597,7 +597,7 @@ export function GeofencingLab({
       {result ? (
         <section
           role="status"
-          className="rounded-2xl border border-amber-300 bg-amber-50 p-5"
+          className="rounded-2xl border border-amber-300 bg-caution-surface p-5"
         >
           <h2 className="text-xl font-semibold">
             TEST_LOCATION · {result.sampleOutcome}

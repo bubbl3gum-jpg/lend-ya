@@ -108,22 +108,12 @@ export default async function DashboardPage() {
           </Link>
         </div>
 
-        <div className="mb-6 flex flex-wrap gap-4 rounded-2xl bg-wash p-5">
-          <Link href="/account">Account settings</Link>
-          <Link href={`/profile/${currentUser.id}`}>
-            My public trust profile
-          </Link>
-          <Link href="/account/verification">
-            Trustworthiness &amp; verification
-          </Link>
-          <Link href="/account/activity">Activity logs</Link>
-        </div>
         <nav className="context-tabs mb-5" aria-label="Rental sections"><a href="#borrowings">Borrowing</a><a href="#lending">Lending</a><a href="#owner-history">Lending history</a><a href="#borrower-history">Borrowing history</a><a href="#listings">My listings</a></nav>
         <div className="context-grid"><div className="task-stack">
           <ParticipantBookings bookings={bookings} currentUserId={currentUser.id} role="borrower" />
           <ParticipantBookings bookings={bookings} currentUserId={currentUser.id} role="owner" />
         </div>
-          <section
+          <aside className="task-stack">          <section
             id="listings"
             className="rounded-3xl border border-line bg-surface p-6 shadow-sm"
           >
@@ -164,7 +154,17 @@ export default async function DashboardPage() {
                 ))
               )}
             </div>
-          </section>
+          </section>        <div className="mb-6 flex flex-wrap gap-4 rounded-2xl bg-wash p-5">
+          <Link href="/account">Account settings</Link>
+          <Link href={`/profile/${currentUser.id}`}>
+            My public trust profile
+          </Link>
+          <Link href="/account/verification">
+            Trustworthiness &amp; verification
+          </Link>
+          <Link href="/account/activity">Activity logs</Link>
+        </div>
+</aside>
 
         </div>
       </div>

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { stationSelect, eligibleStationWhere } from "@/lib/mrt/network";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
@@ -27,10 +28,11 @@ export default async function EditPage({
   return (
     <main>
       <SiteHeader />
-      <div className="mx-auto max-w-2xl p-6">
-        <h1 className="mb-6 text-3xl font-semibold">Edit listing</h1>
+      <div className="frame">
+        <h1 className="page-title mb-6">Edit listing</h1>
+        <div className="context-grid"><section>
         {user.accountStatus === "SUSPENDED" || listing.adminRestricted ? (
-          <p role="alert" className="rounded-xl bg-amber-50 p-5">
+          <p role="alert" className="rounded-xl bg-caution-surface p-5">
             This listing or account is administratively restricted. Editing is
             paused to preserve relevant information.
           </p>
@@ -51,6 +53,7 @@ export default async function EditPage({
             }}
           />
         )}
+        </section><aside className="context-panel task-stack"><h2 className="section-title">{listing.title}</h2><p>{listing.status} · {listing.condition}</p><Link className="underline" href={`/listings/${id}`}>View listing</Link></aside></div>
       </div>
     </main>
   );

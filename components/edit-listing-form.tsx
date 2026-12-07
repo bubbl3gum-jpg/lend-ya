@@ -152,7 +152,7 @@ export function EditListingForm({
         </select>
       </label>
       {error ? (
-        <p role="alert" className="text-rose-700">
+        <p role="alert" className="text-danger">
           {error}
         </p>
       ) : null}

@@ -39,7 +39,7 @@ export function RentalEvidence({
         Number(b.preparationRole === "CAMERA") -
         Number(a.preparationRole === "CAMERA"),
     );
-  if (!submittedAt && !stagePhotos.length && !notes && !entries.length && !confirmation) return null;
+  if (!submittedAt && !stagePhotos.length && !notes && !entries.length && !confirmation && !serialNumber) return null;
   return (
     <section className="space-y-3 rounded-xl border p-4">
       <h3 className="font-semibold">{title}</h3>
@@ -58,7 +58,7 @@ export function RentalEvidence({
         <p className="text-sm">Serial number: {serialNumber}</p>
       ) : null}
       {entries.length ? (
-        <dl className="space-y-2 text-sm">
+        <details className="disclosure"><summary>Recorded condition checklist</summary><dl className="space-y-2 text-sm">
           {entries.map(([key, value]) => (
             <div key={key} className="flex flex-wrap justify-between gap-2">
               <dt>
@@ -75,7 +75,7 @@ export function RentalEvidence({
               </dd>
             </div>
           ))}
-        </dl>
+        </dl></details>
       ) : (
         <p className="text-sm text-muted">No checklist recorded.</p>
       )}

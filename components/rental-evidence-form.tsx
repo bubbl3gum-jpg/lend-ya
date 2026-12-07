@@ -137,7 +137,13 @@ export function RentalEvidenceForm({
       }}
     >
       <h3 className="text-lg font-semibold">{title}</h3>
-      <p className="text-muted">{ownerPreparation ? "Photograph the item now, then record its condition for the renter." : action === "inspection" ? "Compare the item with the saved handoff photos before recording your decision." : "Review the saved condition photos and record what you see."}</p>
+      <p className="text-muted">
+        {ownerPreparation
+          ? "Photograph the item now, then record its condition for the renter."
+          : action === "inspection"
+            ? "Compare the item with the saved handoff photos before recording your decision."
+            : "Review the saved condition photos and record what you see."}
+      </p>
       {requirePhysicalReceipt && (
         <>
           <p>
@@ -314,7 +320,7 @@ export function RentalEvidenceForm({
         </label>
       </fieldset>
       {error ? (
-        <p role="alert" className="text-sm text-rose-700">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       ) : null}

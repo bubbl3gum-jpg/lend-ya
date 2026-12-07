@@ -66,6 +66,7 @@ export async function AdminCaseDirectory({
             : "Review the original submissions and record accountable decisions."
         }
       />
+      <details className="disclosure mb-4" open={Object.keys(params).some(key => key !== "page")}><summary>Filter records</summary>
       <form
         className="mb-6 grid min-w-0 gap-3 rounded-2xl border bg-surface p-4 sm:grid-cols-2 lg:grid-cols-4"
         action={`/admin/${kind}`}
@@ -155,7 +156,7 @@ export async function AdminCaseDirectory({
         <button className="self-end justify-self-start rounded-lg bg-action px-4 py-2 text-sm text-white">
           Apply filters
         </button>
-      </form>
+      </form></details>
       <AdminTable
         title={label}
         headers={
@@ -365,7 +366,7 @@ export async function AdminCaseDetail({
         description="Participant statements are attributed individually. Findings do not settle payments or legal liability."
       />
       {investigationContext}
-      <AdminPanel title="Case and rental agreement">
+      <div className="context-grid"><AdminPanel title="Case and rental agreement">
         <DetailFields
           fields={[
             [
@@ -488,6 +489,7 @@ export async function AdminCaseDetail({
           }
         />
       </section>
+      </div>
       {panel?.revisions.map(decision => (
         <AdminPanel key={decision.id} title={`Decision revision ${decision.revision}`}>
           <DetailFields fields={[

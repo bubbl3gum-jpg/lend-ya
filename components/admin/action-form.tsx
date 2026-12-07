@@ -29,7 +29,7 @@ export function AdminActionForm({
     [message, setMessage] = useState(""),
     [error, setError] = useState(false);
   return (
-    <section className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5">
+    <section className="mt-6 rounded-2xl border border-amber-200 bg-caution-surface p-5">
       <h2 className="text-lg font-semibold">{title}</h2>
       <p className="mt-2 text-sm text-ink">
         {dispute ? "A proposal records the exact finding, outcome and reason for independent review." : "This decision is persisted with your identity, time and required reason."}
@@ -159,7 +159,7 @@ export function AdminActionForm({
       {message ? (
         <p
           role={error ? "alert" : "status"}
-          className={`mt-3 break-words text-sm ${error ? "text-rose-800" : "text-brand"}`}
+          className={`mt-3 break-words text-sm ${error ? "text-danger" : "text-brand"}`}
         >
           {message}
         </p>

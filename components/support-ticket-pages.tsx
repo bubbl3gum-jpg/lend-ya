@@ -27,16 +27,14 @@ export function TicketShell({
   return (
     <main className="min-h-screen bg-canvas text-ink">
       <SiteHeader />
-      <div className="mx-auto max-w-4xl px-5 py-10">
-        <h1 className="mb-4 text-3xl font-semibold">{title}</h1>
-        <p className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
+      <div className="frame">
+        <h1 className="page-title mb-6">{title}</h1>
+        <div className="context-grid"><section className="task-panel">{children}</section><aside className="context-panel"><p className="mb-6 rounded-xl border border-amber-300 bg-caution-surface p-4 text-sm">
           Isolated development ticket pilot. No live replies, staff assignment
           or recovery actions. Production intake remains disabled pending policy
           approval.
         </p>
-        <div className="min-w-0 rounded-2xl border bg-surface p-5 shadow-sm">
-          {children}
-        </div>
+
         <nav
           aria-label="Customer Service"
           className="mt-6 flex flex-wrap gap-5 text-sm"
@@ -50,7 +48,7 @@ export function TicketShell({
           <Link className="underline" href="/customer-service/tickets/new">
             Create ticket
           </Link>
-        </nav>
+        </nav></aside></div>
       </div>
     </main>
   );

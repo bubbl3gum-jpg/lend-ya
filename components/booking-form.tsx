@@ -208,7 +208,7 @@ export function BookingForm({ listing, policy, documentationPilot=false }: Booki
         </div>
       ) : null}
       {documentation&&reviewed===selection&&<div lang={locale}><p>{docText.expiry}: {formatRentalTime(documentation.expiresAt, locale)}</p><DocumentLedger document={documentation.document} digest={documentation.contentDigest} mediaQuery={`contextId=${documentation.contextId}`}/><label><input type="checkbox" checked={ack===selection+documentation.contextId} onChange={e=>setAck(e.target.checked?selection+documentation.contextId:"")}/>{docText.ack}</label></div>}
-      {error ? <p role="alert" className="mt-4 text-sm text-rose-600">{error}</p> : null}
+      {error ? <p role="alert" className="mt-4 text-sm text-danger">{error}</p> : null}
 
       <button
         type="submit"

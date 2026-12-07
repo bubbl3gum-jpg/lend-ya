@@ -121,7 +121,7 @@ export function ListingReportButton({ listingId }: { listingId: number }) {
             setOpen(true);
             setMessage("");
           }}
-          className="text-sm font-medium text-muted underline decoration-slate-300 underline-offset-2 hover:text-rose-700"
+          className="text-sm font-medium text-muted underline decoration-slate-300 underline-offset-2 hover:text-danger"
         >
           {t("report.open")}
         </button>

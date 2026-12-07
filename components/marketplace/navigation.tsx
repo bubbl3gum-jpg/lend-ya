@@ -108,7 +108,7 @@ export function MarketplaceHeaderFrame({
       {suspended ? (
         <p
           role="status"
-          className="border-t border-amber-200 bg-amber-50 px-6 py-3 text-sm text-amber-900"
+          className="border-t border-amber-200 bg-caution-surface px-6 py-3 text-sm text-caution"
         >
           {t("nav.suspended")}
         </p>

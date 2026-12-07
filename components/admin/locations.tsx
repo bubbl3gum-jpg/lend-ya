@@ -53,7 +53,7 @@ export function AdminLocationsWorkspace({
         {labAvailable ? (
           <Link
             href="/admin/locations/lab"
-            className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-medium"
+            className="rounded-lg border border-amber-300 bg-caution-surface px-4 py-2 text-sm font-medium"
           >
             Development Geofencing Test Lab
           </Link>

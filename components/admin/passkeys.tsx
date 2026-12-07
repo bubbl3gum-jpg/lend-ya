@@ -193,7 +193,7 @@ export function AdminPasskeys() {
     <div className="space-y-6">
       <section
         aria-labelledby="pilot-title"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-amber-950"
+        className="rounded-2xl border border-amber-200 bg-caution-surface p-5 text-caution"
       >
         <h2 id="pilot-title" className="font-semibold">
           Development pilot · optional passkeys
@@ -350,7 +350,7 @@ export function AdminPasskeys() {
           </p>
         )}
         {activeCount === 1 && (
-          <label className="mt-4 flex items-start gap-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+          <label className="mt-4 flex items-start gap-3 rounded-lg bg-caution-surface p-3 text-sm text-caution">
             <input
               type="checkbox"
               checked={lastKeyAccepted}

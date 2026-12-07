@@ -10,14 +10,14 @@
     }
     body {
       margin: 0;
-      background: #f7f5ef;
+      background: #f7f4ee;
       color: #242d25;
       font:
         16px/1.5 system-ui,
         sans-serif;
     }
     main {
-      max-width: 940px;
+      max-width: 1180px;
       margin: auto;
       padding: 3vw 20px;
     }
@@ -86,15 +86,18 @@
       font-weight: 600;
     }
     button.primary {
-      background: #244e36;
+      background: #315b46;
       color: white;
     }
+    .workspace-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.8fr); gap:1.25rem; align-items:start; }
+    .workspace-controls { background:#eaf0e8; }
+    @media (max-width:760px) { .workspace-layout { grid-template-columns:minmax(0,1fr); gap:0; } }
   </style>
   <main>
     <h1>Rental testing panel</h1>
     <p id="health" role="status">Checking Admin session…</p>
     <small id="source"></small><small id="actors"></small>
-    <section>
+    <div class="workspace-layout"><section class="workspace-controls">
       <h2>Workspace</h2>
       <nav>
         <button data-action="owner">Open Owner</button
@@ -117,7 +120,7 @@
       <h3>Browser-observed requests</h3>
       <ul id="attempts"></ul>
     </section>
-    <section>
+    </div><section>
       <h2>Capture problem</h2>
       <div class="controls">
         <label>Actor<select id="actor"></select></label

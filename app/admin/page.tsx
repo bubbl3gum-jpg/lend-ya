@@ -32,37 +32,15 @@ export default async function Overview() {
     <>
       <AdminTitle
         title="Overview"
-        description="Welcome to the Hustlen’ Control Center. Monitor current rentals and review the queues covered by your existing administrator access."
+        description="Review open cases and recent activity."
       />
       <section
-        aria-label="Platform overview metrics"
-        className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
-      >
-        {metrics.map(([label, value, definition]) => (
-          <article
-            key={label}
-            className="min-w-0 rounded-2xl border border-line bg-surface p-5 shadow-sm"
-          >
-            <h2 className="text-sm font-medium text-muted">{label}</h2>
-            <p
-              data-stat={label}
-              className="my-3 text-4xl font-semibold tracking-tight"
-            >
-              {value.toLocaleString("en-US")}
-            </p>
-            <p className="text-xs leading-5 text-muted">{definition}</p>
-          </article>
-        ))}
-      </section>
-      <section
         aria-labelledby="attention-heading"
-        className="mb-8 rounded-2xl border border-amber-200 bg-amber-50 p-5 sm:p-6"
+        className="mb-8 rounded-2xl border border-amber-200 bg-caution-surface p-5 sm:p-6"
       >
         <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-amber-800">
-              Operational overview
-            </p>
+
             <h2 id="attention-heading" className="text-xl font-semibold">
               Requires Attention
             </h2>
@@ -113,6 +91,27 @@ export default async function Overview() {
           messages, evidence and investigation notes are not shown here.
         </p>
       </section>
+      <section
+        aria-label="Platform overview metrics"
+        className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        {metrics.map(([label, value, definition]) => (
+          <article
+            key={label}
+            className="min-w-0 rounded-2xl border border-line bg-surface p-5 shadow-sm"
+          >
+            <h2 className="text-sm font-medium text-muted">{label}</h2>
+            <p
+              data-stat={label}
+              className="my-3 text-4xl font-semibold tracking-tight"
+            >
+              {value.toLocaleString("en-US")}
+            </p>
+            <p className="text-xs leading-5 text-muted">{definition}</p>
+          </article>
+        ))}
+      </section>
+
       <div className="mb-8">
         <AdminPanel title="Platform activity">
           <p className="mb-4 text-sm text-muted">

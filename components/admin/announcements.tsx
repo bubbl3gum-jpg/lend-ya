@@ -135,7 +135,7 @@ export function AnnouncementWorkspace({
           history.
         </p>
       </header>
-      <aside className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+      <aside className="rounded-xl border border-amber-300 bg-caution-surface p-4">
         <strong>
           {candidate
             ? "Owned-development informational candidate"

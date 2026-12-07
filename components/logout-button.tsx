@@ -35,7 +35,7 @@ export function LogoutButton() {
         {t(busy ? "logout.busy" : "logout.action")}
       </button>
       {error ? (
-        <p role="alert" className="text-xs text-rose-700">
+        <p role="alert" className="text-xs text-danger">
           {t("logout.error")}
         </p>
       ) : null}

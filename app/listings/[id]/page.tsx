@@ -262,7 +262,7 @@ export default async function ListingDetailPage({
                   </div>
                 </div>
               ) : isFlagged ? (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-900">
+                <div className="rounded-xl border border-rose-200 bg-danger-surface p-5 text-sm text-danger">
                   <T id="listing.paused" />
                 </div>
               ) : currentUser ? (

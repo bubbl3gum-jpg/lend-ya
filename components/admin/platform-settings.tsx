@@ -310,7 +310,7 @@ export function PlatformSettingsWorkspace({
           controls.
         </p>
       </header>
-      <aside className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+      <aside className="rounded-xl border border-amber-300 bg-caution-surface p-4">
         All 31 operational entries remain read-only. Only two owned-development
         demonstration display settings can be configured by separately
         allowlisted testers. No production writes, secret values, infrastructure

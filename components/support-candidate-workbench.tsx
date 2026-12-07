@@ -141,7 +141,7 @@ export function SupportCandidateWorkbench({
             ? "Support Agent workbench candidate"
             : "Private Support requester candidate"}
         </h1>
-        <p className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+        <p className="rounded-xl border border-amber-300 bg-caution-surface p-4">
           Owned synthetic development acceptance only. No real staff activation,
           live Support, notifications, attachments, recovery or ticket closure.
           Staff access requires exact assignment, channel permission and

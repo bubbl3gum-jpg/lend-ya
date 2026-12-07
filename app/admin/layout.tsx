@@ -24,11 +24,11 @@ export default async function AdminLayout({
       >
         Skip to main content
       </a>
-      <aside className="bg-slate-950 p-5 text-white lg:fixed lg:inset-y-0 lg:left-0 lg:w-64 lg:overflow-y-auto">
+      <aside className="bg-[#213b2d] p-5 text-white lg:fixed lg:inset-y-0 lg:left-0 lg:w-64 lg:overflow-y-auto">
         <Link href="/admin" className="text-xl font-semibold">
           Hustlen’ Admin
         </Link>
-        <p className="mb-8 mt-2 text-xs text-slate-400">Control Center</p>
+        <p className="mb-8 mt-2 text-xs text-[#c1cdc2]">Control Center</p>
         <div className="hidden lg:block">
           <AdminNavigation passkeyPilot={passkeyPilot} syntheticBrief={syntheticBriefEnabled()} />
         </div>
@@ -38,7 +38,7 @@ export default async function AdminLayout({
           </summary>
           <AdminNavigation passkeyPilot={passkeyPilot} syntheticBrief={syntheticBriefEnabled()} />
         </details>
-        <Link href="/" className="mt-6 block text-sm text-slate-400">
+        <Link href="/" className="mt-6 block text-sm text-[#c1cdc2]">
           Open marketplace
         </Link>
       </aside>

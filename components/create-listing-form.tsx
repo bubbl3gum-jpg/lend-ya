@@ -190,7 +190,7 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
 
       <div className="grid gap-4 md:grid-cols-2">
         <label className="block text-sm font-medium text-ink">
-          Item photos <span className="text-rose-700">Required</span>
+          Item photos <span className="text-danger">Required</span>
           <input
             type="file"
             accept="image/jpeg,image/png,image/webp"
@@ -232,7 +232,7 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
         onChange={setSelectedStations}
       />
 
-      {error ? <p className="text-sm text-rose-600">{error}</p> : null}
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
 
       <button
         type="submit"

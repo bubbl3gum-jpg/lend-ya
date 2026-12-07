@@ -1,11 +1,15 @@
 import { ContextPanel } from "@/components/contextual-ui";
 import { RentalProgress } from "@/components/rental-progress";
-import { rentalCustody, custodyDescription, returnPhase } from "@/lib/rental-custody";
-import {LocaleProvider} from "@/components/i18n/locale";
-import {readLocale} from "@/lib/i18n/server";
-import {readAppearance} from "@/lib/heritage/appearance";
-import {agreementEnabled} from "@/lib/rental-documentation/service";
-import {AgreedRentalDocumentation} from "@/components/documentation-agreement";
+import {
+  rentalCustody,
+  custodyDescription,
+  returnPhase,
+} from "@/lib/rental-custody";
+import { LocaleProvider } from "@/components/i18n/locale";
+import { readLocale } from "@/lib/i18n/server";
+import { readAppearance } from "@/lib/heritage/appearance";
+import { agreementEnabled } from "@/lib/rental-documentation/service";
+import { AgreedRentalDocumentation } from "@/components/documentation-agreement";
 import { stationSelect, stationLabel } from "@/lib/mrt/network";
 import { RentalEvidence } from "@/components/rental-evidence";
 import { formatRentalTime, rentalDays } from "@/lib/booking-time";
@@ -53,7 +57,16 @@ export default async function BookingPage({
       ownerId: true,
       renterId: true,
       status: true,
-      meetup: {select:{bookingId:true,events:{where:{kind:"NEW_BOOKING_VERIFICATION"},select:{id:true},take:1}}},
+      meetup: {
+        select: {
+          bookingId: true,
+          events: {
+            where: { kind: "NEW_BOOKING_VERIFICATION" },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      },
       startAt: true,
       endAt: true,
       totalPrice: true,
@@ -159,18 +172,56 @@ export default async function BookingPage({
   }
 
   const custody = await rentalCustody(prisma, booking.id);
-  const physicalStage = ["PENDING","CONFIRMED","HANDOFF_PENDING"].includes(booking.status)
-    ? booking.status : returnPhase(custody) ?? (custody.receivedAt ? "RECEIVED" : "UNAVAILABLE");
+  const physicalStage = ["PENDING", "CONFIRMED", "HANDOFF_PENDING"].includes(
+    booking.status,
+  )
+    ? booking.status
+    : (returnPhase(custody) ??
+      (custody.receivedAt ? "RECEIVED" : "UNAVAILABLE"));
+  const ownerView = booking.ownerId === currentUser.id;
+  const taskTitle = (() => {
+    if (physicalStage === "RETURN_PENDING")
+      return ownerView
+        ? "Receive the returned item"
+        : "Waiting for return receipt";
+    if (physicalStage === "IN_USE")
+      return ownerView ? "Your item is with the renter" : "Prepare your return";
+    switch (booking.status) {
+      case "PENDING":
+        return ownerView
+          ? "Review the rental request"
+          : "Waiting for the owner";
+      case "CONFIRMED":
+        return ownerView
+          ? "Get your item ready"
+          : `${booking.owner.name} is preparing your pickup`;
+      case "HANDOFF_PENDING":
+        return "Meet for pickup";
+      case "INSPECTION":
+        return booking.return?.inspectedAt
+          ? "Review the recorded inspection"
+          : ownerView
+            ? "Inspect the returned item"
+            : "Waiting for the owner’s inspection";
+      case "DISPUTED":
+        return "Review your rental case";
+      default:
+        return "Rental record";
+    }
+  })();
   return (
     <main className="min-h-screen bg-canvas text-ink">
       <SiteHeader />
       <div className="frame">
         <div className="mb-6">
-          {inspectionEnabled() && <p><Link href="/dev/inspection">Open development inspection register (non-submitting)</Link></p>}
-          <Link
-            href="/dashboard"
-            className="text-sm font-medium text-muted"
-          >
+          {inspectionEnabled() && (
+            <p>
+              <Link href="/dev/inspection">
+                Open development inspection register (non-submitting)
+              </Link>
+            </p>
+          )}
+          <Link href="/dashboard" className="text-sm font-medium text-muted">
             ← Back to dashboard
           </Link>
         </div>
@@ -181,96 +232,115 @@ export default async function BookingPage({
               <p className="text-xs uppercase tracking-[0.18em] text-brand">
                 Booking #{booking.id}
               </p>
-              <h1 className="page-title mt-2">
-                {booking.listing.title}
-              </h1>
+              <h1 className="page-title mt-2">{booking.listing.title}</h1>
             </div>
-            <span className="record-status">
-              {booking.status}
-            </span>
+            <span className="record-status">{booking.status}</span>
           </div>
 
-          <RentalProgress custody={custody}/>
+          <RentalProgress custody={custody} />
           <div className="context-grid">
-          <section className="task-panel task-stack">
-            {agreementEnabled()&&<div className="catalogue heritage documentation-agreement-surface" data-theme={await readAppearance()}><LocaleProvider initialLocale={await readLocale()}><AgreedRentalDocumentation key={bookingId} bookingId={bookingId}/></LocaleProvider></div>}
-            <p data-custody-phase={physicalStage}>{custodyDescription(custody)}{custody.openCase && " · Dispute open"}</p>
-            <BookingActions physicalStage={physicalStage} documentationPilot={agreementEnabled()}
-              meetupRequired={!!booking.meetup}
-              automaticMeetup={!!booking.meetup?.events.length}
-              bookingId={booking.id}
-              currentUserId={currentUser.id}
-              ownerId={booking.ownerId}
-              renterId={booking.renterId}
-              status={booking.status}
-              handoffPerformerId={booking.handoff?.performedBy}
-              hasDispute={booking.dispute?.status === "OPEN"}
-              inspectionRecorded={Boolean(booking.return?.inspectedAt)}
-            />
-          </section>
-          <ContextPanel title="Rental details"><a href="#condition-records" className="text-brand underline">View condition photos and records ↓</a><div className="booking-facts">
-            <div className="space-y-4 text-sm text-muted">
-              <div>
-                <p className="font-medium text-ink">Dates</p>
-                <p>
-                  {formatDate(booking.startAt)} → {formatDate(booking.endAt)}
-                </p>
-              </div>
-              <div>
-                <p className="font-medium text-ink">Meeting station</p>
-                <p>
-                  {stationLabel(booking.meetingStation)}
-                  <span className="mt-2 block text-xs">
-                    This physical station is a meeting area. Agree on an exact
-                    exit or meeting point; no exit is confirmed here.
-                  </span>
-                </p>
-              </div>
-              <div>
-                <p className="font-medium text-ink">Total price</p>
-                <p>{formatPrice(booking.totalPrice)}</p>
-                <p>
-                  {rentalDays(booking.startAt, booking.endAt)} billable days
-                  {booking.dailyPrice !== null
-                    ? ` at ${formatPrice(booking.dailyPrice)} per day`
-                    : ""}
-                </p>
-              </div>
-              <div>
-                <p className="font-medium text-ink">Deposit</p>
-                <p>
-                  {booking.deposit ? formatPrice(booking.deposit) : "$0.00"}
-                </p>
-              </div>
-            </div>
+            <section className="task-panel task-stack">
+              <h2 className="section-title">{taskTitle}</h2>
+              {agreementEnabled() && (
+                <div
+                  className="catalogue heritage documentation-agreement-surface"
+                  data-theme={await readAppearance()}
+                >
+                  <LocaleProvider initialLocale={await readLocale()}>
+                    <AgreedRentalDocumentation
+                      key={bookingId}
+                      bookingId={bookingId}
+                    />
+                  </LocaleProvider>
+                </div>
+              )}
+              <p data-custody-phase={physicalStage}>
+                {custodyDescription(custody)}
+                {custody.openCase && " · Dispute open"}
+              </p>
+              <BookingActions
+                physicalStage={physicalStage}
+                documentationPilot={agreementEnabled()}
+                meetupRequired={!!booking.meetup}
+                automaticMeetup={!!booking.meetup?.events.length}
+                bookingId={booking.id}
+                currentUserId={currentUser.id}
+                ownerId={booking.ownerId}
+                renterId={booking.renterId}
+                status={booking.status}
+                handoffPerformerId={booking.handoff?.performedBy}
+                hasDispute={booking.dispute?.status === "OPEN"}
+                inspectionRecorded={Boolean(booking.return?.inspectedAt)}
+              />
+            </section>
+            <ContextPanel title="Rental details">
+              <a href="#condition-records" className="text-brand underline">
+                View condition photos and records ↓
+              </a>
+              <div className="booking-facts">
+                <div className="space-y-4 text-sm text-muted">
+                  <div>
+                    <p className="font-medium text-ink">Dates</p>
+                    <p>
+                      {formatDate(booking.startAt)} →{" "}
+                      {formatDate(booking.endAt)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="font-medium text-ink">Meeting station</p>
+                    <p>
+                      {stationLabel(booking.meetingStation)}
+                      <span className="mt-2 block text-xs">
+                        This physical station is a meeting area. Agree on an
+                        exact exit or meeting point; no exit is confirmed here.
+                      </span>
+                    </p>
+                  </div>
+                  <div>
+                    <p className="font-medium text-ink">Total price</p>
+                    <p>{formatPrice(booking.totalPrice)}</p>
+                    <p>
+                      {rentalDays(booking.startAt, booking.endAt)} billable days
+                      {booking.dailyPrice !== null
+                        ? ` at ${formatPrice(booking.dailyPrice)} per day`
+                        : ""}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="font-medium text-ink">Deposit</p>
+                    <p>
+                      {booking.deposit ? formatPrice(booking.deposit) : "$0.00"}
+                    </p>
+                  </div>
+                </div>
 
-            <div className="space-y-4 text-sm text-muted">
-              <div>
-                <p className="font-medium text-ink">Owner</p>
-                <Link
-                  href={`/profile/${booking.ownerId}`}
-                  className="underline"
-                >
-                  {booking.owner.name}
-                </Link>
+                <div className="space-y-4 text-sm text-muted">
+                  <div>
+                    <p className="font-medium text-ink">Owner</p>
+                    <Link
+                      href={`/profile/${booking.ownerId}`}
+                      className="underline"
+                    >
+                      {booking.owner.name}
+                    </Link>
+                  </div>
+                  <div>
+                    <p className="font-medium text-ink">Renter</p>
+                    <Link
+                      href={`/profile/${booking.renterId}`}
+                      className="underline"
+                    >
+                      {booking.renter.name}
+                    </Link>
+                  </div>
+                  <div>
+                    <p className="font-medium text-ink">Notes</p>
+                    <p>{booking.notes || "No notes provided."}</p>
+                  </div>
+                </div>
               </div>
-              <div>
-                <p className="font-medium text-ink">Renter</p>
-                <Link
-                  href={`/profile/${booking.renterId}`}
-                  className="underline"
-                >
-                  {booking.renter.name}
-                </Link>
-              </div>
-              <div>
-                <p className="font-medium text-ink">Notes</p>
-                <p>{booking.notes || "No notes provided."}</p>
-              </div>
-            </div>
+            </ContextPanel>
           </div>
-
-          </ContextPanel></div>
           {booking.cancelledAt ? (
             <p className="mt-6 text-sm">
               Cancelled by{" "}
@@ -278,10 +348,20 @@ export default async function BookingPage({
               at {formatDate(booking.cancelledAt)}: {booking.cancellationReason}
             </p>
           ) : null}
-          <section className="mt-8 space-y-4 border-t border-line pt-6" id="condition-records">
+          <section
+            className="mt-8 space-y-4 border-t border-line pt-6"
+            id="condition-records"
+          >
             <h2 className="text-lg font-semibold">
               Handoff and return condition records
             </h2>
+            {!booking.handoff &&
+              !booking.return &&
+              !booking.evidencePhotos.length && (
+                <p className="text-muted">
+                  No condition evidence has been submitted.
+                </p>
+              )}
             <RentalEvidence
               bookingId={booking.id}
               title={
@@ -372,7 +452,7 @@ export default async function BookingPage({
             {booking.disputes.map((dispute, index) => (
               <div
                 key={index}
-                className="rounded-xl bg-rose-50 p-4 text-sm text-rose-900"
+                className="rounded-xl bg-danger-surface p-4 text-sm text-danger"
               >
                 <p className="font-semibold">
                   Dispute: {dispute.reason} · {dispute.status}
@@ -420,7 +500,6 @@ export default async function BookingPage({
           ) ? (
             <VerifiedReviewForm bookingId={booking.id} />
           ) : null}
-
         </div>
       </div>
     </main>

@@ -69,7 +69,7 @@ export function SupportRequesterChannel({
       aria-label="Requester-only test channel"
       className="min-w-0 space-y-5"
     >
-      <p className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
+      <p className="rounded-xl border border-amber-300 bg-caution-surface p-4 text-sm">
         Requester-only development test messages. This is not live Support: no
         staff audience, replies, delivery or notifications are enabled. Your
         booking counterpart has no access to this ticket or channel.

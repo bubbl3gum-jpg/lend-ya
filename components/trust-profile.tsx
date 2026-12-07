@@ -8,8 +8,8 @@ export function TrustProfile({ profile }: { profile: TrustProfileData }) {
   const stats = role === "renter" ? profile.renterStats : profile.ownerStats;
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="text-4xl font-semibold">{profile.name}</h1>
+      <div className="context-grid"><header className="task-panel">
+        <h1 className="page-title">{profile.name}</h1>
         <p className="mt-2 text-brand">
           {profile.identityVerified
             ? "✓ Identity verified"
@@ -33,6 +33,7 @@ export function TrustProfile({ profile }: { profile: TrustProfileData }) {
           calculated in this MVP.
         </p>
       </section>
+      </div>
       <div role="tablist" aria-label="Track record" className="flex gap-3">
         {(["renter", "owner"] as const).map((r) => (
           <button

@@ -3,30 +3,104 @@
 @import "./workspaces.css";
 
 :root {
- color-scheme:light;
- --paper:light-dark(#f7f4ee,#19231e); --sheet:light-dark(#fffefa,#222e27); --ink:light-dark(#29352e,#f0f0e8);
- --muted-ink:light-dark(#59665c,#bac6ba); --rule:light-dark(#d9ded3,#49594e); --accent:light-dark(#315b46,#aed4b8);
- --action:#315b46; --on-accent:light-dark(white,#19231e); --wash:light-dark(#eaf0e8,#2b3b30); --clay:light-dark(#894d32,#e8ac8c);
- --focus:light-dark(#894d32,#e8ac8c); --error:light-dark(#962f37,#ffb5b0); --brass:var(--clay);
- --display:Georgia,"Times New Roman",serif; --support:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  color-scheme: light;
+  --paper: light-dark(#f7f4ee, #19231e);
+  --sheet: light-dark(#fffefa, #222e27);
+  --ink: light-dark(#29352e, #f0f0e8);
+  --muted-ink: light-dark(#59665c, #bac6ba);
+  --rule: light-dark(#d9ded3, #49594e);
+  --accent: light-dark(#315b46, #aed4b8);
+  --action: #315b46;
+  --on-accent: light-dark(white, #19231e);
+  --wash: light-dark(#eaf0e8, #2b3b30);
+  --clay: light-dark(#894d32, #e8ac8c);
+  --focus: light-dark(#894d32, #e8ac8c);
+  --error: light-dark(#962f37, #ffb5b0);
+  --brass: var(--clay);
+  --editorial-paper: var(--sheet);
+  --rail: var(--wash);
+  --radius-control: 0.65rem;
+  --warning-bg: light-dark(#fff2d5, #3e3524);
+  --warning-fg: light-dark(#734b15, #f2ce89);
+  --danger-bg: light-dark(#fff0ee, #402f30);
+  --danger-fg: light-dark(#872c38, #ffb4b5);
+  --display: Georgia, "Times New Roman", serif;
+  --support:
+    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
-html[data-theme=dark]{color-scheme:dark}
-@media(prefers-color-scheme:dark){ html[data-theme=system] {color-scheme:dark} }
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] {
+    color-scheme: dark;
+  }
+}
 @theme inline {
- --color-canvas:var(--paper);--color-surface:var(--sheet);--color-ink:var(--ink);--color-muted:var(--muted-ink);
- --color-line:var(--rule);--color-wash:var(--wash);--color-brand:var(--accent);--color-action:var(--action);
- --font-sans:var(--support);--font-serif:var(--display);
+  --color-canvas: var(--paper);
+  --color-surface: var(--sheet);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted-ink);
+  --color-line: var(--rule);
+  --color-wash: var(--wash);
+  --color-brand: var(--accent);
+  --color-action: var(--action);
+  --color-caution: var(--warning-fg);
+  --color-caution-surface: var(--warning-bg);
+  --color-danger: var(--danger-fg);
+  --color-danger-surface: var(--danger-bg);
+  --font-sans: var(--support);
+  --font-serif: var(--display);
 }
 @layer base {
- body{background:var(--paper);color:var(--ink);font-family:var(--support);line-height:1.55}
- h1{font-family:var(--display);letter-spacing:-.035em;text-wrap:balance}
- :where(input,textarea,select,dialog){background-color:var(--sheet);color:var(--ink);max-width:100%;}
- :where(input[type=checkbox],input[type=radio]){accent-color:var(--action)}
- :where(button,summary,select){cursor:pointer;}
- :where(button,a,select,input,textarea,summary):focus-visible{outline:3px solid var(--focus);outline-offset:3px;}
- :where(button,a,summary){transition:background-color 120ms,color 120ms;}
- :where(button:disabled){cursor:default;opacity:.55}
- :where(a){text-underline-offset:.2em}
- :where(fieldset){min-width:0}
- @media(prefers-reduced-motion:reduce){*,*::after,*::before{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important;}}
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--support);
+    line-height: 1.55;
+  }
+  h1 {
+    font-family: var(--display);
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+  :where(input, textarea, select, dialog) {
+    background-color: var(--sheet);
+    color: var(--ink);
+    max-width: 100%;
+  }
+  :where(input[type="checkbox"], input[type="radio"]) {
+    accent-color: var(--action);
+  }
+  :where(button, summary, select) {
+    cursor: pointer;
+  }
+  :where(button, a, select, input, textarea, summary):focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 3px;
+  }
+  :where(button, a, summary) {
+    transition:
+      background-color 120ms,
+      color 120ms;
+  }
+  :where(button:disabled) {
+    cursor: default;
+    opacity: 0.55;
+  }
+  :where(a) {
+    text-underline-offset: 0.2em;
+  }
+  :where(fieldset) {
+    min-width: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::after,
+    *::before {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }

@@ -96,7 +96,7 @@ export function StaffListingInspection() {
       <h1 className="text-3xl font-semibold">
         Hustlen’ · Listing inspection pilot
       </h1>
-      <p className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+      <p className="rounded-xl border border-amber-300 bg-caution-surface p-4">
         OWNED SYNTHETIC IDENTITY · DEVELOPMENT ONLY. This fixture is not a
         verified real human or active staff membership. Production staff access
         and operational actions remain blocked.

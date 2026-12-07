@@ -18,7 +18,7 @@ export function AdminTitle({
 }) {
   return (
     <div className="mb-8 min-w-0 break-words">
-      <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
+      <h1 className="page-title">{title}</h1>
       <p className="mt-2 max-w-3xl text-sm text-muted">{description}</p>
     </div>
   );
@@ -40,8 +40,8 @@ export function AdminPanel({
   children: ReactNode;
 }) {
   return (
-    <section className="min-w-0 break-words rounded-2xl border border-line bg-surface p-5 shadow-sm">
-      <h2 className="mb-4 text-lg font-semibold">{title}</h2>
+    <section className="surface min-w-0 break-words">
+      <h2 className="section-title mb-4">{title}</h2>
       {children}
     </section>
   );

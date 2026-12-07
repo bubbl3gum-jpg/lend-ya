@@ -143,7 +143,7 @@ export function AuthForm({ mode }: AuthFormProps) {
           />
         </label>
 
-        {error ? <p className="text-sm text-rose-600">{error}</p> : null}
+        {error ? <p className="text-sm text-danger">{error}</p> : null}
 
         <button
           type="submit"

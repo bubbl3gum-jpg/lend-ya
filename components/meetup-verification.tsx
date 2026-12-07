@@ -69,7 +69,11 @@ export function MeetupVerification({
   bookingStatus: string;
   physicalStage: string;
   required?: boolean;
-  onState: (enabled: boolean, proof: string | null, readyForEvidence?: boolean) => void;
+  onState: (
+    enabled: boolean,
+    proof: string | null,
+    readyForEvidence?: boolean,
+  ) => void;
 }) {
   const router = useRouter(),
     [data, setData] = useState<State | null>(null),
@@ -157,7 +161,11 @@ export function MeetupVerification({
       phaseRef.current = value.purpose;
       setData(value);
       setClock(Date.now());
-      if (value.enabled && (value.bookingStatus !== bookingStatus || value.physicalStage !== physicalStage))
+      if (
+        value.enabled &&
+        (value.bookingStatus !== bookingStatus ||
+          value.physicalStage !== physicalStage)
+      )
         router.refresh();
       const c = value.challenge;
       onState(
@@ -372,7 +380,9 @@ export function MeetupVerification({
     await perform(async () => {
       if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)
         throw Error(
-          data?.manualCodeAllowed ? "Camera scanning needs HTTPS or localhost and a supported browser. Use the one-time manual code." : "QR scanning is required. Restart the camera in a supported secure browser or request assistance.",
+          data?.manualCodeAllowed
+            ? "Camera scanning needs HTTPS or localhost and a supported browser. Use the one-time manual code."
+            : "QR scanning is required. Restart the camera in a supported secure browser or request assistance.",
         );
       cameraDiagnostic("start");
       const generation = ++cameraGeneration.current;
@@ -396,7 +406,9 @@ export function MeetupVerification({
           if (generation === cameraGeneration.current) {
             stopCamera();
             setError(
-              data?.manualCodeAllowed ? "Camera stopped. Restart scanning or use the one-time manual code." : "QR scanning is required. Restart the camera in a supported secure browser or request assistance.",
+              data?.manualCodeAllowed
+                ? "Camera stopped. Restart scanning or use the one-time manual code."
+                : "QR scanning is required. Restart the camera in a supported secure browser or request assistance.",
             );
             cameraDiagnostic("track-interrupted");
           }
@@ -429,7 +441,9 @@ export function MeetupVerification({
               scanner.stop();
               stopCamera();
               setError(
-                data?.manualCodeAllowed ? "Camera frame processing failed. Restart scanning or use the one-time manual code." : "QR scanning is required. Restart the camera in a supported secure browser or request assistance.",
+                data?.manualCodeAllowed
+                  ? "Camera frame processing failed. Restart scanning or use the one-time manual code."
+                  : "QR scanning is required. Restart the camera in a supported secure browser or request assistance.",
               );
               return;
             }
@@ -476,7 +490,9 @@ export function MeetupVerification({
         if (generation !== cameraGeneration.current) return;
         stopCamera();
         throw Error(
-          data?.manualCodeAllowed ? "Camera unavailable or permission denied. Use the one-time manual code." : "Camera unavailable or permission denied. QR scanning is required; request assistance.",
+          data?.manualCodeAllowed
+            ? "Camera unavailable or permission denied. Use the one-time manual code."
+            : "Camera unavailable or permission denied. QR scanning is required; request assistance.",
         );
       }
     });
@@ -490,7 +506,11 @@ export function MeetupVerification({
           Customer Service and reporting options
         </Link>
       </p>
-    ) : required ? <p role="status">Loading mandatory meetup verification. Receipt actions remain locked.</p> : null;
+    ) : required ? (
+      <p role="status">
+        Loading mandatory meetup verification. Receipt actions remain locked.
+      </p>
+    ) : null;
   if (!data.enabled && !data.canEnroll) return null;
   const proof =
     data.challenge?.verifierId === userId &&
@@ -506,15 +526,35 @@ export function MeetupVerification({
       aria-label="MRT meetup verification"
     >
       <h2 className="text-lg font-semibold">
-        {data.automatic ? label + " meetup" : "MRT pickup and return verification · isolated preview"}
+        {data.automatic
+          ? label + " meetup"
+          : "MRT pickup and return verification · isolated preview"}
       </h2>
-      {data.enabled && <p role="status" className="text-muted">{proof
-        ? (p === "RETURN" ? "Scan verified. Confirm physical receipt when you have the item." : "Scan verified. Review the condition and confirm physical receipt below.")
-        : physicalStage === "PENDING" ? "The owner reviews the request before meetup."
-        : physicalStage === "CONFIRMED" ? "Check in at the agreed meeting area before pickup."
-        : active && !data.readyForEvidence ? "Both people must check in at the agreed meeting area."
-        : active && canIssue ? "Display your code for the other participant when the item is ready."
-        : active ? "Use your camera to scan the other participant’s code." : "Refer to the recorded rental milestones above."}</p>}
+      {data.enabled && (
+        <p role="status" className="text-muted">
+          {proof
+            ? p === "RETURN"
+              ? "Scan verified. Confirm physical receipt when you have the item."
+              : "Scan verified. Review the condition and confirm physical receipt below."
+            : physicalStage === "PENDING"
+              ? "The owner reviews the request before meetup."
+              : physicalStage === "CONFIRMED"
+                ? "Check in at the agreed meeting area before pickup."
+                : active && !data.readyForEvidence
+                  ? "Both people must check in at the agreed meeting area."
+                  : data.automatic &&
+                      physicalStage === "IN_USE" &&
+                      data.readyForEvidence
+                    ? isOwner
+                      ? "Waiting for the renter to record the return condition."
+                      : "Record the item’s return condition below."
+                    : active && canIssue
+                      ? "Display your code for the other participant when the item is ready."
+                      : active
+                        ? "Use your camera to scan the other participant’s code."
+                        : "Refer to the recorded rental milestones above."}
+        </p>
+      )}
       {data.blockedReason && <p className="text-sm">{data.blockedReason}</p>}
       {!data.enabled ? (
         <>
@@ -538,82 +578,90 @@ export function MeetupVerification({
         </>
       ) : (
         <>
-          <p className="text-sm">{label} · {data.station?.name}</p>
+          <p className="text-sm">
+            {label} · {data.station?.name}
+          </p>
           {active && data.temporaryLocation?.allowed && (
-            <details className="disclosure"><summary>Development location options</summary><fieldset className="space-y-2 rounded border border-amber-500 p-3">
-              <legend>Temporary local meetup · TEST_LOCATION</legend>
-              <p>
-                This is a simulated meetup, not arrival at the real MRT station.
-                The agreed station stays unchanged. Both participants must
-                acknowledge and then check in using fresh device locations.
-                Proximity to this shared centre does not measure the distance
-                between devices.
-                Existing checklists and physical receipt confirmations remain
-                mandatory.
-              </p>
-              {data.temporaryLocation.active ? (
-                <>
-                  <p>
-                    Expires{" "}
-                    {formatRentalTime(data.temporaryLocation.active.expiresAt, "en-US", "second")}
-                    .{" "}
-                    {data.temporaryLocation.active.bothAcknowledged
-                      ? "Both participants acknowledged."
-                      : "Waiting for both participants to acknowledge."}
-                  </p>
-                  {!data.temporaryLocation.active.acknowledged && (
+            <details className="disclosure">
+              <summary>Development location options</summary>
+              <fieldset className="space-y-2 rounded border border-amber-500 p-3">
+                <legend>Temporary local meetup · TEST_LOCATION</legend>
+                <p>
+                  This is a simulated meetup, not arrival at the real MRT
+                  station. The agreed station stays unchanged. Both participants
+                  must acknowledge and then check in using fresh device
+                  locations. Proximity to this shared centre does not measure
+                  the distance between devices. Existing checklists and physical
+                  receipt confirmations remain mandatory.
+                </p>
+                {data.temporaryLocation.active ? (
+                  <>
+                    <p>
+                      Expires{" "}
+                      {formatRentalTime(
+                        data.temporaryLocation.active.expiresAt,
+                        "en-US",
+                        "second",
+                      )}
+                      .{" "}
+                      {data.temporaryLocation.active.bothAcknowledged
+                        ? "Both participants acknowledged."
+                        : "Waiting for both participants to acknowledge."}
+                    </p>
+                    {!data.temporaryLocation.active.acknowledged && (
+                      <button
+                        className={button}
+                        disabled={busy}
+                        onClick={() =>
+                          void perform(async () => {
+                            await api("test-location", {
+                              action: "acknowledge",
+                              acknowledged: true,
+                              generation:
+                                data.temporaryLocation!.active!.generation,
+                            });
+                          })
+                        }
+                      >
+                        I acknowledge this simulated meetup, not arrival at the
+                        real MRT station
+                      </button>
+                    )}
                     <button
                       className={button}
                       disabled={busy}
                       onClick={() =>
                         void perform(async () => {
-                          await api("test-location", {
-                            action: "acknowledge",
-                            acknowledged: true,
-                            generation:
-                              data.temporaryLocation!.active!.generation,
-                          });
+                          await api("test-location", { action: "revoke" });
+                          setIssued(null);
                         })
                       }
                     >
-                      I acknowledge this simulated meetup, not arrival at the
-                      real MRT station
+                      Revoke temporary test location and erase centre
                     </button>
-                  )}
-                  <button
-                    className={button}
-                    disabled={busy}
-                    onClick={() =>
-                      void perform(async () => {
-                        await api("test-location", { action: "revoke" });
-                        setIssued(null);
-                      })
-                    }
-                  >
-                    Revoke temporary test location and erase centre
-                  </button>
-                </>
-              ) : (
-                <>
-                  <label className="block">
-                    <input
-                      type="checkbox"
-                      checked={simulationAck}
-                      onChange={(e) => setSimulationAck(e.target.checked)}
-                    />{" "}
-                    I acknowledge this is a simulated meetup, not arrival at the
-                    real MRT station.
-                  </label>
-                  <button
-                    className={button}
-                    disabled={busy || !simulationAck}
-                    onClick={() => void setTemporaryLocation()}
-                  >
-                    Use my current location as a temporary test meetup
-                  </button>
-                </>
-              )}
-            </fieldset></details>
+                  </>
+                ) : (
+                  <>
+                    <label className="block">
+                      <input
+                        type="checkbox"
+                        checked={simulationAck}
+                        onChange={(e) => setSimulationAck(e.target.checked)}
+                      />{" "}
+                      I acknowledge this is a simulated meetup, not arrival at
+                      the real MRT station.
+                    </label>
+                    <button
+                      className={button}
+                      disabled={busy || !simulationAck}
+                      onClick={() => void setTemporaryLocation()}
+                    >
+                      Use my current location as a temporary test meetup
+                    </button>
+                  </>
+                )}
+              </fieldset>
+            </details>
           )}
           {data.checks &&
             [data.checks.owner, data.checks.borrower].map((c, n) => (
@@ -647,289 +695,331 @@ export function MeetupVerification({
               >
                 Location unavailable — record this honestly
               </button>
-              <details className="disclosure" open={Boolean(data.checks?.owner && data.checks?.borrower && [data.checks.owner.outcome,data.checks.borrower.outcome].some(outcome => ["UNAVAILABLE","INACCURATE"].includes(outcome)))}><summary>Reduced-assurance options</summary>
-              <fieldset className="space-y-2 rounded border p-3">
-                <legend>
-                  Reduced-assurance fallback · location NOT verified
-                </legend>
-                <p>
-                  Available only after both participants have fresh checks and
-                  at least one location is unavailable/inaccurate. Both must
-                  acknowledge independently; an outside-area result needs a new
-                  check or assistance.
-                </p>
-                <label className="block">
-                  Fallback reason
-                  <textarea
-                    className="block w-full rounded border p-2"
-                    maxLength={500}
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                  />
-                </label>
-                <label className="flex gap-2">
-                  <input
-                    type="checkbox"
-                    checked={fallbackAck}
-                    onChange={(e) => setFallbackAck(e.target.checked)}
-                  />
-                  I acknowledge that location is not verified and want to
-                  proceed at reduced assurance.
-                </label>
-                <button
-                  className={button}
-                  disabled={busy || !fallbackAck || reason.trim().length < 5}
-                  onClick={() =>
-                    void perform(async () => {
-                      await api("fallback", {
-                        purpose: p,
-                        reason,
-                        acknowledged: true,
-                      });
-                      setFeedback(
-                        "Your reduced-assurance acknowledgement is recorded. Both participants must acknowledge.",
-                      );
-                    })
-                  }
-                >
-                  Record my reduced-assurance acknowledgement
-                </button>
-                <p>
-                  Owner acknowledgement:{" "}
-                  {data.fallback?.ownerAckAt ? "recorded" : "pending"}; Borrower
-                  acknowledgement:{" "}
-                  {data.fallback?.borrowerAckAt ? "recorded" : "pending"}.
-                </p>
-              </fieldset></details>
-              {canIssue ? (
-                <>
-
+              <details
+                className="disclosure"
+                open={Boolean(
+                  data.checks?.owner &&
+                    data.checks?.borrower &&
+                    [
+                      data.checks.owner.outcome,
+                      data.checks.borrower.outcome,
+                    ].some((outcome) =>
+                      ["UNAVAILABLE", "INACCURATE"].includes(outcome),
+                    ),
+                )}
+              >
+                <summary>Reduced-assurance options</summary>
+                <fieldset className="space-y-2 rounded border p-3">
+                  <legend>
+                    Reduced-assurance fallback · location NOT verified
+                  </legend>
+                  <p>
+                    Available only after both participants have fresh checks and
+                    at least one location is unavailable/inaccurate. Both must
+                    acknowledge independently; an outside-area result needs a
+                    new check or assistance.
+                  </p>
+                  <label className="block">
+                    Fallback reason
+                    <textarea
+                      className="block w-full rounded border p-2"
+                      maxLength={500}
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                  </label>
+                  <label className="flex gap-2">
+                    <input
+                      type="checkbox"
+                      checked={fallbackAck}
+                      onChange={(e) => setFallbackAck(e.target.checked)}
+                    />
+                    I acknowledge that location is not verified and want to
+                    proceed at reduced assurance.
+                  </label>
                   <button
-                    className="action-primary"
-                    disabled={busy}
+                    className={button}
+                    disabled={busy || !fallbackAck || reason.trim().length < 5}
                     onClick={() =>
                       void perform(async () => {
-                        issueRetry.current ??= crypto.randomUUID();
-                        const r = await api("issue", {
+                        await api("fallback", {
                           purpose: p,
-                          requestKey: issueRetry.current,
+                          reason,
+                          acknowledged: true,
                         });
-                        if (r.secretUnavailable) {
-                          issueRetry.current = null;
-                          throw Error(
-                            "The original challenge was issued, but its secret response was lost. Tap Renew again to revoke it and create a new one.",
-                          );
-                        }
-                        const QR = await import("qrcode");
-                        setIssued({
-                          challengeId: r.challengeId,
-                          image: await QR.toDataURL(r.qrPayload, {
-                            width: 280,
-                            margin: 3,
-                          }),
-                          code: r.manualCode,
-                          expiresAt: r.expiresAt,
-                        });
-                        issueRetry.current = null;
                         setFeedback(
-                          "New challenge generated. Any previous challenge was revoked.",
+                          "Your reduced-assurance acknowledgement is recorded. Both participants must acknowledge.",
                         );
                       })
                     }
                   >
-                    {data.challenge
-                      ? `Renew ${label} QR`
-                      : `Generate ${label} QR`}
+                    Record my reduced-assurance acknowledgement
                   </button>
-                  {issued && (
-                    <div className="space-y-2">
-                      <Image
-                        unoptimized
-                        src={issued.image}
-                        alt={`${label} one-time verification QR`}
-                        width={280}
-                        height={280}
-                      />
-                      {data.manualCodeAllowed && <p>Legacy reduced-assurance manual-code exception: <strong>{issued.code}</strong></p>}
-                      <p>
-                        {data.challenge?.id === issued.challengeId &&
-                        data.challenge.consumedAt
-                          ? "QR redeemed. The recipient has a separate confirmation window; renewing revokes that proof."
-                          : Date.parse(issued.expiresAt) <= clock
-                            ? "Expired — renew the challenge. Your draft is preserved."
-                            : `QR scanning deadline ${formatRentalTime(issued.expiresAt, "en-US", "second")}`}
-                      </p>
-                      <p>
-                        Show only to the intended participant. A screenshot can
-                        be copied; security comes from participant, expiry and
-                        one-time server checks. Refresh removes this secret;
-                        renew to obtain another.
-                      </p>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <>
-                  <button
-                    className="action-primary"
-                    disabled={busy || camera}
-                    onClick={() => void scan()}
-                  >
-                    Scan {label} QR
-                  </button>
-                  <video
-                    ref={video}
-                    hidden={!camera}
-                    playsInline
-                    muted
-                    className="w-full max-w-sm"
-                  />
-                  {camera && (
-                    <button className={button} onClick={stopCamera}>
-                      Stop camera
-                    </button>
-                  )}
-                  {data.manualCodeAllowed && <form
-                    className="space-y-2"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void perform(async () => {
-                        const current = (await api("status")) as State;
-                        if (!current.challenge)
-                          throw Error(
-                            "The issuing participant must generate a challenge first.",
-                          );
-                        await verify(
-                          { manualCode: code },
-                          current.challenge.id,
-                        );
-                      });
-                    }}
-                  >
-                    <p>Legacy reduced-assurance exception only. This still requires the intended participant, fresh arrivals, a valid one-time challenge and explicit physical receipt.</p>
-                    <label className="block">
-                      One-time {label.toLowerCase()} code
-                      <input
-                        className="ml-2 w-32 rounded border p-2"
-                        inputMode="numeric"
-                        autoComplete="off"
-                        pattern="[0-9]{6}"
-                        minLength={6}
-                        maxLength={6}
-                        value={code}
-                        onChange={(e) => setCode(e.target.value)}
-                      />
-                    </label>
+                  <p>
+                    Owner acknowledgement:{" "}
+                    {data.fallback?.ownerAckAt ? "recorded" : "pending"};
+                    Borrower acknowledgement:{" "}
+                    {data.fallback?.borrowerAckAt ? "recorded" : "pending"}.
+                  </p>
+                </fieldset>
+              </details>
+              <details
+                className="disclosure"
+                open={Boolean(
+                  !data.automatic ||
+                    issued ||
+                    camera ||
+                    proof ||
+                    (data.readyForEvidence &&
+                      (data.physicalStage === "HANDOFF_PENDING" ||
+                        data.physicalStage === "RETURN_PENDING")),
+                )}
+              >
+                <summary>{label} QR and receipt</summary>
+                {canIssue ? (
+                  <>
                     <button
-                      className={button}
-                      disabled={busy || code.length !== 6}
+                      className="action-primary"
+                      disabled={busy}
+                      onClick={() =>
+                        void perform(async () => {
+                          issueRetry.current ??= crypto.randomUUID();
+                          const r = await api("issue", {
+                            purpose: p,
+                            requestKey: issueRetry.current,
+                          });
+                          if (r.secretUnavailable) {
+                            issueRetry.current = null;
+                            throw Error(
+                              "The original challenge was issued, but its secret response was lost. Tap Renew again to revoke it and create a new one.",
+                            );
+                          }
+                          const QR = await import("qrcode");
+                          setIssued({
+                            challengeId: r.challengeId,
+                            image: await QR.toDataURL(r.qrPayload, {
+                              width: 280,
+                              margin: 3,
+                            }),
+                            code: r.manualCode,
+                            expiresAt: r.expiresAt,
+                          });
+                          issueRetry.current = null;
+                          setFeedback(
+                            "New challenge generated. Any previous challenge was revoked.",
+                          );
+                        })
+                      }
                     >
-                      Verify {label.toLowerCase()} code
+                      {data.challenge
+                        ? `Renew ${label} QR`
+                        : `Generate ${label} QR`}
                     </button>
-                  </form>}
-                  {data.challenge && (
-                    <p>
-                      {Date.parse(data.challenge.expiresAt) <= clock
-                        ? "QR scanning deadline expired. Unscanned codes need replacement; a valid scan has a separate confirmation window."
-                        : `QR scanning deadline: ${formatRentalTime(data.challenge.expiresAt, "en-US", "second")}`}
-                    </p>
-                  )}
-                  {data.challenge?.consumedAt &&
-                    data.challenge.confirmationExpiresAt && (
-                      <p role="status">
-                        {!data.challenge.confirmationEligible ||
-                        Date.parse(data.challenge.confirmationExpiresAt) <=
-                          clock
-                          ? "Confirmation window expired or verification changed. Request a new challenge; your condition draft is retained."
-                          : `${p === "PICKUP" ? "Complete physical receipt and required checklist" : "Acknowledge physical return receipt"} within ${Math.ceil((Date.parse(data.challenge.confirmationExpiresAt) - clock) / 1000)} seconds (until ${formatRentalTime(data.challenge.confirmationExpiresAt, "en-US", "second")}). ${p === "RETURN" ? "Condition inspection remains a separate required step. " : ""}Scanning alone does not confirm custody.`}
+                    {issued && (
+                      <div className="space-y-2">
+                        <Image
+                          unoptimized
+                          src={issued.image}
+                          alt={`${label} one-time verification QR`}
+                          width={280}
+                          height={280}
+                        />
+                        {data.manualCodeAllowed && (
+                          <p>
+                            Legacy reduced-assurance manual-code exception:{" "}
+                            <strong>{issued.code}</strong>
+                          </p>
+                        )}
+                        <p>
+                          {data.challenge?.id === issued.challengeId &&
+                          data.challenge.consumedAt
+                            ? "QR redeemed. The recipient has a separate confirmation window; renewing revokes that proof."
+                            : Date.parse(issued.expiresAt) <= clock
+                              ? "Expired — renew the challenge. Your draft is preserved."
+                              : `QR scanning deadline ${formatRentalTime(issued.expiresAt, "en-US", "second")}`}
+                        </p>
+                        <p>
+                          Show only to the intended participant. A screenshot
+                          can be copied; security comes from participant, expiry
+                          and one-time server checks. Refresh removes this
+                          secret; renew to obtain another.
+                        </p>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <button
+                      className="action-primary"
+                      disabled={busy || camera}
+                      onClick={() => void scan()}
+                    >
+                      Scan {label} QR
+                    </button>
+                    <video
+                      ref={video}
+                      hidden={!camera}
+                      playsInline
+                      muted
+                      className="w-full max-w-sm"
+                    />
+                    {camera && (
+                      <button className={button} onClick={stopCamera}>
+                        Stop camera
+                      </button>
+                    )}
+                    {data.manualCodeAllowed && (
+                      <form
+                        className="space-y-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void perform(async () => {
+                            const current = (await api("status")) as State;
+                            if (!current.challenge)
+                              throw Error(
+                                "The issuing participant must generate a challenge first.",
+                              );
+                            await verify(
+                              { manualCode: code },
+                              current.challenge.id,
+                            );
+                          });
+                        }}
+                      >
+                        <p>
+                          Legacy reduced-assurance exception only. This still
+                          requires the intended participant, fresh arrivals, a
+                          valid one-time challenge and explicit physical
+                          receipt.
+                        </p>
+                        <label className="block">
+                          One-time {label.toLowerCase()} code
+                          <input
+                            className="ml-2 w-32 rounded border p-2"
+                            inputMode="numeric"
+                            autoComplete="off"
+                            pattern="[0-9]{6}"
+                            minLength={6}
+                            maxLength={6}
+                            value={code}
+                            onChange={(e) => setCode(e.target.value)}
+                          />
+                        </label>
+                        <button
+                          className={button}
+                          disabled={busy || code.length !== 6}
+                        >
+                          Verify {label.toLowerCase()} code
+                        </button>
+                      </form>
+                    )}
+                    {data.challenge && (
+                      <p>
+                        {Date.parse(data.challenge.expiresAt) <= clock
+                          ? "QR scanning deadline expired. Unscanned codes need replacement; a valid scan has a separate confirmation window."
+                          : `QR scanning deadline: ${formatRentalTime(data.challenge.expiresAt, "en-US", "second")}`}
                       </p>
                     )}
-                  {proof && p === "RETURN" && (
-                    <>
-                      <label className="flex gap-2">
-                        <input
-                          type="checkbox"
-                          checked={physical}
-                          onChange={(e) => setPhysical(e.target.checked)}
-                        />
-                        I have physically received the returned equipment. This
-                        does not accept its condition.
-                      </label>
-                      <button
-                        className={button}
-                        disabled={busy || !physical}
-                        onClick={() =>
-                          void perform(async () => {
-                            await api("receipt", {
-                              meetupChallengeId: proof,
-                              physicalReceipt: true,
-                            });
-                            setPhysical(false);
-                            router.refresh();
-                          })
-                        }
-                      >
-                        Acknowledge physical return and begin inspection
-                      </button>
-                    </>
-                  )}
-                  {proof && p === "PICKUP" && (
-                    <p>
-                      Pickup verification saved. Use your own condition form
-                      below and explicitly acknowledge physical receipt.
-                      Scanning alone does not start the rental.
-                    </p>
-                  )}
-                </>
-              )}
+                    {data.challenge?.consumedAt &&
+                      data.challenge.confirmationExpiresAt && (
+                        <p role="status">
+                          {!data.challenge.confirmationEligible ||
+                          Date.parse(data.challenge.confirmationExpiresAt) <=
+                            clock
+                            ? "Confirmation window expired or verification changed. Request a new challenge; your condition draft is retained."
+                            : `${p === "PICKUP" ? "Complete physical receipt and required checklist" : "Acknowledge physical return receipt"} within ${Math.ceil((Date.parse(data.challenge.confirmationExpiresAt) - clock) / 1000)} seconds (until ${formatRentalTime(data.challenge.confirmationExpiresAt, "en-US", "second")}). ${p === "RETURN" ? "Condition inspection remains a separate required step. " : ""}Scanning alone does not confirm custody.`}
+                        </p>
+                      )}
+                    {proof && p === "RETURN" && (
+                      <>
+                        <label className="flex gap-2">
+                          <input
+                            type="checkbox"
+                            checked={physical}
+                            onChange={(e) => setPhysical(e.target.checked)}
+                          />
+                          I have physically received the returned equipment.
+                          This does not accept its condition.
+                        </label>
+                        <button
+                          className={button}
+                          disabled={busy || !physical}
+                          onClick={() =>
+                            void perform(async () => {
+                              await api("receipt", {
+                                meetupChallengeId: proof,
+                                physicalReceipt: true,
+                              });
+                              setPhysical(false);
+                              router.refresh();
+                            })
+                          }
+                        >
+                          Acknowledge physical return and begin inspection
+                        </button>
+                      </>
+                    )}
+                    {proof && p === "PICKUP" && (
+                      <p>
+                        Pickup verification saved. Use your own condition form
+                        below and explicitly acknowledge physical receipt.
+                        Scanning alone does not start the rental.
+                      </p>
+                    )}
+                  </>
+                )}
+              </details>
             </>
           )}
-          <div className="space-y-2">
-            <label>
-              Assistance reason
-              <select
-                className="ml-2 rounded border p-2"
-                value={assistanceReason}
-                onChange={(e) => setAssistanceReason(e.target.value)}
+          <details className="disclosure">
+            <summary>Get help with this meetup</summary>
+            <div className="space-y-2">
+              <label>
+                Assistance reason
+                <select
+                  className="ml-2 rounded border p-2"
+                  value={assistanceReason}
+                  onChange={(e) => setAssistanceReason(e.target.value)}
+                >
+                  {[
+                    "LOCATION_PROBLEM",
+                    "CHALLENGE_PROBLEM",
+                    "MEETUP_PROBLEM",
+                    "SAFETY_CONCERN",
+                  ].map((r) => (
+                    <option key={r} value={r}>
+                      {r.replaceAll("_", " ")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className={button}
+                disabled={busy}
+                onClick={() =>
+                  void perform(async () => {
+                    const r = await api("assistance", {
+                      reason: assistanceReason,
+                    });
+                    setFeedback(
+                      `Assistance recorded as case #${r.caseId}. Authorized reviewers must assess it; no rental state changed.`,
+                    );
+                  })
+                }
               >
-                {[
-                  "LOCATION_PROBLEM",
-                  "CHALLENGE_PROBLEM",
-                  "MEETUP_PROBLEM",
-                  "SAFETY_CONCERN",
-                ].map((r) => (
-                  <option key={r} value={r}>
-                    {r.replaceAll("_", " ")}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              className={button}
-              disabled={busy}
-              onClick={() =>
-                void perform(async () => {
-                  const r = await api("assistance", {
-                    reason: assistanceReason,
-                  });
-                  setFeedback(
-                    `Assistance recorded as case #${r.caseId}. Authorized reviewers must assess it; no rental state changed.`,
-                  );
-                })
-              }
-            >
-              Report issue / request assistance
-            </button>
-          </div>
-          <p className="text-sm">
-            Server confirmation is mandatory. For a failed meetup or other
-            concern, use the booking&apos;s dispute controls when available or{" "}
-            <Link className="underline" href="/customer-service">
-              Customer Service and reporting options
-            </Link>
-            . Email/live support is not available in this MVP; no automatic
-            cancellation or no-show penalty is applied.
-          </p>
+                Report issue / request assistance
+              </button>
+            </div>
+            <p className="text-sm">
+              Server confirmation is mandatory. For a failed meetup or other
+              concern, use the booking&apos;s dispute controls when available or{" "}
+              <Link className="underline" href="/customer-service">
+                Customer Service and reporting options
+              </Link>
+              . Email/live support is not available in this MVP; no automatic
+              cancellation or no-show penalty is applied.
+            </p>
+          </details>
           {!active && (
             <p>
               Normal verification cannot alter this booking stage. Existing
