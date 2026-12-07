@@ -120,7 +120,7 @@ test(
         locale,
       );
       const category = page
-        .locator(".heritage-category-grid a")
+        .locator("#discovery a")
         .filter({ hasText: locale === "en" ? "Cameras" : "相機" });
       await expect(
         page.getByRole("checkbox", {

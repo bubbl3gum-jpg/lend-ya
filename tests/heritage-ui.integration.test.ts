@@ -78,7 +78,7 @@ test(
       );
       const root = page.locator(".heritage");
       const color = () =>
-        root.evaluate((e) => getComputedStyle(e).backgroundColor);
+        page.locator("body").evaluate((e) => getComputedStyle(e).backgroundColor);
       const dark = await color();
       await page.emulateMedia({ colorScheme: "light" });
       await expect.poll(color).not.toBe(dark);
@@ -156,9 +156,9 @@ test(
       assert.equal((await audio()).created, 0);
       await page.goto(base + "/catalogue");
       await expect(
-        page.getByRole("heading", { name: /Grow, together/ }),
+        page.getByRole("heading", { name: /What would you like to borrow/ }),
       ).toBeVisible();
-      assert.equal(await page.locator(".heritage-listings article").count(), 4);
+      assert.equal(await page.locator(".market-grid article").count(), 4);
       await expect(page.getByText("Hidden private fixture")).toHaveCount(0);
       await expect(page.getByText("SECRET", { exact: true })).toHaveCount(0);
       assert.equal(
@@ -199,7 +199,7 @@ test(
           .getAnimations()
           .filter(
             (a) =>
-              a instanceof CSSAnimation && a.animationName === "soil-scatter",
+              a instanceof CSSAnimation && a.animationName === "discovery-feedback",
           )
           .forEach((a) => {
             a.pause();
@@ -217,9 +217,9 @@ test(
       await page
         .locator(".heritage-preferences")
         .screenshot({ path: path.join(artifact, "sound-opt-in.png") });
-      await page.locator(".heritage-category").first().hover();
+      await page.locator("#discovery a").first().hover();
       await page
-        .locator(".heritage-categories")
+        .locator("#discovery")
         .screenshot({ path: path.join(artifact, "category-hover.png") });
       await explore.click();
       await expect.poll(async () => (await audio()).started).toBe(1);
@@ -247,25 +247,25 @@ test(
       assert.equal((await audio()).created, 0); // Persisted opt-in is not autoplay.
       await page.getByRole("checkbox", { name: "Discovery sound" }).uncheck();
       await page
-        .locator(".heritage-category")
+        .locator("#discovery a")
         .filter({ hasText: "Cameras" })
         .click();
       await expect(page).toHaveURL(/category=Cameras/);
-      await expect(page.locator(".heritage-listings article")).toHaveCount(1);
+      await expect(page.locator(".market-grid article")).toHaveCount(1);
       await expect(
-        page.locator(".heritage-listings article").getByRole("link"),
+        page.locator(".market-grid article").getByRole("link"),
       ).toHaveAttribute("href", `/listings/${ids[0]}`);
       await page.screenshot({
         path: path.join(artifact, "category-selected.png"),
         fullPage: true,
       });
       const texture = await page
-        .locator(".heritage-how")
-        .screenshot({ path: path.join(artifact, "paper-detail.png") });
+        .locator(".market-feature")
+        .screenshot({ path: path.join(artifact, "listing-feature.png") });
       assert.ok(texture.length > 1000);
       await page.goto(base + "/catalogue?category=SECRET");
       await expect(page.getByText("Hidden private fixture")).toHaveCount(0);
-      assert.equal(await page.locator(".heritage-listings article").count(), 4);
+      assert.equal(await page.locator(".market-grid article").count(), 4);
       const fallbackContext = await browser.newContext({
         viewport: { width: 390, height: 844 },
         hasTouch: true,

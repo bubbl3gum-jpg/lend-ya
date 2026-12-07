@@ -1,3 +1,4 @@
+import { captureReview, captureRoute } from "./support/contextual-review";
 import { founderFixture } from "./support/founder-fixture";
 import { developmentNavigation } from "./support/dev-navigation";
 import { browserDiagnostics } from "./support/browser-diagnostics";
@@ -11,7 +12,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { openSync, closeSync } from "node:fs";
-import { unlink } from "node:fs/promises";
+import { readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { chromium, expect, type Page } from "@playwright/test";
 import sharp from "sharp";
@@ -185,7 +186,7 @@ test(
             price: "12.34",
             deposit: "25.67",
             stationIds: JSON.stringify([stationId]),
-            photos: { name: "item.png", mimeType: "image/png", buffer: image },
+            photos: { name: "item.webp", mimeType: "image/webp", buffer: await readFile(path.join(process.cwd(), "public/heritage/plate-camera.webp")) },
           },
         });
         assert.equal(listing.status(), 201);
@@ -201,6 +202,12 @@ test(
           ),
         );
         await borrower.goto(`${base}/listings/${data.id}`);
+        if (!completedId) {
+          await captureRoute(borrower, "/", "home");
+          await captureRoute(borrower, "/listings", "browse");
+          await captureRoute(borrower, "/account", "account");
+          await captureReview(borrower, "listing");
+        }
         // Cold dev compilation can replace a loaded document. Settle the
         // observed transition before opening a stateful native station dialog.
         await navigation.settle(borrower);
@@ -309,6 +316,7 @@ test(
           });
           await form.getByRole("button",{name:"Open preparation camera"}).click();
           await form.getByRole("button",{name:"Take photo",exact:true}).click();
+          if (id === completedId) await captureReview(page, "camera", "form:has(textarea)");
         } else await form.getByLabel(/Condition photos \(optional\)/).setInputFiles({
           name: "condition.png",
           mimeType: "image/png",
@@ -330,6 +338,7 @@ test(
         "actual UI booking, explicit handoff, return, inspection and bilateral reviews",
         async () => {
           completedId = await bookViaUi();
+          await captureRoute(owner, "/dashboard", "dashboard");
           await evidenceForm(
             owner,
             "Submit owner handoff",
@@ -349,6 +358,7 @@ test(
           assert.equal(early.confirmedAt, null);
           assert.equal(early.checklist.functionTested, "unknown");
           await reopen(completedId, "HANDOFF_PENDING");
+          await captureReview(owner, "pickup-owner"); await captureReview(borrower, "pickup-renter"); await captureReview(borrower, "evidence", "#condition-records");
           await borrower.reload({waitUntil:"commit"});
           await expect(
             borrower.getByText("Owner: scratch documented", { exact: true }),
@@ -359,6 +369,7 @@ test(
             "Borrower: scratch acknowledged",
           );
           await reopen(completedId, "IN_USE");
+          await captureReview(borrower, "return", "form:has(textarea)");
           for (const participant of [owner, borrower]) {
             await expect(participant.getByRole("link", {name: /Required camera photo/})).toHaveAttribute("href", preparationPhoto);
             await expect(participant.getByRole("link", {name: /Supporting photo/})).toHaveAttribute("href", supporting);
@@ -383,6 +394,7 @@ test(
           await owner.getByRole("button",{name:"Acknowledge physical return and begin inspection",exact:true}).click();
           await expect(owner.getByText("INSPECTION", { exact: true })).toBeVisible();
           await reopen(completedId, "INSPECTION");
+          await captureReview(owner, "inspection", "form:has(textarea)");
           await evidenceForm(
             owner,
             "Save owner inspection decision",
@@ -616,6 +628,8 @@ test(
           const adminId = userIds[2];
           await pool.query(`UPDATE "User" SET role='ADMIN' WHERE id=$1`, [adminId]);
           const dispute = (await pool.query('SELECT id FROM "Dispute" WHERE "bookingId"=$1', [id])).rows[0].id;
+          await captureRoute(outsider, base + "/admin", "admin");
+          await captureRoute(outsider, `${base}/admin/disputes/${dispute}`, "case");
           const payload = { finding: "ISSUE_CONFIRMED", outcome: "CLOSE_RETURNED", reason: "Synthetic navigation fixture: returned equipment inspected; preserve evidence." };
           const denied = await outsider.request.post(`${base}/api/admin/disputes/${dispute}/resolve`, {headers:{Origin:base},data:payload});
           assert.equal(denied.status(),403);
@@ -635,6 +649,7 @@ test(
         const rejected = (await created.json()).booking.id;
         await owner.goto(`${base}/dashboard`);
         const card = owner.getByRole("article", { name: `Booking #${rejected}: PENDING`, exact: true });
+        await card.getByText("Reject or cancel request", { exact: true }).click();
         // Controlled transport failure must preserve the card and provide a usable retry.
         await owner.route(`${base}/api/bookings/${rejected}`, r => r.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Synthetic temporary booking failure. Retry." }) }));
         await card.getByRole("button", { name: "Reject request" }).click();
@@ -653,6 +668,7 @@ test(
         assert.equal(second.status(), 201);
         const cancelled = (await second.json()).booking.id;
         await borrower.goto(`${base}/bookings/${cancelled}`);
+        await borrower.getByText("Cancellation options", {exact:true}).click();
         await borrower.getByRole("button", { name: "Cancel booking", exact: true }).click();
         await expect(borrower.getByText("CANCELLED", { exact: true })).toBeVisible();
         await owner.goto(`${base}/bookings/${cancelled}`);

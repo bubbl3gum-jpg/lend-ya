@@ -416,6 +416,7 @@ test(
             // request. The region only exists after real verification data loads.
             for (const page of [ownerPage, borrowerPage])
               await expect(page.getByRole("region", {name:"MRT meetup verification", exact:true})).toBeVisible({timeout:30000});
+            await ownerPage.getByText("Development location options", {exact:true}).click();
             const create = ownerPage.getByRole("button", { name: "Use my current location as a temporary test meetup" });
             await expect(create).toBeDisabled();
             await ownerPage.getByLabel("I acknowledge this is a simulated meetup, not arrival at the real MRT station.").check();
@@ -423,6 +424,7 @@ test(
             await expect(ownerPage.getByText("Waiting for both participants to acknowledge.")).toBeVisible();
             assert.equal((await check(r.id, owner, purpose, centre)).status, 409);
             await borrowerPage.reload({waitUntil:"commit"});
+            await borrowerPage.getByText("Development location options", {exact:true}).click();
             await borrowerPage.getByRole("button", { name: "I acknowledge this simulated meetup, not arrival at the real MRT station" }).click();
             for (const [page, actor] of [[ownerPage, owner], [borrowerPage, borrower]] as const) {
               const response = page.waitForResponse((res) => res.url().endsWith(`/api/bookings/${r.id}/meetup/checkin`) && res.request().method() === "POST");
@@ -1692,7 +1694,7 @@ test(
           await opage.getByRole("button", { name: "Accept request", exact: true }).click();
           assert.equal((await acceptResponse).status(), 200);
           await expect(opage.getByRole("heading", { name: "Submit owner handoff", exact: true })).toBeVisible({timeout:30000});
-          await expect(opage.getByRole("heading",{name:"Rental meetup · mandatory GPS and QR verification"})).toBeVisible();
+          await expect(opage.getByRole("heading",{name:"Pickup meetup"})).toBeVisible();
           await expect(opage.getByRole("button",{name:"Enable isolated meetup preview",exact:true})).toHaveCount(0);
           await expect(
             bpage.getByRole("button", { name: "I've Arrived", exact: true }),
