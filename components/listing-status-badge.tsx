@@ -9,7 +9,7 @@ const badgeStyle: Record<
 > = {
   AVAILABLE: {
     label: "listing.available",
-    className: "bg-emerald-100 text-emerald-800",
+    className: "bg-emerald-100 text-brand",
   },
   RENTED: { label: "listing.rented", className: "bg-amber-100 text-amber-900" },
   FLAGGED: { label: "listing.flagged", className: "bg-rose-100 text-rose-800" },

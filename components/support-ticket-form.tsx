@@ -89,7 +89,7 @@ export function SupportTicketForm() {
           }}
         />
       </label>
-      <p className="text-sm text-slate-600">
+      <p className="text-sm text-muted">
         Text only. Do not submit credentials, ID documents, private chat,
         evidence or location coordinates. No attachment or messaging service is
         available.
@@ -131,7 +131,7 @@ export function SupportTicketForm() {
       ) : null}
       <button
         disabled={busy}
-        className="rounded-xl bg-emerald-700 px-5 py-3 font-semibold text-white disabled:opacity-50"
+        className="rounded-xl bg-action px-5 py-3 font-semibold text-white disabled:opacity-50"
       >
         {busy ? "Submitting…" : "Submit ticket"}
       </button>

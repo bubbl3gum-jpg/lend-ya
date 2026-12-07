@@ -17,10 +17,10 @@ export default async function AdminLayout({
   const admin = await requireAdminPage();
   const passkeyPilot = await passkeyPilotAvailable();
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 [&_a:focus-visible]:outline-2 [&_a:focus-visible]:outline-offset-4 [&_a:focus-visible]:outline-emerald-600 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-4 [&_button:focus-visible]:outline-emerald-600">
+    <div className="min-h-screen bg-canvas text-ink [&_a:focus-visible]:outline-2 [&_a:focus-visible]:outline-offset-4 [&_a:focus-visible]:outline-emerald-600 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-4 [&_button:focus-visible]:outline-emerald-600">
       <a
         href="#admin-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:p-3"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-surface focus:p-3"
       >
         Skip to main content
       </a>
@@ -43,7 +43,7 @@ export default async function AdminLayout({
         </Link>
       </aside>
       <div className="min-w-0 lg:ml-64">
-        <header className="flex min-w-0 flex-wrap items-center justify-between gap-4 border-b bg-white px-5 py-4 sm:px-8">
+        <header className="flex min-w-0 flex-wrap items-center justify-between gap-4 border-b bg-surface px-5 py-4 sm:px-8">
           <AdminBreadcrumbs />
           <div className="flex min-w-0 flex-wrap items-center gap-3">
             <span className="max-w-full break-words text-sm">

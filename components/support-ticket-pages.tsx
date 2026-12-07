@@ -25,7 +25,7 @@ export function TicketShell({
   children: React.ReactNode;
 }) {
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-900">
+    <main className="min-h-screen bg-canvas text-ink">
       <SiteHeader />
       <div className="mx-auto max-w-4xl px-5 py-10">
         <h1 className="mb-4 text-3xl font-semibold">{title}</h1>
@@ -34,7 +34,7 @@ export function TicketShell({
           or recovery actions. Production intake remains disabled pending policy
           approval.
         </p>
-        <div className="min-w-0 rounded-2xl border bg-white p-5 shadow-sm">
+        <div className="min-w-0 rounded-2xl border bg-surface p-5 shadow-sm">
           {children}
         </div>
         <nav

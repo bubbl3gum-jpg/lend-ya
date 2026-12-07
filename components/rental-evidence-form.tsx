@@ -69,7 +69,7 @@ export function RentalEvidenceForm({
   }, [draftKey, notes, serial, checklist]);
   return (
     <form
-      className="space-y-4 rounded-2xl border border-slate-200 p-4"
+      className="space-y-4 rounded-2xl border border-line p-4"
       onSubmit={async (event) => {
         event.preventDefault();
         if (ownerPreparation && !cameraFiles.length) {
@@ -137,7 +137,7 @@ export function RentalEvidenceForm({
       }}
     >
       <h3 className="text-lg font-semibold">{title}</h3>
-      <p className="text-sm text-slate-600">
+      <p className="text-sm text-muted">
         Review the saved evidence on this booking. Record defects and
         uncertainty honestly; confirmation acknowledges this record, not a claim
         that the item is perfect.
@@ -283,7 +283,7 @@ export function RentalEvidenceForm({
                 setFiles(Array.from(event.target.files ?? []))
               }
             />
-            <span className="text-slate-500">
+            <span className="text-muted">
               Up to 8 still photos, 5 MB each, 20 MB total. JPEG, PNG or WebP;
               maximum 4096 × 4096 pixels.
             </span>
@@ -339,7 +339,7 @@ export function RentalEvidenceForm({
             (!meetupChallengeId || !physicalReceipt)) ||
           (action === "inspection" && !decision)
         }
-        className="rounded-xl bg-emerald-700 px-4 py-2 text-white disabled:opacity-50"
+        className="rounded-xl bg-action px-4 py-2 text-white disabled:opacity-50"
       >
         {busy ? "Saving evidence…" : title}
       </button>

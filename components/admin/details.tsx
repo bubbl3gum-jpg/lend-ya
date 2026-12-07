@@ -183,7 +183,7 @@ export async function AdminUserDetail({
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-slate-500">No received reviews.</p>
+            <p className="text-sm text-muted">No received reviews.</p>
           )}
         </AdminPanel>
       </div>
@@ -239,7 +239,7 @@ export async function AdminListingDetail({
           ]}
         />
         {record.categoryDetails ? (
-          <pre className="mt-4 whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-3 text-xs">
+          <pre className="mt-4 whitespace-pre-wrap break-words rounded-xl bg-canvas p-3 text-xs">
             {JSON.stringify(record.categoryDetails, null, 2)}
           </pre>
         ) : null}
@@ -288,7 +288,7 @@ export async function AdminListingDetail({
               )}
             </div>
           ) : (
-            <p className="text-sm text-slate-500">No listing media recorded.</p>
+            <p className="text-sm text-muted">No listing media recorded.</p>
           )}
         </AdminPanel>
       </div>
@@ -316,7 +316,7 @@ export async function AdminListingDetail({
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-slate-500">No reports recorded.</p>
+            <p className="text-sm text-muted">No reports recorded.</p>
           )}
         </AdminPanel>
       </div>

@@ -95,47 +95,47 @@ export function AuthForm({ mode }: AuthFormProps) {
         onSubmit={handleSubmit}
         data-auth-ready={String(ready)}
         aria-busy={!ready || loading}
-        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+        className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-sm"
       >
-        <h2 className="text-2xl font-semibold text-slate-900">
+        <h2 className="text-2xl font-semibold text-ink">
           {mode === "login" ? "Welcome back" : "Create your account"}
         </h2>
 
         {mode === "register" && (
-          <label className="block text-sm font-medium text-slate-700">
+          <label className="block text-sm font-medium text-ink">
             Full name
             <input
               disabled={!ready}
               value={name}
               onChange={(event) => setName(event.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-emerald-500 focus:outline-none"
+              className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
               placeholder="Alex Tan"
               required
             />
           </label>
         )}
 
-        <label className="block text-sm font-medium text-slate-700">
+        <label className="block text-sm font-medium text-ink">
           Email address
           <input
             disabled={!ready}
             type="email"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
-            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
             placeholder="you@example.com"
             required
           />
         </label>
 
-        <label className="block text-sm font-medium text-slate-700">
+        <label className="block text-sm font-medium text-ink">
           Password
           <input
             disabled={!ready}
             type="password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
             placeholder={
               mode === "login" ? "Enter your password" : "At least 8 characters"
             }
@@ -148,7 +148,7 @@ export function AuthForm({ mode }: AuthFormProps) {
         <button
           type="submit"
           disabled={!ready || loading}
-          className="w-full rounded-xl bg-slate-900 px-4 py-3 font-medium text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
+          className="w-full rounded-xl bg-action px-4 py-3 font-medium text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {loading
             ? "Please wait..."
@@ -161,7 +161,7 @@ export function AuthForm({ mode }: AuthFormProps) {
         <div className="mt-4 flex items-center justify-between gap-4 px-1 text-sm">
           <Link
             href="/register"
-            className="font-medium text-emerald-800 underline decoration-emerald-300 underline-offset-4"
+            className="font-medium text-brand underline decoration-emerald-300 underline-offset-4"
           >
             Create an account
           </Link>
@@ -171,7 +171,7 @@ export function AuthForm({ mode }: AuthFormProps) {
               setForgotOpen(true);
               setRecoveryMessage("");
             }}
-            className="font-medium text-slate-600 underline decoration-slate-300 underline-offset-4 hover:text-slate-900"
+            className="font-medium text-muted underline decoration-slate-300 underline-offset-4 hover:text-ink"
           >
             Forgot Password?
           </button>
@@ -190,17 +190,17 @@ export function AuthForm({ mode }: AuthFormProps) {
             role="dialog"
             aria-modal="true"
             aria-labelledby="recovery-title"
-            className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl"
+            className="w-full max-w-md rounded-xl border border-line bg-surface p-6 shadow-xl"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2
                   id="recovery-title"
-                  className="text-xl font-semibold text-slate-900"
+                  className="text-xl font-semibold text-ink"
                 >
                   Recover your account
                 </h2>
-                <p className="mt-2 text-sm text-slate-600">
+                <p className="mt-2 text-sm text-muted">
                   Enter your account email or phone number to request recovery
                   instructions.
                 </p>
@@ -209,13 +209,13 @@ export function AuthForm({ mode }: AuthFormProps) {
                 type="button"
                 onClick={() => setForgotOpen(false)}
                 aria-label="Close recovery dialog"
-                className="rounded-md border border-slate-200 px-2 py-1 text-sm text-slate-600"
+                className="rounded-md border border-line px-2 py-1 text-sm text-muted"
               >
                 Close
               </button>
             </div>
             <form onSubmit={handleRecovery} className="mt-5 space-y-4">
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-ink">
                 Email or phone number
                 <input
                   type="text"
@@ -223,18 +223,18 @@ export function AuthForm({ mode }: AuthFormProps) {
                   value={recoveryContact}
                   onChange={(event) => setRecoveryContact(event.target.value)}
                   required
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2"
+                  className="mt-1 w-full rounded-lg border border-line px-3 py-2"
                 />
               </label>
               <button
                 type="submit"
                 disabled={recoveryLoading}
-                className="w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60"
+                className="w-full rounded-lg bg-action px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60"
               >
                 {recoveryLoading ? "Submitting..." : "Request instructions"}
               </button>
               {recoveryMessage ? (
-                <p role="status" className="text-sm text-slate-600">
+                <p role="status" className="text-sm text-muted">
                   {recoveryMessage}
                 </p>
               ) : null}

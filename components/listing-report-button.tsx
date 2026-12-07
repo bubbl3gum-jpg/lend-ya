@@ -70,16 +70,16 @@ export function ListingReportButton({ listingId }: { listingId: number }) {
   }
 
   return (
-    <div className="mt-3 border-t border-slate-100 pt-3">
+    <div className="mt-3 border-t border-line pt-3">
       {open ? (
         <form onSubmit={submit} className="space-y-2">
-          <label className="block text-xs font-medium text-slate-700">
+          <label className="block text-xs font-medium text-ink">
             {t("report.reason")}
             <select
               aria-label={t("report.reason")}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm"
+              className="mt-1 w-full rounded-lg border border-line px-2 py-1.5 text-sm"
             >
               {reportReasons.map((entry) => (
                 <option key={entry} value={entry}>
@@ -95,7 +95,7 @@ export function ListingReportButton({ listingId }: { listingId: number }) {
             rows={2}
             aria-label={t("report.details")}
             placeholder={t("report.details")}
-            className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm"
+            className="w-full rounded-lg border border-line px-2 py-1.5 text-sm"
           />
           <div className="flex items-center gap-2">
             <button
@@ -108,7 +108,7 @@ export function ListingReportButton({ listingId }: { listingId: number }) {
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700"
+              className="rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink"
             >
               {t("report.cancel")}
             </button>
@@ -121,16 +121,16 @@ export function ListingReportButton({ listingId }: { listingId: number }) {
             setOpen(true);
             setMessage("");
           }}
-          className="text-sm font-medium text-slate-600 underline decoration-slate-300 underline-offset-2 hover:text-rose-700"
+          className="text-sm font-medium text-muted underline decoration-slate-300 underline-offset-2 hover:text-rose-700"
         >
           {t("report.open")}
         </button>
       )}
       {message ? (
-        <p className="mt-2 text-xs text-slate-600">
+        <p className="mt-2 text-xs text-muted">
           {loginRequired ? (
             <Link
-              className="font-medium text-emerald-700 underline"
+              className="font-medium text-brand underline"
               href="/login"
             >
               {t("report.login")}

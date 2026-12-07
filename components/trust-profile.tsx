@@ -10,14 +10,14 @@ export function TrustProfile({ profile }: { profile: TrustProfileData }) {
     <div className="space-y-6">
       <header>
         <h1 className="text-4xl font-semibold">{profile.name}</h1>
-        <p className="mt-2 text-emerald-800">
+        <p className="mt-2 text-brand">
           {profile.identityVerified
             ? "✓ Identity verified"
             : "Identity not verified"}
         </p>
         <p>Member since {profile.memberSince.slice(0, 10)}</p>
       </header>
-      <section className="rounded-2xl border bg-emerald-50 p-6">
+      <section className="rounded-2xl border bg-wash p-6">
         <h2 className="text-xl font-semibold">Lend Ya trust record</h2>
         <p className="my-2 text-3xl">
           {profile.trustScore === null
@@ -42,7 +42,7 @@ export function TrustProfile({ profile }: { profile: TrustProfileData }) {
             aria-selected={role === r}
             aria-controls="track-record"
             onClick={() => setRole(r)}
-            className={`rounded-xl px-4 py-3 ${role === r ? "bg-slate-900 text-white" : "bg-slate-100"}`}
+            className={`rounded-xl px-4 py-3 ${role === r ? "bg-action text-white" : "bg-wash"}`}
           >
             {r === "renter" ? "Renter track record" : "Owner track record"}
           </button>
@@ -72,8 +72,8 @@ export function TrustProfile({ profile }: { profile: TrustProfileData }) {
           ],
           ["Listing accuracy", "Not yet assessed"],
         ].map(([label, value]) => (
-          <div key={label} className="rounded-xl border bg-white p-5">
-            <p className="text-sm text-slate-600">{label}</p>
+          <div key={label} className="rounded-xl border bg-surface p-5">
+            <p className="text-sm text-muted">{label}</p>
             <p className="mt-2 text-xl font-semibold">{value}</p>
           </div>
         ))}
@@ -94,7 +94,7 @@ export function TrustProfile({ profile }: { profile: TrustProfileData }) {
             not assign fault
           </li>
         </ul>
-        <p className="mt-3 text-sm text-slate-600">
+        <p className="mt-3 text-sm text-muted">
           Timeliness uses the submitted handoff or return time only after the
           other party confirms. Open disputes are withheld. Empty evidence is
           never treated as a perfect rate.

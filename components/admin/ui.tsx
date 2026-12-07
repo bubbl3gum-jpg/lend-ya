@@ -19,14 +19,14 @@ export function AdminTitle({
   return (
     <div className="mb-8 min-w-0 break-words">
       <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
-      <p className="mt-2 max-w-3xl text-sm text-slate-600">{description}</p>
+      <p className="mt-2 max-w-3xl text-sm text-muted">{description}</p>
     </div>
   );
 }
 export function StatusBadge({ status }: { status: string }) {
   return (
     <span
-      className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${["ACTIVE", "COMPLETED", "ADMIN"].includes(status) ? "bg-emerald-100 text-emerald-900" : ["DISPUTED", "CANCELLED", "INACTIVE", "SUSPENDED"].includes(status) ? "bg-rose-100 text-rose-900" : "bg-slate-100 text-slate-700"}`}
+      className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${["ACTIVE", "COMPLETED", "ADMIN"].includes(status) ? "bg-emerald-100 text-emerald-900" : ["DISPUTED", "CANCELLED", "INACTIVE", "SUSPENDED"].includes(status) ? "bg-rose-100 text-rose-900" : "bg-wash text-ink"}`}
     >
       {status.replaceAll("_", " ")}
     </span>
@@ -40,7 +40,7 @@ export function AdminPanel({
   children: ReactNode;
 }) {
   return (
-    <section className="min-w-0 break-words rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <section className="min-w-0 break-words rounded-2xl border border-line bg-surface p-5 shadow-sm">
       <h2 className="mb-4 text-lg font-semibold">{title}</h2>
       {children}
     </section>
@@ -55,7 +55,7 @@ export function DetailFields({
     <dl className="grid min-w-0 gap-4 sm:grid-cols-2">
       {fields.map(([label, value]) => (
         <div key={label} className="min-w-0 break-words">
-          <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
+          <dt className="text-xs font-medium uppercase tracking-wide text-muted">
             {label}
           </dt>
           <dd className="mt-1 whitespace-pre-wrap text-sm">
@@ -82,11 +82,11 @@ export function AdminTable({
       tabIndex={0}
       role="region"
       aria-label={title}
-      className="max-w-full overflow-x-auto rounded-2xl border border-slate-200 bg-white"
+      className="max-w-full overflow-x-auto rounded-2xl border border-line bg-surface"
     >
       <table className="w-full whitespace-nowrap text-left text-sm">
         <caption className="sr-only">{title}</caption>
-        <thead className="bg-slate-100 text-xs uppercase tracking-wide text-slate-600">
+        <thead className="bg-wash text-xs uppercase tracking-wide text-muted">
           <tr>
             {headers.map((header) => (
               <th key={header} scope="col" className="px-4 py-3">
@@ -100,7 +100,7 @@ export function AdminTable({
             rows.map((row) => (
               <tr
                 key={row.id}
-                className="border-t border-slate-100 hover:bg-slate-50"
+                className="border-t border-line hover:bg-canvas"
               >
                 {row.cells.map((cell, index) => (
                   <td key={index} className="px-4 py-4">
@@ -113,7 +113,7 @@ export function AdminTable({
             <tr>
               <td
                 colSpan={headers.length}
-                className="px-4 py-10 text-center text-slate-500"
+                className="px-4 py-10 text-center text-muted"
               >
                 {empty}
               </td>
@@ -135,7 +135,7 @@ export function AdminRecordLink({
 }) {
   return (
     <Link
-      className="font-medium text-emerald-800 underline decoration-emerald-200 underline-offset-4"
+      className="font-medium text-brand underline decoration-emerald-200 underline-offset-4"
       href={`/admin/${kind}/${id}`}
     >
       {children}

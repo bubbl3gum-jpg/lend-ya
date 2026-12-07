@@ -1,6 +1,6 @@
 export default function LoadingWorkbench() {
   return (
-    <p role="status" className="rounded-xl border bg-white p-6 text-slate-600">
+    <p role="status" className="rounded-xl border bg-surface p-6 text-muted">
       Loading operations queues…
     </p>
   );

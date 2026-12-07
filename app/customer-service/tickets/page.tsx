@@ -36,7 +36,7 @@ export default async function Page({
         {data.items.map((t) => (
           <li key={t.id} className="min-w-0 break-words py-4">
             <Link
-              className="font-semibold text-emerald-800 underline"
+              className="font-semibold text-brand underline"
               href={`/customer-service/tickets/${t.id}`}
             >
               {t.subject}
@@ -44,8 +44,8 @@ export default async function Page({
             <p className="mt-2 text-sm">
               {t.currentState} · {t.categoryCode}
             </p>
-            <p className="text-sm text-slate-600">{adminDate(t.createdAt)}</p>
-            <p className="text-xs text-slate-500">Reference {t.id}</p>
+            <p className="text-sm text-muted">{adminDate(t.createdAt)}</p>
+            <p className="text-xs text-muted">Reference {t.id}</p>
           </li>
         ))}
       </ol>

@@ -84,20 +84,20 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+      className="space-y-5 rounded-xl border border-line bg-surface p-5 shadow-sm"
     >
       <div className="grid gap-5 md:grid-cols-2">
-        <label className="block text-sm font-medium text-slate-700 md:col-span-2">
+        <label className="block text-sm font-medium text-ink md:col-span-2">
           Listing title
           <input
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
             required
           />
         </label>
 
-        <label className="block text-sm font-medium text-slate-700">
+        <label className="block text-sm font-medium text-ink">
           Category
           <select
             value={category}
@@ -105,7 +105,7 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
               setCategory(event.target.value as ListingCategory);
               setCategoryDetails({});
             }}
-            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 focus:border-emerald-500 focus:outline-none"
           >
             {listingCategories.map((entry) => (
               <option key={entry}>{entry}</option>
@@ -113,7 +113,7 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
           </select>
         </label>
 
-        <label className="block text-sm font-medium text-slate-700">
+        <label className="block text-sm font-medium text-ink">
           Price
           <input
             type="number"
@@ -121,12 +121,12 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
             step="0.01"
             value={price}
             onChange={(event) => setPrice(event.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
             required
           />
         </label>
 
-        <label className="block text-sm font-medium text-slate-700">
+        <label className="block text-sm font-medium text-ink">
           Deposit
           <input
             type="number"
@@ -134,31 +134,31 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
             step="0.01"
             value={deposit}
             onChange={(event) => setDeposit(event.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
           />
         </label>
 
-        <label className="block text-sm font-medium text-slate-700 md:col-span-2">
+        <label className="block text-sm font-medium text-ink md:col-span-2">
           Condition
           <input
             value={condition}
             onChange={(event) => setCondition(event.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
             required
           />
         </label>
 
-        <label className="block text-sm font-medium text-slate-700 md:col-span-2">
+        <label className="block text-sm font-medium text-ink md:col-span-2">
           Description
           <textarea
             value={description}
             onChange={(event) => setDescription(event.target.value)}
             rows={5}
             placeholder="Describe the item's condition, age, size and dimensions, included accessories, and technical specifications. Mention any wear or limitations a renter should know about."
-            className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
             required
           />
-          <span className="mt-1 block text-xs font-normal text-slate-500">
+          <span className="mt-1 block text-xs font-normal text-muted">
             Include condition, age, dimensions, accessories, and technical
             specifications where relevant.
           </span>
@@ -169,7 +169,7 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
         {categoryDetailFields[category].map((field) => (
           <label
             key={field.key}
-            className="block text-sm font-medium text-slate-700"
+            className="block text-sm font-medium text-ink"
           >
             {field.label}
             <input
@@ -182,14 +182,14 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
               }
               maxLength={180}
               placeholder={field.placeholder}
-              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2"
+              className="mt-1 w-full rounded-lg border border-line px-3 py-2"
             />
           </label>
         ))}
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <label className="block text-sm font-medium text-slate-700">
+        <label className="block text-sm font-medium text-ink">
           Item photos <span className="text-rose-700">Required</span>
           <input
             type="file"
@@ -199,27 +199,27 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
             onChange={(event) =>
               setPhotos(Array.from(event.target.files ?? []))
             }
-            className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-emerald-100 file:px-3 file:py-1.5 file:font-medium file:text-emerald-900"
+            className="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-emerald-100 file:px-3 file:py-1.5 file:font-medium file:text-emerald-900"
           />
-          <span className="mt-1 block text-xs font-normal text-slate-500">
+          <span className="mt-1 block text-xs font-normal text-muted">
             JPEG, PNG, or WebP. Up to 8 photos, 10 MB each.
           </span>
           {photos.length > 0 ? (
-            <span className="mt-1 block text-xs font-normal text-slate-600">
+            <span className="mt-1 block text-xs font-normal text-muted">
               {photos.length} photo{photos.length === 1 ? "" : "s"} selected
             </span>
           ) : null}
         </label>
-        <label className="block text-sm font-medium text-slate-700">
+        <label className="block text-sm font-medium text-ink">
           Item video{" "}
-          <span className="font-normal text-slate-500">Optional</span>
+          <span className="font-normal text-muted">Optional</span>
           <input
             type="file"
             accept="video/mp4,video/webm"
             onChange={(event) => setVideo(event.target.files?.[0] ?? null)}
-            className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:font-medium file:text-slate-800"
+            className="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-wash file:px-3 file:py-1.5 file:font-medium file:text-ink"
           />
-          <span className="mt-1 block text-xs font-normal text-slate-500">
+          <span className="mt-1 block text-xs font-normal text-muted">
             MP4 or WebM, up to 30 MB.
           </span>
         </label>

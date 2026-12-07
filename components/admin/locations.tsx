@@ -44,8 +44,8 @@ export function AdminLocationsWorkspace({
         title="MRT Locations"
         description="Explore authoritative Taipei MRT stations and recorded eligibility for new listing and booking station choices. This workspace is read-only; it does not report live service or station safety."
       />
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-white p-5">
-        <p className="text-sm text-slate-600">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-surface p-5">
+        <p className="text-sm text-muted">
           Catalogue: {data.sourceStatus}
           {data.catalogueAsOf ? ` · ${data.catalogueAsOf}` : ""}. Station
           controls: read-only.
@@ -58,7 +58,7 @@ export function AdminLocationsWorkspace({
             Development Geofencing Test Lab
           </Link>
         ) : (
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-muted">
             Development Test Lab unavailable in this environment or for this
             tester.
           </p>
@@ -109,7 +109,7 @@ export function AdminLocationsWorkspace({
       </AdminPanel>
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <AdminPanel title="Official network schematic">
-          <p className="mb-4 text-sm text-slate-600">
+          <p className="mb-4 text-sm text-muted">
             Map selection explores station details. It does not select a listing
             or booking station. Lines and walking transfers follow the official
             catalogue; this schematic is not a geofence map.
@@ -129,25 +129,25 @@ export function AdminLocationsWorkspace({
               <h3 className="text-xl font-semibold">
                 {station.nameEn} · {station.nameZh}
               </h3>
-              <p className="text-sm text-slate-600">
+              <p className="text-sm text-muted">
                 Canonical ID: <span className="break-all">{station.id}</span>
               </p>
               <div className="flex flex-wrap gap-2">
                 {Object.entries(station.codes).map(([id, code]) => (
                   <span
                     key={id}
-                    className="rounded-full bg-slate-100 px-3 py-1 text-sm"
+                    className="rounded-full bg-wash px-3 py-1 text-sm"
                   >
                     {code} · {data.lines.find((l) => l.id === id)?.name ?? id}
                   </span>
                 ))}
               </div>
-              <p className="rounded-lg bg-slate-50 p-3 text-sm">
+              <p className="rounded-lg bg-canvas p-3 text-sm">
                 {station.operational === null
                   ? "Operational flag: not recorded (station not mapped in database)."
                   : `Persisted operational flag: ${String(station.operational)}. ${station.operational ? "Global policy permits this station for new listing/booking choices." : "Global policy prevents this station for new listing/booking choices."}`}
               </p>
-              <p className="text-sm text-slate-600">
+              <p className="text-sm text-muted">
                 {station.latitude === null || station.longitude === null
                   ? "Validated station coordinates are unavailable. Genuine station GPS checks cannot verify arrival from missing coordinates."
                   : "Validated station coordinates are available in the official catalogue snapshot."}
@@ -159,23 +159,23 @@ export function AdminLocationsWorkspace({
               </p>
               <dl className="grid grid-cols-2 gap-3 text-sm">
                 <div>
-                  <dt className="text-slate-500">Station geofence radius</dt>
+                  <dt className="text-muted">Station geofence radius</dt>
                   <dd>{station.policy.radiusMeters} m</dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Maximum accuracy error</dt>
+                  <dt className="text-muted">Maximum accuracy error</dt>
                   <dd>{station.policy.maxAccuracyMeters} m</dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Sample freshness</dt>
+                  <dt className="text-muted">Sample freshness</dt>
                   <dd>{station.policy.freshnessMs / 1000} seconds</dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Persisted station ID</dt>
+                  <dt className="text-muted">Persisted station ID</dt>
                   <dd>{station.databaseId ?? "Not recorded"}</dd>
                 </div>
               </dl>
-              <p className="text-sm text-slate-600">
+              <p className="text-sm text-muted">
                 Closure reasons, safety incidents and suspension/review history
                 are not recorded by the current station model. Suspension,
                 restoration and geofencing edits are unavailable pending a
@@ -196,7 +196,7 @@ export function AdminLocationsWorkspace({
         </AdminPanel>
       </div>
       <AdminPanel title="Station directory">
-        <p className="mb-4 text-sm text-slate-600">
+        <p className="mb-4 text-sm text-muted">
           {visible.length} matching catalogue stations. Interchanges appear once
           with all of their line codes.
         </p>
@@ -209,12 +209,12 @@ export function AdminLocationsWorkspace({
                 <button
                   onClick={() => setSelected(s.id)}
                   aria-pressed={selected === s.id}
-                  className={`h-full w-full rounded-xl border p-4 text-left text-sm ${selected === s.id ? "border-emerald-600 bg-emerald-50" : "border-slate-200 hover:bg-slate-50"}`}
+                  className={`h-full w-full rounded-xl border p-4 text-left text-sm ${selected === s.id ? "border-emerald-600 bg-wash" : "border-line hover:bg-canvas"}`}
                 >
                   <span className="block font-medium">
                     {s.nameEn} · {s.nameZh}
                   </span>
-                  <span className="mt-1 block text-xs text-slate-500">
+                  <span className="mt-1 block text-xs text-muted">
                     {Object.values(s.codes).join(" / ")}
                   </span>
                   <span className="mt-2 block text-xs">

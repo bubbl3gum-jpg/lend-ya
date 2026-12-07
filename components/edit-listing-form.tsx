@@ -38,7 +38,7 @@ export function EditListingForm({
       : {};
   return (
     <form
-      className="grid min-w-0 gap-4 rounded-xl bg-white p-6"
+      className="grid min-w-0 gap-4 rounded-xl bg-surface p-6"
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
@@ -156,7 +156,7 @@ export function EditListingForm({
           {error}
         </p>
       ) : null}
-      <button disabled={busy} className="rounded bg-emerald-700 p-3 text-white">
+      <button disabled={busy} className="rounded bg-action p-3 text-white">
         {busy ? "Saving…" : "Save listing"}
       </button>
     </form>

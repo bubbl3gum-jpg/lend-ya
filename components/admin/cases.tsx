@@ -67,7 +67,7 @@ export async function AdminCaseDirectory({
         }
       />
       <form
-        className="mb-6 grid min-w-0 gap-3 rounded-2xl border bg-white p-4 sm:grid-cols-2 lg:grid-cols-4"
+        className="mb-6 grid min-w-0 gap-3 rounded-2xl border bg-surface p-4 sm:grid-cols-2 lg:grid-cols-4"
         action={`/admin/${kind}`}
       >
         <label className="grid min-w-0 gap-1 text-sm">
@@ -152,7 +152,7 @@ export async function AdminCaseDirectory({
             className="min-w-0 rounded-lg border p-2"
           />
         </label>
-        <button className="self-end justify-self-start rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">
+        <button className="self-end justify-self-start rounded-lg bg-action px-4 py-2 text-sm text-white">
           Apply filters
         </button>
       </form>
@@ -528,6 +528,6 @@ export async function AdminCaseDetail({
   );
 }
 export async function CaseHistory({ type, id, searchParams }: { type: "USER" | "LISTING" | "REPORT" | "DISPUTE"; id: number; searchParams?: Promise<SearchParams> }) {
-  if (type === "USER" || type === "LISTING") return <p className="mt-5 text-sm"><Link className="underline text-emerald-800" href={`/admin/audit-logs?targetType=${type}&targetId=${id}`}>View decision history and reasons</Link></p>;
+  if (type === "USER" || type === "LISTING") return <p className="mt-5 text-sm"><Link className="underline text-brand" href={`/admin/audit-logs?targetType=${type}&targetId=${id}`}>View decision history and reasons</Link></p>;
   return <CaseHistoryPreview kind={type} id={id} searchParams={searchParams ?? Promise.resolve({})}/>;
 }

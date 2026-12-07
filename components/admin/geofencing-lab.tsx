@@ -26,7 +26,7 @@ type Result = {
   arrivalVerified: false;
 };
 const button =
-  "rounded-lg bg-emerald-700 px-4 py-2 text-sm text-white disabled:opacity-50";
+  "rounded-lg bg-action px-4 py-2 text-sm text-white disabled:opacity-50";
 export function GeofencingLab({
   data,
   initialStation = "",
@@ -292,7 +292,7 @@ export function GeofencingLab({
             Revoke and clear
           </button>
         </div>
-        <p className="mt-4 text-sm text-slate-600">
+        <p className="mt-4 text-sm text-muted">
           {lab
             ? `Browser-bound Lab expires ${new Date(lab.expiresAt).toLocaleString("en-US", { timeZone: "Asia/Taipei" })} (Asia/Taipei).`
             : "No active consented Lab."}{" "}
@@ -359,7 +359,7 @@ export function GeofencingLab({
               Use station centre
             </button>
           </div>
-          <p className="mt-4 text-xs text-slate-500">
+          <p className="mt-4 text-xs text-muted">
             No coordinates enter application logs, audit content, URLs or
             browser storage. A worker restart loses temporary state and fails
             closed. Audit records contain only the action, public station
@@ -385,7 +385,7 @@ export function GeofencingLab({
               <dd>Distance + accuracy ≤ radius</dd>
             </div>
           </dl>
-          <p className="mt-4 text-sm text-slate-600">
+          <p className="mt-4 text-sm text-muted">
             Interchange radii and server overrides come from the existing meetup
             location policy. The Lab cannot edit them. Persisted operational
             status does not imply a live closure feed or permission to choose a
@@ -394,7 +394,7 @@ export function GeofencingLab({
         </AdminPanel>
       </div>
       <AdminPanel title="North-up geographic boundary plot">
-        <p className="mb-4 text-sm text-slate-600">
+        <p className="mb-4 text-sm text-muted">
           Local metric visualization with no external map tiles. The circle is
           the current station/temporary geofence. Pointer selection is
           synthetic; coordinates stay temporary. Use the station directory for
@@ -437,7 +437,7 @@ export function GeofencingLab({
             role="img"
             aria-label="Geographic geofence plot"
             viewBox="0 0 440 440"
-            className="mx-auto w-full max-w-xl rounded-xl border bg-slate-50"
+            className="mx-auto w-full max-w-xl rounded-xl border bg-canvas"
             onClick={(e) => {
               if (!lab || !consent || busy) return;
               const box = e.currentTarget.getBoundingClientRect(),
@@ -616,7 +616,7 @@ export function GeofencingLab({
         </section>
       ) : null}
       {notice ? (
-        <p role="status" className="rounded-xl bg-slate-100 p-4 text-sm">
+        <p role="status" className="rounded-xl bg-wash p-4 text-sm">
           {notice}
         </p>
       ) : null}

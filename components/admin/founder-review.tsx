@@ -37,7 +37,7 @@ export function FounderReview({ endpoint, decision, slot }: { endpoint: string; 
       <div className="flex flex-wrap gap-3">
         {!approved && <button value="APPROVE" className="rounded-lg border px-3 py-2">Approve this revision</button>}
         <button value="REJECT" className="rounded-lg border px-3 py-2">{approved ? "Withdraw approval" : "Reject this revision"}</button>
-        {decision.state==="READY" && <button value="EXECUTE" formNoValidate className="rounded-lg bg-slate-900 px-3 py-2 text-white">Execute approved decision</button>}
+        {decision.state==="READY" && <button value="EXECUTE" formNoValidate className="rounded-lg bg-action px-3 py-2 text-white">Execute approved decision</button>}
       </div>
     </fieldset>
     <p role="status">{message}</p>

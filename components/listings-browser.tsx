@@ -53,24 +53,24 @@ export function ListingsBrowser({
         <legend className="sr-only">{t("browse.filters")}</legend>
       <div
         id="marketplace-filters"
-        className="mb-6 grid gap-3 rounded-xl border border-slate-200 bg-white p-4 md:grid-cols-2 xl:grid-cols-[minmax(16rem,1fr)_repeat(3,minmax(10rem,0.7fr))]"
+        className="mb-6 grid gap-3 rounded-xl border border-line bg-surface p-4 md:grid-cols-2 xl:grid-cols-[minmax(16rem,1fr)_repeat(3,minmax(10rem,0.7fr))]"
       >
-        <label className="text-sm font-medium text-slate-700">
+        <label className="text-sm font-medium text-ink">
           {t("browse.search")}
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t("browse.placeholder")}
-            className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2"
+            className="mt-1 w-full rounded-lg border border-line px-3 py-2"
           />
         </label>
-        <label className="text-sm font-medium text-slate-700">
+        <label className="text-sm font-medium text-ink">
           {t("browse.category")}
           <select
             aria-label={t("browse.category")}
             value={category}
             onChange={(event) => setCategory(event.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2"
+            className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2"
           >
             <option value="ALL">{t("browse.allCategories")}</option>
             {categories.map((entry) => (
@@ -80,13 +80,13 @@ export function ListingsBrowser({
             ))}
           </select>
         </label>
-        <label className="text-sm font-medium text-slate-700">
+        <label className="text-sm font-medium text-ink">
           {t("browse.status")}
           <select
             aria-label={t("browse.status")}
             value={status}
             onChange={(event) => setStatus(event.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2"
+            className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2"
           >
             <option value="ALL">{t("browse.allStatuses")}</option>
             <option value="AVAILABLE">{t("listing.available")}</option>
@@ -94,13 +94,13 @@ export function ListingsBrowser({
             <option value="FLAGGED">{t("listing.flagged")}</option>
           </select>
         </label>
-        <label className="text-sm font-medium text-slate-700">
+        <label className="text-sm font-medium text-ink">
           {t("browse.station")}
           <select
             aria-label={t("browse.station")}
             value={station}
             onChange={(event) => setStation(event.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2"
+            className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2"
           >
             <option value="ALL">{t("browse.allStations")}</option>
             {stations.map((entry) => (
@@ -111,8 +111,8 @@ export function ListingsBrowser({
       </div>
 
       </fieldset>
-      {!ready ? <p className="mb-4 text-sm text-slate-600" role="status">{t("browse.preparing")}</p> : null}
-      <p className="mb-4 text-sm text-slate-600" aria-live="polite">
+      {!ready ? <p className="mb-4 text-sm text-muted" role="status">{t("browse.preparing")}</p> : null}
+      <p className="mb-4 text-sm text-muted" aria-live="polite">
         {t(filtered.length === 1 ? "browse.countOne" : "browse.countMany", {
           count: formatNumber(locale, filtered.length),
         })}
@@ -124,7 +124,7 @@ export function ListingsBrowser({
           ))}
         </div>
       ) : (
-        <p className="border-t border-slate-200 py-8 text-slate-600">
+        <p className="border-t border-line py-8 text-muted">
           {t("browse.empty")}
         </p>
       )}

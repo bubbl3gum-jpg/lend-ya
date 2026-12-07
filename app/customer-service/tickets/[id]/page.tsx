@@ -71,7 +71,7 @@ export default async function Page({
           </div>
         ) : null}
       </dl>
-      {channelCandidate?<Link className="mt-6 inline-block text-emerald-800 underline" href={`/customer-service/tickets/${t.id}/channel`}>Requester-only test channel</Link>:null}
+      {channelCandidate?<Link className="mt-6 inline-block text-brand underline" href={`/customer-service/tickets/${t.id}/channel`}>Requester-only test channel</Link>:null}
       <h2 className="mt-6 text-lg font-semibold">Recorded ticket history</h2>
       <ol>
         {t.events.map((e) => (
@@ -80,7 +80,7 @@ export default async function Page({
           </li>
         ))}
       </ol>
-      <p className="mt-5 text-sm text-slate-600">
+      <p className="mt-5 text-sm text-muted">
         A ticket does not confirm physical return, accept inspection or resolve
         an existing dispute. Future staff workflows are not enabled.
       </p>

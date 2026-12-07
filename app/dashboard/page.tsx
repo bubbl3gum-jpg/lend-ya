@@ -70,11 +70,11 @@ export default async function DashboardPage() {
     },
   });
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-900">
+    <main className="min-h-screen bg-canvas text-ink">
       <SiteHeader />
       <div className="mx-auto max-w-6xl px-6 py-12">
         {reports.length ? (
-          <section className="mb-6 rounded-xl border bg-white p-5">
+          <section className="mb-6 rounded-xl border bg-surface p-5">
             <h2 className="font-semibold">Listing reports · latest 50</h2>
             <ul className="mt-3 space-y-2 text-sm">
               {reports.map((report) => (
@@ -93,22 +93,22 @@ export default async function DashboardPage() {
         ) : null}
         <div className="mb-8 flex items-center justify-between gap-4">
           <div>
-            <p className="text-sm font-medium uppercase tracking-[0.2em] text-emerald-600">
+            <p className="text-sm font-medium uppercase tracking-[0.2em] text-brand">
               Dashboard
             </p>
-            <h1 className="mt-2 text-4xl font-semibold text-slate-900">
+            <h1 className="mt-2 text-4xl font-semibold text-ink">
               Welcome, {currentUser.name}
             </h1>
           </div>
           <Link
             href="/listings/new"
-            className="rounded-xl bg-slate-900 px-4 py-3 text-sm font-medium text-white"
+            className="rounded-xl bg-action px-4 py-3 text-sm font-medium text-white"
           >
             New listing
           </Link>
         </div>
 
-        <div className="mb-6 flex flex-wrap gap-4 rounded-2xl bg-emerald-50 p-5">
+        <div className="mb-6 flex flex-wrap gap-4 rounded-2xl bg-wash p-5">
           <Link href="/account">Account settings</Link>
           <Link href={`/profile/${currentUser.id}`}>
             My public trust profile
@@ -121,24 +121,24 @@ export default async function DashboardPage() {
         <div className="grid gap-8 lg:grid-cols-2">
           <section
             id="listings"
-            className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
+            className="rounded-3xl border border-line bg-surface p-6 shadow-sm"
           >
-            <h2 className="text-xl font-semibold text-slate-900">
+            <h2 className="text-xl font-semibold text-ink">
               My listings
             </h2>
             <div className="mt-4 space-y-3">
               {listings.length === 0 ? (
-                <p className="text-sm text-slate-600">No listings yet.</p>
+                <p className="text-sm text-muted">No listings yet.</p>
               ) : (
                 listings.map((listing) => (
                   <div
                     key={listing.id}
-                    className="flex items-center justify-between rounded-2xl border border-slate-200 p-3"
+                    className="flex items-center justify-between rounded-2xl border border-line p-3"
                   >
                     <div>
                       <Link
                         href={`/listings/${listing.id}`}
-                        className="font-medium text-slate-900 underline"
+                        className="font-medium text-ink underline"
                       >
                         {listing.title}
                       </Link>
@@ -146,14 +146,14 @@ export default async function DashboardPage() {
                         id={listing.id}
                         title={listing.title}
                       />
-                      <p className="text-sm text-slate-600">
+                      <p className="text-sm text-muted">
                         {listing.status}
                         {listing.adminRestricted
                           ? " · Restricted by administration"
                           : ""}
                       </p>
                     </div>
-                    <span className="text-sm font-medium text-slate-700">
+                    <span className="text-sm font-medium text-ink">
                       {formatPrice(listing.price)}
                     </span>
                   </div>

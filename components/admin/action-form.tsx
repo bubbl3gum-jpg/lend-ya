@@ -31,7 +31,7 @@ export function AdminActionForm({
   return (
     <section className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5">
       <h2 className="text-lg font-semibold">{title}</h2>
-      <p className="mt-2 text-sm text-slate-700">
+      <p className="mt-2 text-sm text-ink">
         {dispute ? "A proposal records the exact finding, outcome and reason for independent review." : "This decision is persisted with your identity, time and required reason."}
         Existing evidence remains intact.
       </p>
@@ -92,7 +92,7 @@ export function AdminActionForm({
             name={field}
             required
             disabled={busy}
-            className="min-w-0 max-w-full rounded-lg border bg-white p-2"
+            className="min-w-0 max-w-full rounded-lg border bg-surface p-2"
           >
             {options.map((o) => (
               <option key={o.value} value={o.value}>
@@ -108,7 +108,7 @@ export function AdminActionForm({
               <select
                 name="outcome"
                 required
-                className="min-w-0 max-w-full rounded-lg border bg-white p-2"
+                className="min-w-0 max-w-full rounded-lg border bg-surface p-2"
               >
                 <option value="CONTINUE_RETURN">
                   Await return · no return record exists
@@ -131,7 +131,7 @@ export function AdminActionForm({
               <textarea
                 name="adminNotes"
                 maxLength={2000}
-                className="min-w-0 rounded-lg border bg-white p-2"
+                className="min-w-0 rounded-lg border bg-surface p-2"
               />
             </label>
           </>
@@ -145,12 +145,12 @@ export function AdminActionForm({
             required
             minLength={1}
             maxLength={2000}
-            className="min-w-0 rounded-lg border bg-white p-2"
+            className="min-w-0 rounded-lg border bg-surface p-2"
           />
         </label>
         <button
           disabled={!ready || busy}
-          className="justify-self-start rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          className="justify-self-start rounded-lg bg-action px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
         >
           {busy ? "Saving…" : dispute ? "Create decision revision" : "Confirm decision"}
         </button>
@@ -159,7 +159,7 @@ export function AdminActionForm({
       {message ? (
         <p
           role={error ? "alert" : "status"}
-          className={`mt-3 break-words text-sm ${error ? "text-rose-800" : "text-emerald-800"}`}
+          className={`mt-3 break-words text-sm ${error ? "text-rose-800" : "text-brand"}`}
         >
           {message}
         </p>

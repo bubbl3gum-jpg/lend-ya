@@ -160,30 +160,30 @@ export default async function BookingPage({
   const physicalStage = ["PENDING","CONFIRMED","HANDOFF_PENDING"].includes(booking.status)
     ? booking.status : returnPhase(custody) ?? (custody.receivedAt ? "RECEIVED" : "UNAVAILABLE");
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-900">
+    <main className="min-h-screen bg-canvas text-ink">
       <SiteHeader />
       <div className="mx-auto max-w-4xl px-6 py-12">
         <div className="mb-6">
           {inspectionEnabled() && <p><Link href="/dev/inspection">Open development inspection register (non-submitting)</Link></p>}
           <Link
             href="/dashboard"
-            className="text-sm font-medium text-slate-600"
+            className="text-sm font-medium text-muted"
           >
             ← Back to dashboard
           </Link>
         </div>
 
-        <div className="min-w-0 break-words rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="min-w-0 break-words rounded-3xl border border-line bg-surface p-6 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <p className="text-xs uppercase tracking-[0.18em] text-emerald-600">
+              <p className="text-xs uppercase tracking-[0.18em] text-brand">
                 Booking
               </p>
-              <h1 className="mt-2 text-3xl font-semibold text-slate-900">
+              <h1 className="mt-2 text-3xl font-semibold text-ink">
                 {booking.listing.title}
               </h1>
             </div>
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-medium text-slate-700">
+            <span className="rounded-full bg-wash px-3 py-1 text-sm font-medium text-ink">
               {booking.status}
             </span>
           </div>
@@ -206,15 +206,15 @@ export default async function BookingPage({
           </div>
 
           <div className="mt-6 grid gap-6 md:grid-cols-2">
-            <div className="space-y-4 text-sm text-slate-600">
+            <div className="space-y-4 text-sm text-muted">
               <div>
-                <p className="font-medium text-slate-900">Dates</p>
+                <p className="font-medium text-ink">Dates</p>
                 <p>
                   {formatDate(booking.startAt)} → {formatDate(booking.endAt)}
                 </p>
               </div>
               <div>
-                <p className="font-medium text-slate-900">Meeting station</p>
+                <p className="font-medium text-ink">Meeting station</p>
                 <p>
                   {stationLabel(booking.meetingStation)}
                   <span className="mt-2 block text-xs">
@@ -224,7 +224,7 @@ export default async function BookingPage({
                 </p>
               </div>
               <div>
-                <p className="font-medium text-slate-900">Total price</p>
+                <p className="font-medium text-ink">Total price</p>
                 <p>{formatPrice(booking.totalPrice)}</p>
                 <p>
                   {rentalDays(booking.startAt, booking.endAt)} billable days
@@ -234,16 +234,16 @@ export default async function BookingPage({
                 </p>
               </div>
               <div>
-                <p className="font-medium text-slate-900">Deposit</p>
+                <p className="font-medium text-ink">Deposit</p>
                 <p>
                   {booking.deposit ? formatPrice(booking.deposit) : "$0.00"}
                 </p>
               </div>
             </div>
 
-            <div className="space-y-4 text-sm text-slate-600">
+            <div className="space-y-4 text-sm text-muted">
               <div>
-                <p className="font-medium text-slate-900">Owner</p>
+                <p className="font-medium text-ink">Owner</p>
                 <Link
                   href={`/profile/${booking.ownerId}`}
                   className="underline"
@@ -252,7 +252,7 @@ export default async function BookingPage({
                 </Link>
               </div>
               <div>
-                <p className="font-medium text-slate-900">Renter</p>
+                <p className="font-medium text-ink">Renter</p>
                 <Link
                   href={`/profile/${booking.renterId}`}
                   className="underline"
@@ -261,7 +261,7 @@ export default async function BookingPage({
                 </Link>
               </div>
               <div>
-                <p className="font-medium text-slate-900">Notes</p>
+                <p className="font-medium text-ink">Notes</p>
                 <p>{booking.notes || "No notes provided."}</p>
               </div>
             </div>
@@ -274,7 +274,7 @@ export default async function BookingPage({
               at {formatDate(booking.cancelledAt)}: {booking.cancellationReason}
             </p>
           ) : null}
-          <section className="mt-8 space-y-4 border-t border-slate-200 pt-6">
+          <section className="mt-8 space-y-4 border-t border-line pt-6">
             <h2 className="text-lg font-semibold">
               Handoff and return condition records
             </h2>

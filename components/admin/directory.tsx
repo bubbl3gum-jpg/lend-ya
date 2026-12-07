@@ -141,7 +141,7 @@ export async function AdminDirectory({
     return `/admin/${kind}?${next.toString()}`;
   };
   const field =
-    "min-w-0 max-w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm";
+    "min-w-0 max-w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm";
   return (
     <>
       <AdminTitle
@@ -151,7 +151,7 @@ export async function AdminDirectory({
       <form
         method="GET"
         action={`/admin/${kind}`}
-        className="mb-6 flex flex-wrap items-end gap-3 rounded-2xl border bg-white p-4"
+        className="mb-6 flex flex-wrap items-end gap-3 rounded-2xl border bg-surface p-4"
       >
         <label className="grid min-w-0 gap-1 text-xs font-medium">
           Search
@@ -291,7 +291,7 @@ export async function AdminDirectory({
               ))}
           </select>
         </label>
-        <button className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-medium text-white">
+        <button className="rounded-xl bg-action px-4 py-2 text-sm font-medium text-white">
           Apply filters
         </button>
         <Link href={`/admin/${kind}`} className="px-2 py-2 text-sm underline">

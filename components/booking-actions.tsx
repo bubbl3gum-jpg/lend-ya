@@ -100,7 +100,7 @@ export function BookingActions({
     }
   }
   const buttonClass =
-    "rounded-xl border border-slate-200 px-4 py-2 text-sm disabled:opacity-50";
+    "rounded-xl border border-line px-4 py-2 text-sm disabled:opacity-50";
   return (
     <div className="space-y-4" data-booking-ready={String(ready)} aria-busy={!ready}>
       <fieldset className="contents" disabled={!ready} aria-label="Rental actions">
@@ -282,7 +282,7 @@ export function BookingActions({
         )
       ) : null}
       {status === "ADMIN_CLOSED" ? (
-        <p className="rounded-xl bg-slate-100 p-4 text-sm">
+        <p className="rounded-xl bg-wash p-4 text-sm">
           This rental was closed by an administrator after reviewing
           the recorded inspection. Participant evidence is preserved. This does
           not represent normal completion, verified-review eligibility, or a
@@ -297,7 +297,7 @@ export function BookingActions({
       ) : null}
       {busy ? <p role="status">Saving booking…</p> : null}
       {message ? (
-        <p role="status" className="text-sm text-emerald-800">
+        <p role="status" className="text-sm text-brand">
           {message}
         </p>
       ) : null}

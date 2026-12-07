@@ -92,16 +92,16 @@ export default async function ListingsPage({
         <div className="mx-auto max-w-6xl px-6 py-12">
           <div className="mb-8 flex items-center justify-between gap-4">
             <div>
-              <p className="text-sm font-medium uppercase tracking-[0.2em] text-emerald-600">
+              <p className="text-sm font-medium uppercase tracking-[0.2em] text-brand">
                 <T id="nav.marketplace" />
               </p>
-              <h1 className="mt-2 text-4xl font-semibold text-slate-900">
+              <h1 className="mt-2 text-4xl font-semibold text-ink">
                 <T id="browse.title" />
               </h1>
             </div>
             <Link
               href="/listings/new"
-              className="rounded-xl bg-slate-900 px-4 py-3 text-sm font-medium text-white"
+              className="rounded-xl bg-action px-4 py-3 text-sm font-medium text-white"
             >
               <T id="browse.create" />
             </Link>

@@ -19,9 +19,9 @@ type Event = {
   createdAt: string;
 };
 const field =
-  "w-full rounded-lg border border-slate-300 bg-white p-3 focus-visible:outline-2 focus-visible:outline-emerald-600";
+  "w-full rounded-lg border border-line bg-surface p-3 focus-visible:outline-2 focus-visible:outline-emerald-600";
 const button =
-  "rounded-lg bg-slate-900 px-4 py-2 text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600";
+  "rounded-lg bg-action px-4 py-2 text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600";
 function Editor({
   row,
   onSaved,
@@ -101,10 +101,10 @@ function Editor({
   return (
     <article
       aria-label={row.label}
-      className="min-w-0 space-y-4 rounded-xl border border-emerald-300 bg-white p-5"
+      className="min-w-0 space-y-4 rounded-xl border border-emerald-300 bg-surface p-5"
     >
       <h3 className="text-lg font-semibold">{row.label}</h3>
-      <p className="break-words text-xs text-slate-500">{row.key}</p>
+      <p className="break-words text-xs text-muted">{row.key}</p>
       <p>{row.description}</p>
       <p className="text-sm">
         Effective: <strong>{String(row.value)}</strong> · version {row.version}{" "}
@@ -301,11 +301,11 @@ export function PlatformSettingsWorkspace({
   return (
     <div className="space-y-6">
       <header>
-        <p className="text-sm font-semibold uppercase tracking-wider text-emerald-700">
+        <p className="text-sm font-semibold uppercase tracking-wider text-brand">
           System
         </p>
         <h1 className="text-3xl font-semibold">Platform Settings</h1>
-        <p className="mt-2 text-slate-600">
+        <p className="mt-2 text-muted">
           Authoritative operational inventory and scoped development display
           controls.
         </p>
@@ -389,14 +389,14 @@ export function PlatformSettingsWorkspace({
           {shown.map((r) => (
             <article
               key={r.id}
-              className="min-w-0 space-y-2 rounded-xl border bg-white p-5"
+              className="min-w-0 space-y-2 rounded-xl border bg-surface p-5"
             >
               <h3 className="text-lg font-semibold">{r.label}</h3>
               <p className="break-words font-medium">{r.value}</p>
               <p className="text-xs font-semibold uppercase">
                 Read-only · risk allocation proposed, not an authority grant
               </p>
-              <dl className="space-y-2 text-sm text-slate-600">
+              <dl className="space-y-2 text-sm text-muted">
                 <dt className="font-semibold">Authoritative source</dt>
                 <dd className="break-words">{r.source}</dd>
                 <dt className="font-semibold">Type / impact</dt>

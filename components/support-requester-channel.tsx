@@ -77,7 +77,7 @@ export function SupportRequesterChannel({
       {!channel ? (
         <button
           disabled={busy}
-          className="rounded-xl bg-emerald-700 px-4 py-3 text-white disabled:opacity-50"
+          className="rounded-xl bg-action px-4 py-3 text-white disabled:opacity-50"
           onClick={() =>
             void perform(async () => {
               const data = await api(
@@ -94,7 +94,7 @@ export function SupportRequesterChannel({
         </button>
       ) : (
         <>
-          <p className="break-all text-xs text-slate-500">
+          <p className="break-all text-xs text-muted">
             Own channel reference: {channel.id}
           </p>
           {!loaded ? (
@@ -110,7 +110,7 @@ export function SupportRequesterChannel({
               <ol aria-label="Own test messages" className="divide-y">
                 {items.map((message) => (
                   <li key={message.id} className="min-w-0 break-words py-4">
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-muted">
                       Your requester-only test message #{message.sequence} ·{" "}
                       {new Intl.DateTimeFormat("en-US", {
                         timeZone: "Asia/Taipei",
@@ -189,14 +189,14 @@ export function SupportRequesterChannel({
                 className="min-w-0 rounded-lg border p-3"
               />
             </label>
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-muted">
               Synthetic text only. Do not submit credentials, identity
               documents, private evidence, marketplace transcripts or
               coordinates. No attachments or forwarding.
             </p>
             <button
               disabled={busy}
-              className="justify-self-start rounded-xl bg-emerald-700 px-4 py-3 text-white disabled:opacity-50"
+              className="justify-self-start rounded-xl bg-action px-4 py-3 text-white disabled:opacity-50"
             >
               {busy ? "Working…" : "Save requester test message"}
             </button>

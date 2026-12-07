@@ -86,7 +86,7 @@ export default async function SupportPage({
         title="Support workspace"
         description="Find existing reports and disputes, review recorded case history and continue through authorized case details. This is a read-only case index."
       />
-      <p className="mb-5 max-w-4xl text-sm text-slate-600">
+      <p className="mb-5 max-w-4xl text-sm text-muted">
         Operations Workbench groups current marketplace exceptions. Support
         brings open and historical cases into one directory. Private Support Tickets
         are not read by this case index. Assignments, priorities, response targets and support replies are not
@@ -106,7 +106,7 @@ export default async function SupportPage({
           </AdminPanel>
         ))}
       </div>
-      <p className="mb-6 text-xs text-slate-600">
+      <p className="mb-6 text-xs text-muted">
         Snapshot: <time dateTime={data.asOf}>{adminDate(data.asOf)}</time>.
         Counts include all persisted cases, before filters. Each report or
         dispute counts once; several cases may concern the same listing or
@@ -114,7 +114,7 @@ export default async function SupportPage({
       </p>
       <form
         action="/admin/support"
-        className="mb-6 grid min-w-0 gap-3 rounded-2xl border bg-white p-4 sm:grid-cols-2 lg:grid-cols-5"
+        className="mb-6 grid min-w-0 gap-3 rounded-2xl border bg-surface p-4 sm:grid-cols-2 lg:grid-cols-5"
       >
         <label className="grid min-w-0 gap-1 text-sm">
           Case type
@@ -182,7 +182,7 @@ export default async function SupportPage({
             )
           : null}
         <div className="flex flex-wrap items-end gap-3">
-          <button className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white">
+          <button className="rounded-lg bg-action px-4 py-2 text-sm font-semibold text-white">
             Apply filters
           </button>
           <Link className="text-sm underline" href={resetHref}>
@@ -191,7 +191,7 @@ export default async function SupportPage({
         </div>
         <p
           id="support-case-id-help"
-          className="text-xs text-slate-500 sm:col-span-2 lg:col-span-5"
+          className="text-xs text-muted sm:col-span-2 lg:col-span-5"
         >
           Choose Listing reports or Booking disputes when using an exact ID.
           Report #1 and Dispute #1 are separate cases.
@@ -210,7 +210,7 @@ export default async function SupportPage({
               <article
                 key={`${item.kind}-${item.id}`}
                 data-support-case={`${item.kind}:${item.id}`}
-                className="grid min-w-0 gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:grid-cols-[1fr_1fr]"
+                className="grid min-w-0 gap-4 rounded-2xl border border-line bg-surface p-5 shadow-sm lg:grid-cols-[1fr_1fr]"
               >
                 <div className="min-w-0 break-words">
                   <div className="mb-3 flex flex-wrap items-center gap-3">
@@ -228,7 +228,7 @@ export default async function SupportPage({
                       {adminDate(item.createdAt)}
                     </time>
                   </p>
-                  <p className="mt-1 text-sm text-slate-600">
+                  <p className="mt-1 text-sm text-muted">
                     Latest resolution:{" "}
                     {item.resolvedAt ? (
                       <time dateTime={item.resolvedAt}>
@@ -244,13 +244,13 @@ export default async function SupportPage({
                   className="flex min-w-0 flex-wrap content-center items-center gap-x-5 gap-y-3 text-sm"
                 >
                   <Link
-                    className="rounded font-semibold text-emerald-800 underline"
+                    className="rounded font-semibold text-brand underline"
                     href={caseNavigationHref(path, navigationParams)}
                   >
                     Inspect case details
                   </Link>
                   <Link
-                    className="rounded text-emerald-800 underline"
+                    className="rounded text-brand underline"
                     href={caseNavigationHref(
                       path + "/history",
                       navigationParams,
@@ -259,7 +259,7 @@ export default async function SupportPage({
                     Case history / audit
                   </Link>
                   <Link
-                    className="rounded text-emerald-800 underline"
+                    className="rounded text-brand underline"
                     href={caseNavigationHref(
                       `/admin/${item.related.kind === "LISTING" ? "listings" : "bookings"}/${item.related.id}`,
                       navigationParams,
@@ -299,14 +299,14 @@ export default async function SupportPage({
           </Link>
         ) : null}
       </nav>
-      <p className="mt-5 text-xs text-slate-600">
+      <p className="mt-5 text-xs text-muted">
         Case resolution is separate from booking completion, physical return and
         accepted inspection. Use guarded case details for current investigation
         checkpoints. No private conversation or evidence is copied here.
       </p>
       <Link
         data-support-workbench-back
-        className="mt-5 inline-block rounded text-sm text-emerald-800 underline"
+        className="mt-5 inline-block rounded text-sm text-brand underline"
         href={navigation.backHref}
       >
         Back to Workbench

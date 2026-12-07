@@ -98,9 +98,9 @@ export function MarketplaceHeaderFrame({
           className="heritage-home-brand"
           aria-label={t("nav.homeName")}
         >
-          <WheatMark className="heritage-brand-mark" />
+
           <span>
-            Hustlen’<small>{t("nav.motto")}</small>
+            Hustlen’
           </span>
         </Link>
         {children}

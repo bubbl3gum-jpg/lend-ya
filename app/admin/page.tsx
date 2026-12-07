@@ -41,16 +41,16 @@ export default async function Overview() {
         {metrics.map(([label, value, definition]) => (
           <article
             key={label}
-            className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+            className="min-w-0 rounded-2xl border border-line bg-surface p-5 shadow-sm"
           >
-            <h2 className="text-sm font-medium text-slate-600">{label}</h2>
+            <h2 className="text-sm font-medium text-muted">{label}</h2>
             <p
               data-stat={label}
               className="my-3 text-4xl font-semibold tracking-tight"
             >
               {value.toLocaleString("en-US")}
             </p>
-            <p className="text-xs leading-5 text-slate-500">{definition}</p>
+            <p className="text-xs leading-5 text-muted">{definition}</p>
           </article>
         ))}
       </section>
@@ -67,11 +67,11 @@ export default async function Overview() {
               Requires Attention
             </h2>
           </div>
-          <span className="rounded-full border border-amber-200 bg-white px-3 py-1 text-sm font-medium">
+          <span className="rounded-full border border-amber-200 bg-surface px-3 py-1 text-sm font-medium">
             {dashboard.needsAttention} affected records
           </span>
         </div>
-        <p className="mb-5 max-w-3xl text-sm leading-6 text-slate-700">
+        <p className="mb-5 max-w-3xl text-sm leading-6 text-ink">
           {dashboard.openCases
             ? "Open cases are ready for investigation through the existing review workflows."
             : "No open listing reports or rental disputes. These review queues are clear."}{" "}
@@ -96,11 +96,11 @@ export default async function Overview() {
             <Link
               key={label}
               href={String(href)}
-              className="flex items-center justify-between gap-4 rounded-xl border border-amber-200 bg-white p-4 hover:border-amber-400"
+              className="flex items-center justify-between gap-4 rounded-xl border border-amber-200 bg-surface p-4 hover:border-amber-400"
             >
               <div>
                 <h3 className="text-sm font-semibold">{label}</h3>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-muted">
                   {detail} · Review open cases →
                 </p>
               </div>
@@ -108,14 +108,14 @@ export default async function Overview() {
             </Link>
           ))}
         </div>
-        <p className="mt-4 text-xs leading-5 text-slate-600">
+        <p className="mt-4 text-xs leading-5 text-muted">
           Chat moderation retains its separate reviewer authorization. Case
           messages, evidence and investigation notes are not shown here.
         </p>
       </section>
       <div className="mb-8">
         <AdminPanel title="Platform activity">
-          <p className="mb-4 text-sm text-slate-500">
+          <p className="mb-4 text-sm text-muted">
             Latest recorded administrative actions. Metadata only; the audit log
             preserves the full authorized record.
           </p>
@@ -130,13 +130,13 @@ export default async function Overview() {
                     <p className="font-medium">
                       {event.action.replaceAll("_", " ")}
                     </p>
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-1 text-xs text-muted">
                       {event.targetType.replaceAll("_", " ")} #{event.targetId}
                     </p>
                   </div>
                   <time
                     dateTime={event.createdAt.toISOString()}
-                    className="text-xs text-slate-500"
+                    className="text-xs text-muted"
                   >
                     {adminDate(event.createdAt)}
                   </time>
@@ -144,20 +144,20 @@ export default async function Overview() {
               ))}
             </ol>
           ) : (
-            <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
+            <p className="rounded-lg bg-canvas p-4 text-sm text-muted">
               No administrative activity has been recorded yet.
             </p>
           )}
           <Link
             href="/admin/audit-logs"
-            className="mt-4 inline-block text-sm font-semibold text-emerald-800 underline underline-offset-4"
+            className="mt-4 inline-block text-sm font-semibold text-brand underline underline-offset-4"
           >
             View audit logs →
           </Link>
         </AdminPanel>
       </div>
       <h2 className="mb-2 text-lg font-semibold">Recent records</h2>
-      <p className="mb-4 text-sm text-slate-500">
+      <p className="mb-4 text-sm text-muted">
         Latest registrations, listings and booking requests. This is not an
         audit log.
       </p>
@@ -169,11 +169,11 @@ export default async function Overview() {
                 <li key={user.id}>
                   <Link
                     href={`/admin/users/${user.id}`}
-                    className="text-sm font-medium text-emerald-800"
+                    className="text-sm font-medium text-brand"
                   >
                     {user.name}
                   </Link>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-muted">
                     {adminDate(user.createdAt)}
                   </p>
                 </li>
@@ -190,11 +190,11 @@ export default async function Overview() {
                 <li key={listing.id}>
                   <Link
                     href={`/admin/listings/${listing.id}`}
-                    className="text-sm font-medium text-emerald-800"
+                    className="text-sm font-medium text-brand"
                   >
                     {listing.title}
                   </Link>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-muted">
                     {adminDate(listing.createdAt)}
                   </p>
                 </li>
@@ -211,11 +211,11 @@ export default async function Overview() {
                 <li key={booking.id}>
                   <Link
                     href={`/admin/bookings/${booking.id}`}
-                    className="text-sm font-medium text-emerald-800"
+                    className="text-sm font-medium text-brand"
                   >
                     #{booking.id} · {booking.listing.title}
                   </Link>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-muted">
                     {booking.status} · {adminDate(booking.createdAt)}
                   </p>
                 </li>

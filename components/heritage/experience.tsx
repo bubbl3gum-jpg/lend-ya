@@ -97,6 +97,7 @@ function HeritageSurfaceContents({
     "off",
   ]);
   useEffect(() => {
+    document.documentElement.dataset.theme = theme;
     // Migrate the old local-only preference once; subsequent document responses know the theme.
     try {
       document.cookie = `hustlen_appearance=${theme}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
@@ -167,8 +168,7 @@ function HeritageSurfaceContents({
               />{" "}
               {t("pref.sound")}
             </label>
-            <p>{t("pref.note")}</p>
-            <p>{t("pref.scope")}</p>
+
           </aside>
         )}
       </div>
@@ -202,7 +202,6 @@ export function WheatMark({ className = "" }: { className?: string }) {
   );
 }
 export function EditorialHeading({
-  number,
   title,
   children,
 }: {
@@ -210,12 +209,9 @@ export function EditorialHeading({
   title: React.ReactNode;
   children?: React.ReactNode;
 }) {
-  const { t } = useLocale();
   return (
     <header className="heritage-editorial-heading">
-      <span className="catalogue-eyebrow">
-        {t("editorial.number", { number })}
-      </span>
+
       <h2>{title}</h2>
       {children}
     </header>

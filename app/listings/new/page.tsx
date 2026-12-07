@@ -17,10 +17,10 @@ export default async function NewListingPage() {
   return (
     <main className="mx-auto max-w-5xl px-6 py-12">
       <div className="mb-6">
-        <p className="text-sm font-medium uppercase tracking-[0.2em] text-emerald-600">
+        <p className="text-sm font-medium uppercase tracking-[0.2em] text-brand">
           Create listing
         </p>
-        <h1 className="mt-2 text-4xl font-semibold text-slate-900">
+        <h1 className="mt-2 text-4xl font-semibold text-ink">
           List an item to rent
         </h1>
       </div>

@@ -123,9 +123,9 @@ export function BookingForm({ listing, policy, documentationPilot=false }: Booki
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+      className="rounded-2xl border border-line bg-surface p-6 shadow-sm"
     >
-      <h3 className="mb-4 text-xl font-semibold text-slate-900">
+      <h3 className="mb-4 text-xl font-semibold text-ink">
         Request this rental
       </h3>
 
@@ -134,24 +134,24 @@ export function BookingForm({ listing, policy, documentationPilot=false }: Booki
         days round up.
       </p>
       <div className="space-y-4">
-        <label className="block text-sm font-medium text-slate-700">
+        <label className="block text-sm font-medium text-ink">
           Start date
           <input
             type="datetime-local"
             value={startAt}
             onChange={(event) => setStartAt(event.target.value)}
-            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
             required
           />
         </label>
 
-        <label className="block text-sm font-medium text-slate-700">
+        <label className="block text-sm font-medium text-ink">
           End date
           <input
             type="datetime-local"
             value={endAt}
             onChange={(event) => setEndAt(event.target.value)}
-            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
             required
           />
         </label>
@@ -163,7 +163,7 @@ export function BookingForm({ listing, policy, documentationPilot=false }: Booki
           onChange={(ids) => setMeetingStationId(ids[0] ? String(ids[0]) : "")}
         />
 
-        <label className="block text-sm font-medium text-slate-700">
+        <label className="block text-sm font-medium text-ink">
           Notes
           <textarea
             value={notes}
@@ -171,18 +171,18 @@ export function BookingForm({ listing, policy, documentationPilot=false }: Booki
             rows={3}
             maxLength={policy.maxNotesUnits}
             aria-describedby="booking-notes-limit"
-            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
             placeholder="Any pickup notes or preferences"
           />
         </label>
-        <p id="booking-notes-limit" className="text-sm text-slate-600">
+        <p id="booking-notes-limit" className="text-sm text-muted">
           Notes: {notes.length}/{policy.maxNotesUnits} text units. Spaces count; an emoji may use two.
         </p>
       </div>
 
       {quote && reviewed === selection ? (
         <div
-          className="mt-4 rounded-xl bg-emerald-50 p-4 text-sm"
+          className="mt-4 rounded-xl bg-wash p-4 text-sm"
           aria-live="polite"
         >
           <p>{listing.title}</p>
@@ -213,7 +213,7 @@ export function BookingForm({ listing, policy, documentationPilot=false }: Booki
       <button
         type="submit"
         disabled={loading||(reviewed===selection&&!!documentation&&ack!==selection+documentation.contextId)}
-        className="mt-4 w-full rounded-xl bg-slate-900 px-4 py-3 font-medium text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
+        className="mt-4 w-full rounded-xl bg-action px-4 py-3 font-medium text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
       >
         {loading
           ? "Loading..."

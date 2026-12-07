@@ -30,7 +30,7 @@ async function request<T>(body?: object): Promise<T> {
   return data as T;
 }
 const button =
-  "rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700";
+  "rounded-lg bg-action px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700";
 export function AdminPasskeys() {
   const [keys, setKeys] = useState<Key[]>([]),
     [loaded, setLoaded] = useState(false),
@@ -207,26 +207,26 @@ export function AdminPasskeys() {
       </section>
       <section
         aria-labelledby="passkeys-title"
-        className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6"
+        className="rounded-2xl border border-line bg-surface p-5 sm:p-6"
       >
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 id="passkeys-title" className="text-xl font-semibold">
               Passkeys
             </h2>
-            <p className="mt-2 text-sm text-slate-600">
+            <p className="mt-2 text-sm text-muted">
               Use your device’s native passkey prompt. User verification is
               required.
             </p>
           </div>
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-sm">
+          <span className="rounded-full bg-wash px-3 py-1 text-sm">
             {assurance
               ? "Factor verified · session only"
               : "Fresh factor verification required"}
           </span>
         </div>
         {assurance && (
-          <p className="mt-3 text-sm text-slate-600">
+          <p className="mt-3 text-sm text-muted">
             Verification expires{" "}
             {new Date(assurance.expiresAt).toLocaleTimeString("en-GB", {
               timeZone: "Asia/Taipei",
@@ -249,10 +249,10 @@ export function AdminPasskeys() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             disabled={busy}
-            className="mt-2 w-full max-w-md rounded-lg border border-slate-300 px-3 py-2 focus:outline-2 focus:outline-emerald-600"
+            className="mt-2 w-full max-w-md rounded-lg border border-line px-3 py-2 focus:outline-2 focus:outline-emerald-600"
             aria-describedby="passkey-password-help"
           />
-          <p id="passkey-password-help" className="mt-2 text-sm text-slate-500">
+          <p id="passkey-password-help" className="mt-2 text-sm text-muted">
             Required to enroll or revoke a key. Additional enrollment also
             requires fresh passkey verification.
           </p>
@@ -276,7 +276,7 @@ export function AdminPasskeys() {
           </button>
           {busy && (
             <button
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
+              className="rounded-lg border border-line px-4 py-2 text-sm"
               onClick={() => operation.current?.abort()}
             >
               Cancel browser prompt
@@ -286,7 +286,7 @@ export function AdminPasskeys() {
         <p
           role="status"
           aria-live="polite"
-          className="mt-4 text-sm text-emerald-800"
+          className="mt-4 text-sm text-brand"
         >
           {busy ? "Waiting for the passkey operation…" : message}
         </p>
@@ -309,7 +309,7 @@ export function AdminPasskeys() {
             >
               <div>
                 <h3 className="font-medium">Passkey {i + 1}</h3>
-                <p className="mt-1 text-sm text-slate-500">
+                <p className="mt-1 text-sm text-muted">
                   Enrolled{" "}
                   {new Date(k.createdAt).toLocaleString("en-GB", {
                     timeZone: "Asia/Taipei",
@@ -319,7 +319,7 @@ export function AdminPasskeys() {
                     ? "Sync-capable"
                     : "Single-device"}
                 </p>
-                <p className="text-sm text-slate-600">
+                <p className="text-sm text-muted">
                   {k.revokedAt ? "Revoked" : "Enrolled"} ·{" "}
                   {k.backedUp
                     ? "Authenticator reports backup"
@@ -345,7 +345,7 @@ export function AdminPasskeys() {
           ))}
         </ul>
         {loaded && !keys.length && (
-          <p className="mt-4 text-sm text-slate-500">
+          <p className="mt-4 text-sm text-muted">
             No passkeys enrolled. Enrollment does not grant staff permissions.
           </p>
         )}
@@ -364,13 +364,13 @@ export function AdminPasskeys() {
         )}
       </section>
       <section
-        className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6"
+        className="rounded-2xl border border-line bg-surface p-5 sm:p-6"
         aria-labelledby="recovery-title"
       >
         <h2 id="recovery-title" className="font-semibold">
           Recovery is not available in this pilot
         </h2>
-        <p className="mt-2 text-sm text-slate-600">
+        <p className="mt-2 text-sm text-muted">
           Keep an additional passkey before revoking a device. Losing every key
           cannot be fixed with a password, email or self-approved reset.
           Mandatory MFA is not enabled. Disposable test data is removed after

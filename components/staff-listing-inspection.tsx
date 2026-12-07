@@ -12,7 +12,7 @@ type Metadata = {
   adminRestricted: boolean;
 };
 const button =
-  "rounded-lg bg-emerald-700 px-4 py-2 text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700";
+  "rounded-lg bg-action px-4 py-2 text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700";
 async function command<T>(body: object): Promise<T> {
   const r = await fetch("/api/dev/staff-listing-read", {
     method: "POST",
@@ -101,7 +101,7 @@ export function StaffListingInspection() {
         verified real human or active staff membership. Production staff access
         and operational actions remain blocked.
       </p>
-      <section className="space-y-4 rounded-xl border bg-white p-5">
+      <section className="space-y-4 rounded-xl border bg-surface p-5">
         <h2 className="text-xl font-semibold">Real passkey authentication</h2>
         <label className="block">
           Current password
@@ -130,7 +130,7 @@ export function StaffListingInspection() {
           </button>
         </div>
       </section>
-      <section className="space-y-4 rounded-xl border bg-white p-5">
+      <section className="space-y-4 rounded-xl border bg-surface p-5">
         <h2 className="text-xl font-semibold">One exact listing</h2>
         <label className="block">
           Listing ID
@@ -164,7 +164,7 @@ export function StaffListingInspection() {
           </dl>
         )}
       </section>
-      <p className="text-sm text-slate-600">
+      <p className="text-sm text-muted">
         No listing edits, evidence, counts, media or recovery. Verification
         expires within five minutes. Refresh requires a new verification; use a
         new disposable fixture if its last key is lost.

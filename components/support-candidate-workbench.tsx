@@ -21,7 +21,7 @@ type Message = {
 };
 type Event = { eventType: string; sequence: number; createdAt: string };
 const button =
-  "rounded-lg bg-emerald-700 px-4 py-2 text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700";
+  "rounded-lg bg-action px-4 py-2 text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700";
 const input =
   "mt-1 block w-full min-w-0 rounded-lg border border-slate-400 p-2 focus-visible:outline-2 focus-visible:outline-emerald-700";
 const time = (date: string) =>
@@ -153,7 +153,7 @@ export function SupportCandidateWorkbench({
       {kind === "staff" ? (
         <section
           aria-labelledby="passkey-title"
-          className="space-y-4 rounded-xl border bg-white p-5"
+          className="space-y-4 rounded-xl border bg-surface p-5"
         >
           <h2 id="passkey-title" className="text-xl font-semibold">
             Real passkey · synthetic identity
@@ -228,13 +228,13 @@ export function SupportCandidateWorkbench({
               Verify fixture passkey
             </button>
           </div>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-muted">
             No recovery or mandatory production MFA. Real human verification and
             production staff cutover remain unapproved.
           </p>
         </section>
       ) : (
-        <section className="rounded-xl border bg-white p-5">
+        <section className="rounded-xl border bg-surface p-5">
           <h2 className="mb-4 text-xl font-semibold">Create my test ticket</h2>
           <form
             className="grid gap-3 md:grid-cols-2"
@@ -300,7 +300,7 @@ export function SupportCandidateWorkbench({
         </section>
       )}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <section className="min-w-0 space-y-4 rounded-xl border bg-white p-5">
+        <section className="min-w-0 space-y-4 rounded-xl border bg-surface p-5">
           <h2 className="text-xl font-semibold">
             {kind === "staff" ? "Assigned tickets" : "My tickets"}
           </h2>
@@ -311,7 +311,7 @@ export function SupportCandidateWorkbench({
           >
             {kind === "staff" ? "Load assigned tickets" : "Load my tickets"}
           </button>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-muted">
             At most 20 permitted candidate tickets. No message previews or
             foreign counts.
           </p>
@@ -327,8 +327,8 @@ export function SupportCandidateWorkbench({
                   <p>
                     {t.categoryCode} · {t.currentState}
                   </p>
-                  <p className="text-xs text-slate-600">{time(t.createdAt)}</p>
-                  <p className="break-all text-xs text-slate-600">
+                  <p className="text-xs text-muted">{time(t.createdAt)}</p>
+                  <p className="break-all text-xs text-muted">
                     Own permitted reference: {t.id}
                   </p>
                   <button
@@ -344,7 +344,7 @@ export function SupportCandidateWorkbench({
           )}
         </section>
         <section
-          className="min-w-0 space-y-4 rounded-xl border bg-white p-5"
+          className="min-w-0 space-y-4 rounded-xl border bg-surface p-5"
           aria-label="Exact ticket investigation"
         >
           {ticket ? (
@@ -353,7 +353,7 @@ export function SupportCandidateWorkbench({
               <p>
                 {ticket.categoryCode} · {ticket.currentState}
               </p>
-              <p className="break-all text-xs text-slate-600">
+              <p className="break-all text-xs text-muted">
                 {ticket.id} · {time(ticket.createdAt)}
               </p>
               <nav
@@ -389,7 +389,7 @@ export function SupportCandidateWorkbench({
                   <ol className="divide-y" aria-label="Permitted messages">
                     {messages.map((m) => (
                       <li key={m.id} className="break-words py-4">
-                        <p className="text-xs text-slate-600">
+                        <p className="text-xs text-muted">
                           #{m.sequence} ·{" "}
                           {m.authorKind === "SUPPORT_TEST"
                             ? "Synthetic Support reply"
@@ -473,7 +473,7 @@ export function SupportCandidateWorkbench({
                         }}
                       />
                     </label>
-                    <p className="text-xs text-slate-600">
+                    <p className="text-xs text-muted">
                       Synthetic text only. No credentials, private evidence,
                       transcripts or coordinates. No attachments or forwarding.
                     </p>
@@ -495,7 +495,7 @@ export function SupportCandidateWorkbench({
                       </li>
                     ))}
                   </ul>
-                  <p className="text-sm text-slate-600">
+                  <p className="text-sm text-muted">
                     No custody, evidence, dispute, sanction or approval
                     controls.
                   </p>
@@ -510,7 +510,7 @@ export function SupportCandidateWorkbench({
       {feedback ? (
         <p
           role="status"
-          className="rounded-lg bg-emerald-50 p-4 text-emerald-900"
+          className="rounded-lg bg-wash p-4 text-emerald-900"
         >
           {feedback}
         </p>

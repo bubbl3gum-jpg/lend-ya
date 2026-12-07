@@ -68,7 +68,7 @@ export default async function Workbench({
         title="Operations workbench"
         description="Review persisted marketplace exceptions and continue through existing authorized record pages. This workspace is read-only."
       />
-      <p className="mb-5 text-sm text-slate-600">
+      <p className="mb-5 text-sm text-muted">
         Snapshot: <time dateTime={data.asOf}>{adminDate(data.asOf)}</time>.
         Counts are queue memberships, not a total of unique tasks: the same
         booking or listing can appear in several queues.
@@ -84,7 +84,7 @@ export default async function Workbench({
                     aria-current={
                       query.category === category ? "true" : undefined
                     }
-                    className={`flex min-w-0 items-center justify-between gap-3 rounded-lg border p-3 text-sm ${query.category === category ? "border-emerald-600 bg-emerald-50" : "border-slate-200 hover:bg-slate-50"}`}
+                    className={`flex min-w-0 items-center justify-between gap-3 rounded-lg border p-3 text-sm ${query.category === category ? "border-emerald-600 bg-wash" : "border-line hover:bg-canvas"}`}
                   >
                     <span>{workbenchCategories[category]}</span>
                     <span className="font-semibold" data-queue-count={category}>
@@ -101,7 +101,7 @@ export default async function Workbench({
         <h2 id="selected-queue-title" className="mb-2 text-xl font-semibold">
           {workbenchCategories[query.category]}
         </h2>
-        <p className="mb-4 text-sm text-slate-600">
+        <p className="mb-4 text-sm text-muted">
           {data.totalMatching} matching records. Oldest creation time first,
           then record ID; this order does not assign urgency. Past agreed end is
           a review signal, not a finding of breach. Custody flags require
@@ -109,7 +109,7 @@ export default async function Workbench({
         </p>
         <form
           action="/admin/workbench"
-          className="mb-5 flex min-w-0 flex-wrap items-end gap-3 rounded-xl border bg-white p-4"
+          className="mb-5 flex min-w-0 flex-wrap items-end gap-3 rounded-xl border bg-surface p-4"
         >
           <label className="grid min-w-0 gap-1 text-sm">
             Queue
@@ -151,13 +151,13 @@ export default async function Workbench({
           </label>
           <button
             type="submit"
-            className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white"
+            className="rounded-lg bg-action px-4 py-2 text-sm font-semibold text-white"
           >
             Apply filters
           </button>
           <Link
             href={`/admin/workbench?category=${query.category}`}
-            className="rounded p-2 text-sm text-emerald-800 underline"
+            className="rounded p-2 text-sm text-brand underline"
           >
             Clear record filter
           </Link>
@@ -167,20 +167,20 @@ export default async function Workbench({
             data.items.map((item) => (
               <article
                 key={item.id}
-                className="min-w-0 rounded-xl border bg-white p-4 text-sm"
+                className="min-w-0 rounded-xl border bg-surface p-4 text-sm"
               >
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <Link
                     data-workbench-entry
                     href={item.href}
-                    className="font-semibold text-emerald-800 underline"
+                    className="font-semibold text-brand underline"
                   >
                     {item.kind.toLowerCase()} #{item.id}
                   </Link>
                   <StatusBadge status={item.status} />
                 </div>
                 {item.relatedId ? (
-                  <p className="mb-2 text-xs text-slate-500">
+                  <p className="mb-2 text-xs text-muted">
                     {item.kind === "REPORT" ? "Listing" : "Booking"} #
                     {item.relatedId}
                   </p>
@@ -192,11 +192,11 @@ export default async function Workbench({
                   ))}
                 </ul>
                 {item.endAt ? (
-                  <p className="mt-3 text-xs text-slate-500">
+                  <p className="mt-3 text-xs text-muted">
                     Agreed end: {adminDate(item.endAt)}
                   </p>
                 ) : null}
-                <p className="mt-2 text-xs text-slate-500">
+                <p className="mt-2 text-xs text-muted">
                   Recorded:{" "}
                   <time dateTime={item.recordedAt}>
                     {adminDate(item.recordedAt)}
@@ -205,7 +205,7 @@ export default async function Workbench({
               </article>
             ))
           ) : (
-            <p className="rounded-xl border bg-white p-4 text-sm">
+            <p className="rounded-xl border bg-surface p-4 text-sm">
               No records match this queue and filter.
             </p>
           )}
@@ -225,14 +225,14 @@ export default async function Workbench({
               cells: [
                 <div key="record">
                   <Link
-                    className="font-medium text-emerald-800 underline"
+                    className="font-medium text-brand underline"
                     data-workbench-entry
                     href={item.href}
                   >
                     {item.kind.toLowerCase()} #{item.id}
                   </Link>
                   {item.relatedId ? (
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-1 text-xs text-muted">
                       {item.kind === "REPORT" ? "Listing" : "Booking"} #
                       {item.relatedId}
                     </p>
@@ -246,7 +246,7 @@ export default async function Workbench({
                     ))}
                   </ul>
                   {item.endAt ? (
-                    <p className="mt-2 text-xs text-slate-500">
+                    <p className="mt-2 text-xs text-muted">
                       Agreed end: {adminDate(item.endAt)}
                     </p>
                   ) : null}
@@ -276,14 +276,14 @@ export default async function Workbench({
             </Link>
           ) : null}
         </nav>
-        <p className="mt-4 text-xs leading-5 text-slate-600">
+        <p className="mt-4 text-xs leading-5 text-muted">
           Pending booking and handoff requests remain participant obligations.
           Resolved cases do not establish return of custody. No case narratives,
           private messages or evidence are shown here.
         </p>
       </section>
       <AdminPanel title="Relevant operational activity">
-        <p className="mb-3 text-sm text-slate-600">
+        <p className="mb-3 text-sm text-muted">
           Latest eight recorded Admin events for bookings, listings, listing
           reports and disputes. Metadata only; view the audit log for authorized
           details.
@@ -296,7 +296,7 @@ export default async function Workbench({
                 className="flex flex-wrap justify-between gap-2 py-3 text-sm"
               >
                 <Link
-                  className="text-emerald-800 underline"
+                  className="text-brand underline"
                   href={`/admin/audit-logs?targetType=${event.targetType}&targetId=${event.targetId}`}
                 >
                   Recorded action · {event.targetType.replaceAll("_", " ")} #
@@ -309,7 +309,7 @@ export default async function Workbench({
             ))}
           </ol>
         ) : (
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-muted">
             No matching operational activity has been recorded.
           </p>
         )}

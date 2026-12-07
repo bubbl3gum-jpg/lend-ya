@@ -22,9 +22,9 @@ type Event = {
   createdAt: string;
 };
 const box =
-  "w-full rounded-lg border border-slate-300 bg-white p-3 focus-visible:outline-2 focus-visible:outline-emerald-600";
+  "w-full rounded-lg border border-line bg-surface p-3 focus-visible:outline-2 focus-visible:outline-emerald-600";
 const button =
-  "rounded-lg bg-slate-900 px-4 py-2 text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600";
+  "rounded-lg bg-action px-4 py-2 text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600";
 export function AnnouncementWorkspace({
   rows: initial,
   candidate,
@@ -126,11 +126,11 @@ export function AnnouncementWorkspace({
   return (
     <div className="space-y-6">
       <header>
-        <p className="text-sm font-semibold uppercase tracking-wider text-emerald-700">
+        <p className="text-sm font-semibold uppercase tracking-wider text-brand">
           Community
         </p>
         <h1 className="text-3xl font-semibold">Announcements</h1>
-        <p className="mt-2 text-slate-600">
+        <p className="mt-2 text-muted">
           Persisted text notices, publication windows and immutable change
           history.
         </p>
@@ -158,7 +158,7 @@ export function AnnouncementWorkspace({
       <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <section
           aria-label="Announcement directory"
-          className="min-w-0 space-y-4 rounded-xl border bg-white p-5"
+          className="min-w-0 space-y-4 rounded-xl border bg-surface p-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-xl font-semibold">Notice directory</h2>
@@ -202,7 +202,7 @@ export function AnnouncementWorkspace({
                   disabled={busy}
                   onClick={() => select(r)}
                   aria-pressed={selected?.id === r.id}
-                  className="block w-full min-w-0 rounded-lg border p-4 text-left hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-emerald-600"
+                  className="block w-full min-w-0 rounded-lg border p-4 text-left hover:bg-canvas focus-visible:outline-2 focus-visible:outline-emerald-600"
                 >
                   <span className="block break-words font-semibold">
                     {r.title}
@@ -211,7 +211,7 @@ export function AnnouncementWorkspace({
                     {r.displayState} · v{r.version}
                   </span>
                   {r.startsAt ? (
-                    <span className="block text-xs text-slate-600">
+                    <span className="block text-xs text-muted">
                       {formatRentalTime(r.startsAt)} →{" "}
                       {formatRentalTime(r.expiresAt!)}
                     </span>
@@ -222,13 +222,13 @@ export function AnnouncementWorkspace({
         </section>
         <section
           aria-label="Notice editor"
-          className="min-w-0 space-y-4 rounded-xl border bg-white p-5"
+          className="min-w-0 space-y-4 rounded-xl border bg-surface p-5"
         >
           <h2 className="text-xl font-semibold">
             {selected ? `Notice · v${selected.version}` : "Create a draft"}
           </h2>
           {selected ? (
-            <p className="break-all text-xs text-slate-500">{selected.id}</p>
+            <p className="break-all text-xs text-muted">{selected.id}</p>
           ) : null}
           <fieldset
             disabled={
@@ -272,7 +272,7 @@ export function AnnouncementWorkspace({
           {preview ? (
             <article
               aria-label="Text preview"
-              className="rounded-lg bg-slate-50 p-4"
+              className="rounded-lg bg-canvas p-4"
             >
               <p className="text-xs">Preview only · not reader delivery</p>
               <h3 className="break-words text-xl font-semibold">{title}</h3>
@@ -302,7 +302,7 @@ export function AnnouncementWorkspace({
                   onChange={(e) => setEnd(e.target.value)}
                 />
               </label>
-              <p className="text-sm text-slate-600">
+              <p className="text-sm text-muted">
                 Maximum 31 days under fixture policy. Save edits before
                 publication. Visibility follows the server clock.
               </p>
@@ -349,7 +349,7 @@ export function AnnouncementWorkspace({
                 </p>
               ))
             ) : (
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-muted">
                 Select a persisted notice to view its history.
               </p>
             )}

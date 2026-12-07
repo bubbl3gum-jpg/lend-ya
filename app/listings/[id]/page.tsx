@@ -112,7 +112,7 @@ export default async function ListingDetailPage({
           <div className="mb-6">
             <Link
               href="/listings"
-              className="text-sm font-medium text-slate-600"
+              className="text-sm font-medium text-muted"
             >
               <T id="listing.back" />
             </Link>
@@ -132,7 +132,7 @@ export default async function ListingDetailPage({
                     </div>
                   </div>
                 )}
-              <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-slate-100">
+              <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-wash">
                 {photos[0] ? (
                   <Image
                     src={photos[0].url}
@@ -143,7 +143,7 @@ export default async function ListingDetailPage({
                     priority
                   />
                 ) : (
-                  <div className="flex h-full items-center justify-center text-sm text-slate-500">
+                  <div className="flex h-full items-center justify-center text-sm text-muted">
                     <T id="listing.noPhoto" />
                   </div>
                 )}
@@ -153,7 +153,7 @@ export default async function ListingDetailPage({
                   {photos.slice(1).map((media) => (
                     <div
                       key={media.id}
-                      className="relative aspect-square overflow-hidden rounded-lg bg-slate-100"
+                      className="relative aspect-square overflow-hidden rounded-lg bg-wash"
                     >
                       <AdditionalPhoto src={media.url} title={listing.title} />
                     </div>
@@ -173,54 +173,54 @@ export default async function ListingDetailPage({
 
               <div className="mt-5 flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold uppercase text-emerald-800">
+                  <p className="text-xs font-semibold uppercase text-brand">
                     <CategoryLabel value={listing.category} />
                   </p>
-                  <h1 className="mt-1 text-3xl font-semibold text-slate-900">
+                  <h1 className="mt-1 text-3xl font-semibold text-ink">
                     {listing.title}
                   </h1>
                 </div>
                 <ListingStatusBadge status={availability} />
               </div>
-              <p className="mt-3 text-2xl font-semibold text-slate-900">
+              <p className="mt-3 text-2xl font-semibold text-ink">
                 <Money value={listing.price.toString()} />{" "}
-                <span className="text-sm font-normal text-slate-600">
+                <span className="text-sm font-normal text-muted">
                   <T id="listing.day" />
                 </span>
               </p>
-              <p className="mt-5 whitespace-pre-line text-slate-700">
+              <p className="mt-5 whitespace-pre-line text-ink">
                 {listing.description}
               </p>
 
-              <dl className="mt-6 grid gap-x-8 gap-y-4 border-y border-slate-200 py-5 text-sm sm:grid-cols-2">
+              <dl className="mt-6 grid gap-x-8 gap-y-4 border-y border-line py-5 text-sm sm:grid-cols-2">
                 <div>
-                  <dt className="font-medium text-slate-900">
+                  <dt className="font-medium text-ink">
                     <T id="listing.condition" />
                   </dt>
-                  <dd className="mt-1 text-slate-600">{listing.condition}</dd>
+                  <dd className="mt-1 text-muted">{listing.condition}</dd>
                 </div>
                 <div>
-                  <dt className="font-medium text-slate-900">
+                  <dt className="font-medium text-ink">
                     <T id="listing.owner" />
                   </dt>
-                  <dd className="mt-1 text-slate-600">{listing.owner.name}</dd>
+                  <dd className="mt-1 text-muted">{listing.owner.name}</dd>
                 </div>
                 {listing.deposit && Number(listing.deposit) > 0 ? (
                   <div>
-                    <dt className="font-medium text-slate-900">
+                    <dt className="font-medium text-ink">
                       <T id="listing.deposit" />
                     </dt>
-                    <dd className="mt-1 text-slate-600">
+                    <dd className="mt-1 text-muted">
                       <Money value={listing.deposit.toString()} />
                     </dd>
                   </div>
                 ) : null}
                 {categoryDetails.map(([key, value]) => (
                   <div key={key}>
-                    <dt className="font-medium capitalize text-slate-900">
+                    <dt className="font-medium capitalize text-ink">
                       <DetailLabel value={key} />
                     </dt>
-                    <dd className="mt-1 text-slate-600">{value}</dd>
+                    <dd className="mt-1 text-muted">{value}</dd>
                   </div>
                 ))}
               </dl>
@@ -228,11 +228,11 @@ export default async function ListingDetailPage({
               <section className="mt-6" aria-labelledby="pickup-stations-title">
                 <h2
                   id="pickup-stations-title"
-                  className="text-base font-semibold text-slate-900"
+                  className="text-base font-semibold text-ink"
                 >
                   <T id="listing.stations" />
                 </h2>
-                <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
+                <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
                   {listing.supportedStations.map(({ station }) => (
                     <li key={station.id}>{station.name}</li>
                   ))}
@@ -266,27 +266,27 @@ export default async function ListingDetailPage({
                   <T id="listing.paused" />
                 </div>
               ) : currentUser ? (
-                <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
+                <div className="rounded-xl border border-line bg-surface p-5 text-sm text-muted">
                   <T id="listing.restricted" />
                 </div>
               ) : (
-                <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                  <h2 className="text-xl font-semibold text-slate-900">
+                <div className="rounded-2xl border border-line bg-surface p-6 shadow-sm">
+                  <h2 className="text-xl font-semibold text-ink">
                     <T id="listing.login" />
                   </h2>
-                  <p className="mt-2 text-sm text-slate-600">
+                  <p className="mt-2 text-sm text-muted">
                     <T id="listing.loginNote" />
                   </p>
                   <div className="mt-4 space-y-3">
                     <Link
                       href="/login"
-                      className="block rounded-xl bg-slate-900 px-4 py-3 text-center font-medium text-white"
+                      className="block rounded-xl bg-action px-4 py-3 text-center font-medium text-white"
                     >
                       <T id="nav.login" />
                     </Link>
                     <Link
                       href="/register"
-                      className="block rounded-xl border border-slate-200 px-4 py-3 text-center font-medium text-slate-900"
+                      className="block rounded-xl border border-line px-4 py-3 text-center font-medium text-ink"
                     >
                       <T id="listing.register" />
                     </Link>

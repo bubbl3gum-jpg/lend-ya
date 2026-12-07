@@ -35,7 +35,7 @@ async function CurrentInvestigationContext({
     <Link
       data-workbench-back
       href={navigation.backHref}
-      className="inline-block rounded text-sm font-semibold text-emerald-800 underline underline-offset-4"
+      className="inline-block rounded text-sm font-semibold text-brand underline underline-offset-4"
     >
       Back to Workbench
     </Link>
@@ -56,7 +56,7 @@ async function CurrentInvestigationContext({
             Current investigation checks are unavailable. No checkpoint
             conclusions could be loaded. Reload this page to try again.
           </p>
-          <p className="mb-3 text-xs text-slate-500">
+          <p className="mb-3 text-xs text-muted">
             Error reference: {errorId}
           </p>
           {back}
@@ -74,13 +74,13 @@ async function CurrentInvestigationContext({
   return (
     <section id="investigation-checkpoints" className="mb-6" aria-label="Investigation context">
       <AdminPanel title="Investigation context">
-        <p className="mb-3 text-xs text-slate-600">
+        <p className="mb-3 text-xs text-muted">
           Current persisted state evaluated{" "}
           <time dateTime={data.asOf}>{adminDate(data.asOf)}</time>. This
           read-only check does not establish fault or change custody.
         </p>
         {selected ? (
-          <div className="mb-4 rounded-lg bg-slate-50 p-3 text-sm">
+          <div className="mb-4 rounded-lg bg-canvas p-3 text-sm">
             <p className="font-medium">
               Selected queue: {workbenchCategories[selected]}
             </p>
@@ -98,7 +98,7 @@ async function CurrentInvestigationContext({
             </p>
           </div>
         ) : (
-          <p className="mb-4 text-sm text-slate-600">
+          <p className="mb-4 text-sm text-muted">
             {navigation.state === "invalid"
               ? "Navigation context was invalid and has been discarded. Current checks still refer only to this detail record."
               : "No Workbench view was supplied. Current checks refer only to this detail record."}
@@ -113,7 +113,7 @@ async function CurrentInvestigationContext({
                   <p className="font-medium">
                     {workbenchCategories[m.category]}
                   </p>
-                  <ul className="mt-1 list-inside list-disc text-slate-600">
+                  <ul className="mt-1 list-inside list-disc text-muted">
                     {m.reasons.map((reason) => (
                       <li key={reason}>{workbenchReasons[reason]}</li>
                     ))}
@@ -122,7 +122,7 @@ async function CurrentInvestigationContext({
               ))}
             </ul>
           ) : (
-            <p className="mt-2 text-slate-600">
+            <p className="mt-2 text-muted">
               No current Batch 7A queue criteria match this record.
             </p>
           )}
@@ -173,14 +173,14 @@ async function CurrentInvestigationContext({
                 ],
               ].map(([key, label, value]) => (
                 <div key={key} className="min-w-0 break-words">
-                  <dt className="text-slate-500">{label}</dt>
+                  <dt className="text-muted">{label}</dt>
                   <dd data-checkpoint={key} className="mt-1">
                     {value}
                   </dd>
                 </div>
               ))}
             </dl>
-            <p className="mt-3 text-xs text-slate-600">
+            <p className="mt-3 text-xs text-muted">
               Submission, physical receipt and accepted inspection are separate.
               A status label or resolved dispute does not prove these
               checkpoints. Missing records warrant investigation; they do not
@@ -208,12 +208,12 @@ async function CurrentInvestigationContext({
                 ? investigationHref(data.related.href, navigation.view)
                 : data.related.href
             }
-            className="mt-4 inline-block rounded text-sm text-emerald-800 underline"
+            className="mt-4 inline-block rounded text-sm text-brand underline"
           >
             Inspect related {data.related.kind.toLowerCase()} #{data.related.id}
           </Link>
         ) : null}
-        <div className="mt-4 border-t border-slate-100 pt-4">{back}</div>
+        <div className="mt-4 border-t border-line pt-4">{back}</div>
       </AdminPanel>
     </section>
   );
@@ -231,7 +231,7 @@ export function InvestigationContext(
           aria-busy="true"
         >
           <AdminPanel title="Investigation context">
-            <p role="status" className="text-sm text-slate-600">
+            <p role="status" className="text-sm text-muted">
               Loading current investigation checks…
             </p>
           </AdminPanel>

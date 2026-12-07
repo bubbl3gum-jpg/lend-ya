@@ -72,7 +72,7 @@ export function AdminBreadcrumbs() {
   return (
     <nav
       aria-label="Breadcrumb"
-      className="flex flex-wrap items-center gap-2 text-sm text-slate-500"
+      className="flex flex-wrap items-center gap-2 text-sm text-muted"
     >
       {parts.map((part, index) => (
         <span key={index}>

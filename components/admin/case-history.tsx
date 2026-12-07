@@ -72,7 +72,7 @@ export async function CaseHistoryView({
   return (
     <section aria-label="Case history" className="my-6 min-w-0">
       <AdminPanel title="Case history">
-        <p className="mb-4 text-sm text-slate-600">
+        <p className="mb-4 text-sm text-muted">
           Oldest first. Case timestamps are persisted fields, not an immutable
           transition ledger. Audit entries are recorded administrative metadata.
           These sources may describe the same decision; missing entries do not
@@ -81,7 +81,7 @@ export async function CaseHistoryView({
         <p className="mb-4 text-sm">
           Case closure does not prove physical return or accepted inspection.{" "}
           <Link
-            className="underline text-emerald-800"
+            className="underline text-brand"
             href={detail + "#investigation-checkpoints"}
           >
             Inspect current case checkpoints
@@ -96,14 +96,14 @@ export async function CaseHistoryView({
                 className="grid min-w-0 gap-2 py-4 sm:grid-cols-[12rem_1fr]"
               >
                 <time
-                  className="text-sm text-slate-500"
+                  className="text-sm text-muted"
                   dateTime={event.timestamp}
                 >
                   {adminDate(event.timestamp)}
                 </time>
                 <div className="min-w-0 break-words">
                   <p className="font-medium">{historyLabels[event.event]}</p>
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className="mt-1 text-xs text-muted">
                     {event.source === "ADMIN_AUDIT"
                       ? "Recorded audit event"
                       : "Persisted case timestamp"}{" "}
@@ -111,7 +111,7 @@ export async function CaseHistoryView({
                   </p>
                   {event.auditId ? (
                     <Link
-                      className="mt-2 inline-block text-sm text-emerald-800 underline"
+                      className="mt-2 inline-block text-sm text-brand underline"
                       href={caseNavigationHref(
                         `/admin/case-audit/${event.auditId}`,
                         params,
@@ -281,7 +281,7 @@ export async function CaseHistoryPreview({
   return (
     <section aria-label="Case history preview" className="mt-6">
       <AdminPanel title="Case history">
-        <p className="mb-3 text-xs text-slate-600">
+        <p className="mb-3 text-xs text-muted">
           First three recorded entries, oldest first. Case timestamps and audit
           metadata have different provenance; this is not a complete transition
           or custody ledger.
@@ -289,7 +289,7 @@ export async function CaseHistoryPreview({
         <ol className="space-y-3">
           {data.events.slice(0, 3).map((event, index) => (
             <li key={index} className="min-w-0 break-words text-sm">
-              <time dateTime={event.timestamp} className="text-slate-500">
+              <time dateTime={event.timestamp} className="text-muted">
                 {adminDate(event.timestamp)}
               </time>
               <p>
@@ -305,7 +305,7 @@ export async function CaseHistoryPreview({
           <p>No entries available; this does not prove no event occurred.</p>
         ) : null}
         <Link
-          className="mt-4 inline-block text-sm text-emerald-800 underline"
+          className="mt-4 inline-block text-sm text-brand underline"
           href={href}
         >
           View chronological case history and audit metadata

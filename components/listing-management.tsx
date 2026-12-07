@@ -16,7 +16,7 @@ export function ListingManagement({ id, title }: { id: number; title: string }) 
   finally { setBusy(false); }
  }
  return <div className="mt-3 flex flex-wrap gap-3 text-sm">
-  <Link href={`/listings/${id}`} className="text-emerald-700 underline">View details</Link>
+  <Link href={`/listings/${id}`} className="text-brand underline">View details</Link>
   <Link href={`/listings/${id}/edit`} className="underline">Edit listing</Link>
   <button onClick={() => dialog.current?.showModal()} className="text-rose-700 underline">Delete listing</button>
   <dialog ref={dialog} onCancel={(event) => { if (busy) event.preventDefault(); }} className="m-auto max-w-md rounded-2xl p-6 backdrop:bg-black/40" aria-labelledby={`delete-${id}`}>

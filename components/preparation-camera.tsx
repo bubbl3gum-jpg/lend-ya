@@ -51,7 +51,7 @@ function CapturedPhoto({
 }
 
 const buttonStyle =
-  "rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-50";
+  "rounded-lg border border-line px-3 py-2 disabled:opacity-50";
 
 export function PreparationCamera({
   files,

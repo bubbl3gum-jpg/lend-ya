@@ -76,7 +76,7 @@ export function RentalEvidence({
           ))}
         </dl>
       ) : (
-        <p className="text-sm text-slate-500">No checklist recorded.</p>
+        <p className="text-sm text-muted">No checklist recorded.</p>
       )}
       {stagePhotos.length ? (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -106,7 +106,7 @@ export function RentalEvidence({
           ))}
         </div>
       ) : (
-        <p className="text-sm text-slate-500">No condition photos recorded.</p>
+        <p className="text-sm text-muted">No condition photos recorded.</p>
       )}
     </section>
   );
