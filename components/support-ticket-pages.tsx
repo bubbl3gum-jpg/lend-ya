@@ -29,26 +29,31 @@ export function TicketShell({
       <SiteHeader />
       <div className="frame">
         <h1 className="page-title mb-6">{title}</h1>
-        <div className="context-grid"><section className="task-panel">{children}</section><aside className="context-panel"><p className="mb-6 rounded-xl border border-amber-300 bg-caution-surface p-4 text-sm">
-          Isolated development ticket pilot. No live replies, staff assignment
-          or recovery actions. Production intake remains disabled pending policy
-          approval.
-        </p>
+        <div className="context-grid">
+          <section className="task-panel">{children}</section>
+          <aside className="context-panel">
+            <p className="mb-6 rounded-xl border border-amber-300 bg-caution-surface p-4 text-sm">
+              Isolated development ticket pilot. No live replies, staff
+              assignment or recovery actions. Production intake remains disabled
+              pending policy approval.
+            </p>
 
-        <nav
-          aria-label="Customer Service"
-          className="mt-6 flex flex-wrap gap-5 text-sm"
-        >
-          <Link className="underline" href="/customer-service">
-            Help guidance
-          </Link>
-          <Link className="underline" href="/customer-service/tickets">
-            My tickets
-          </Link>
-          <Link className="underline" href="/customer-service/tickets/new">
-            Create ticket
-          </Link>
-        </nav></aside></div>
+            <nav
+              aria-label="Customer Service"
+              className="mt-6 flex flex-wrap gap-5 text-sm"
+            >
+              <Link className="underline" href="/customer-service">
+                Help guidance
+              </Link>
+              <Link className="underline" href="/customer-service/tickets">
+                My tickets
+              </Link>
+              <Link className="underline" href="/customer-service/tickets/new">
+                Create ticket
+              </Link>
+            </nav>
+          </aside>
+        </div>
       </div>
     </main>
   );

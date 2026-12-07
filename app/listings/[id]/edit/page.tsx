@@ -30,30 +30,41 @@ export default async function EditPage({
       <SiteHeader />
       <div className="frame">
         <h1 className="page-title mb-6">Edit listing</h1>
-        <div className="context-grid"><section>
-        {user.accountStatus === "SUSPENDED" || listing.adminRestricted ? (
-          <p role="alert" className="rounded-xl bg-caution-surface p-5">
-            This listing or account is administratively restricted. Editing is
-            paused to preserve relevant information.
-          </p>
-        ) : (
-          <EditListingForm
-            stations={stations}
-            listing={{
-              id,
-              category: listing.category,
-              categoryDetails: listing.categoryDetails,
-              stationIds: listing.supportedStations.map((s) => s.stationId),
-              title: listing.title,
-              description: listing.description,
-              condition: listing.condition,
-              status: listing.status,
-              price: listing.price.toString(),
-              deposit: listing.deposit?.toString() ?? "",
-            }}
-          />
-        )}
-        </section><aside className="context-panel task-stack"><h2 className="section-title">{listing.title}</h2><p>{listing.status} · {listing.condition}</p><Link className="underline" href={`/listings/${id}`}>View listing</Link></aside></div>
+        <div className="context-grid">
+          <section>
+            {user.accountStatus === "SUSPENDED" || listing.adminRestricted ? (
+              <p role="alert" className="rounded-xl bg-caution-surface p-5">
+                This listing or account is administratively restricted. Editing
+                is paused to preserve relevant information.
+              </p>
+            ) : (
+              <EditListingForm
+                stations={stations}
+                listing={{
+                  id,
+                  category: listing.category,
+                  categoryDetails: listing.categoryDetails,
+                  stationIds: listing.supportedStations.map((s) => s.stationId),
+                  title: listing.title,
+                  description: listing.description,
+                  condition: listing.condition,
+                  status: listing.status,
+                  price: listing.price.toString(),
+                  deposit: listing.deposit?.toString() ?? "",
+                }}
+              />
+            )}
+          </section>
+          <aside className="context-panel task-stack">
+            <h2 className="section-title">{listing.title}</h2>
+            <p>
+              {listing.status} · {listing.condition}
+            </p>
+            <Link className="underline" href={`/listings/${id}`}>
+              View listing
+            </Link>
+          </aside>
+        </div>
       </div>
     </main>
   );

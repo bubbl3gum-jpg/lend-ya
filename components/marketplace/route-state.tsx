@@ -11,10 +11,10 @@ export function MarketplaceRouteState({
   return (
     <LocaleProvider initialLocale="en">
       <section
-        className="p-6"
+        className="frame surface task-stack" role={kind === "error" ? "alert" : kind === "loading" ? "status" : undefined}
         aria-live={kind === "loading" ? "polite" : undefined}
       >
-        <h1>
+        <h1 className="section-title">
           <T
             id={
               kind === "loading"
@@ -31,7 +31,7 @@ export function MarketplaceRouteState({
           </p>
         )}
         {retry && (
-          <button className="border p-3" onClick={retry}>
+          <button className="action-secondary justify-self-start" onClick={retry}>
             <T id="journey.retry" />
           </button>
         )}

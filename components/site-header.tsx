@@ -13,12 +13,10 @@ import { LogoutButton } from "@/components/logout-button";
 // `catalogue` means an existing HeritageSurface owns this header; standalone callers get only themed chrome.
 export async function SiteHeader({
   catalogue = false,
-  railNavigation = false,
-}: { catalogue?: boolean; railNavigation?: boolean } = {}) {
+}: { catalogue?: boolean } = {}) {
   const currentUser = await getCurrentUser();
   const header = (
     <MarketplaceHeaderFrame
-      railNavigation={railNavigation}
       suspended={currentUser?.accountStatus === "SUSPENDED"}
     >
       <div className="heritage-navigation-controls flex min-w-0 max-w-full flex-wrap items-center gap-2 text-sm font-medium">

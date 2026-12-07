@@ -89,19 +89,19 @@ export default async function ListingsPage({
     >
       <DiscoveryRegion className="heritage-browse">
         <SiteHeader catalogue />
-        <div className="mx-auto max-w-6xl px-6 py-12">
+        <div className="frame">
           <div className="mb-8 flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-medium uppercase tracking-[0.2em] text-brand">
                 <T id="nav.marketplace" />
               </p>
-              <h1 className="mt-2 text-4xl font-semibold text-ink">
+              <h1 className="page-title mt-2">
                 <T id="browse.title" />
               </h1>
             </div>
             <Link
               href="/listings/new"
-              className="rounded-xl bg-action px-4 py-3 text-sm font-medium text-white"
+              className="action-primary"
             >
               <T id="browse.create" />
             </Link>

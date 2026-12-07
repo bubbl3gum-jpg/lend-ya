@@ -69,7 +69,13 @@ function AccountShellContent({
                 {t("account.recordsEnglish")}
               </p>
             )}
-            <div lang={pathname === "/account" || pathname === "/account/identity" ? undefined : "en"}>
+            <div
+              lang={
+                pathname === "/account" || pathname === "/account/identity"
+                  ? undefined
+                  : "en"
+              }
+            >
               {children}
             </div>
           </div>

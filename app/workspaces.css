@@ -265,8 +265,7 @@
 }
 .companion-masthead {
   padding: 1.5rem 0;
-  border-top: 4px solid var(--rule);
-  border-bottom: 3px double var(--rule);
+  border-bottom: 1px solid var(--rule);
   margin: 1.5rem 0;
 }
 .companion-masthead h1 {
@@ -277,13 +276,15 @@
 }
 .companion-columns {
   display: grid;
-  grid-template-columns: minmax(260px, 0.8fr) minmax(0, 1.2fr);
+  grid-template-columns: minmax(0, 1.9fr) minmax(16rem, 1fr);
   gap: 2rem;
 }
 .companion-section {
   min-width: 0;
-  border-top: 1px solid var(--rule);
-  padding: 1.5rem 0;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: 1rem;
+  padding: 1.5rem;
   overflow-wrap: anywhere;
 }
 .companion-section h2,
@@ -622,4 +623,10 @@
 
 .catalogue.documentation-agreement-surface {
   min-height: 0;
+}
+
+.pilot-shell .catalogue-page {
+  width: min(100% - 2rem, 78rem);
+  margin: auto;
+  padding-block: 2rem;
 }

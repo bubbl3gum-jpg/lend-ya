@@ -176,36 +176,10 @@ function HeritageSurfaceContents({
   );
 }
 
-export function WheatMark({ className = "" }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 80 120"
-      fill="none"
-      stroke="currentColor"
-      aria-hidden="true"
-    >
-      <path d="M34 113Q40 70 45 10M36 94Q16 84 14 65Q32 69 38 86M39 76Q59 66 64 47Q47 51 41 69M42 56Q24 45 25 29Q40 34 43 49M45 35Q59 24 56 9Q46 17 45 29M30 112Q28 76 12 44" />
-      <path d="M14 65L36 92M64 47L39 76M25 29L42 56M56 9L45 35" />
-      {Array.from({ length: 8 }, (_, i) => (
-        <g key={i} strokeWidth=".8">
-          <path
-            d={`M${38 + i * 0.9} ${94 - i * 9}q-15 -5 -12 -13q13 3 12 13M${39 + i * 0.9} ${89 - i * 9}q15 -5 15 -14q-12 4 -15 14`}
-          />
-          <path
-            d={`M${29 + i * 0.9} ${83 - i * 9}l8 8M${43 + i * 0.9} ${85 - i * 9}l8 -8`}
-          />
-        </g>
-      ))}
-      <path d="M23 111H50M21 116H52" />
-    </svg>
-  );
-}
 export function EditorialHeading({
   title,
   children,
 }: {
-  number: string;
   title: React.ReactNode;
   children?: React.ReactNode;
 }) {

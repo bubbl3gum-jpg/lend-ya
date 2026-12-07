@@ -86,7 +86,8 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
       onSubmit={handleSubmit}
       className="space-y-5 rounded-xl border border-line bg-surface p-5 shadow-sm"
     >
-      <div className="grid gap-5 md:grid-cols-2">
+      <fieldset className="grid gap-5 md:grid-cols-2">
+        <legend className="section-title mb-4">Item details</legend>
         <label className="block text-sm font-medium text-ink md:col-span-2">
           Listing title
           <input
@@ -111,31 +112,6 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
               <option key={entry}>{entry}</option>
             ))}
           </select>
-        </label>
-
-        <label className="block text-sm font-medium text-ink">
-          Price
-          <input
-            type="number"
-            min="0.01"
-            step="0.01"
-            value={price}
-            onChange={(event) => setPrice(event.target.value)}
-            className="mt-1 w-full rounded-lg border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
-            required
-          />
-        </label>
-
-        <label className="block text-sm font-medium text-ink">
-          Deposit
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            value={deposit}
-            onChange={(event) => setDeposit(event.target.value)}
-            className="mt-1 w-full rounded-lg border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
-          />
         </label>
 
         <label className="block text-sm font-medium text-ink md:col-span-2">
@@ -163,14 +139,39 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
             specifications where relevant.
           </span>
         </label>
-      </div>
+      </fieldset>
+
+      <fieldset className="grid gap-5 md:grid-cols-2">
+        <legend className="section-title mb-4">Rental terms</legend>
+        <label className="block text-sm font-medium text-ink">
+          Price
+          <input
+            type="number"
+            min="0.01"
+            step="0.01"
+            value={price}
+            onChange={(event) => setPrice(event.target.value)}
+            className="mt-1 w-full rounded-lg border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            required
+          />
+        </label>
+
+        <label className="block text-sm font-medium text-ink">
+          Deposit
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={deposit}
+            onChange={(event) => setDeposit(event.target.value)}
+            className="mt-1 w-full rounded-lg border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
+          />
+        </label>
+      </fieldset>
 
       <div className="grid gap-4 sm:grid-cols-2">
         {categoryDetailFields[category].map((field) => (
-          <label
-            key={field.key}
-            className="block text-sm font-medium text-ink"
-          >
+          <label key={field.key} className="block text-sm font-medium text-ink">
             {field.label}
             <input
               value={categoryDetails[field.key] ?? ""}
@@ -188,7 +189,8 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
         ))}
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <fieldset className="grid gap-4 md:grid-cols-2">
+        <legend className="section-title mb-4">Listing media</legend>
         <label className="block text-sm font-medium text-ink">
           Item photos <span className="text-danger">Required</span>
           <input
@@ -211,8 +213,7 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
           ) : null}
         </label>
         <label className="block text-sm font-medium text-ink">
-          Item video{" "}
-          <span className="font-normal text-muted">Optional</span>
+          Item video <span className="font-normal text-muted">Optional</span>
           <input
             type="file"
             accept="video/mp4,video/webm"
@@ -223,7 +224,7 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
             MP4 or WebM, up to 30 MB.
           </span>
         </label>
-      </div>
+      </fieldset>
 
       <MRTStationSelector
         mode="owner"

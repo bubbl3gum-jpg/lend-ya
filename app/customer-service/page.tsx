@@ -21,7 +21,7 @@ export default async function CustomerServicePage() {
         </header>
         <div className="context-grid">
           <HeritageSection>
-            <EditorialHeading number="01" title="Plan the rental" />
+            <EditorialHeading title="Plan the rental" />
             <ol className="mt-5 list-decimal space-y-3 pl-5 text-sm leading-relaxed">
               <li>Browse items and the owner’s supported MRT stations.</li>
               <li>Request a start date, end date and eligible meeting station.</li>
@@ -30,24 +30,24 @@ export default async function CustomerServicePage() {
             <p className="mt-5"><Link className="catalogue-button" href="/listings">Browse items</Link></p>
           </HeritageSection>
           <HeritageSection>
-            <EditorialHeading number="02" title="Pickup, return & inspect" />
+            <EditorialHeading title="Pickup, return & inspect" />
             <p className="mt-5 text-sm leading-relaxed">Open the booking for the current step and required checklists, fresh evidence, consent and QR verification. The borrower’s return submission is separate from the owner’s physical receipt and inspection.</p>
             <p className="mt-5"><Link className="catalogue-button" href="/dashboard">Open my rentals</Link></p>
           </HeritageSection>
           <HeritageSection>
-            <EditorialHeading number="03" title="Report a problem" />
+            <EditorialHeading title="Report a problem" />
             <p className="mt-5 text-sm leading-relaxed">Use Report on the relevant listing or the available dispute action in your booking. Preserve original records and describe what is uncertain. Administrators review cases; a report does not establish responsibility or authorize a charge.</p>
             <p className="catalogue-muted mt-4 text-sm">Payment processing, reset-email delivery and live customer-support replies are not available in this demo.</p>
           </HeritageSection>
           <HeritageSection>
-            <EditorialHeading number="04" title="Experimental AI" />
+            <EditorialHeading title="Experimental AI" />
             <p className="mt-5 text-sm leading-relaxed">The separate local Customer Service AI demo accepts fictional situations only. It cannot inspect photographs, access private rentals, send messages or decide disputes. Genuine output requires the locally installed Qwen model; availability and quality are not guaranteed.</p>
             <p className="catalogue-muted mt-4 text-sm">The protected development demo is intentionally separate from this marketplace. No production chatbot or automatic case submission is enabled.</p>
           </HeritageSection>
         </div>
         {candidate ? (
           <HeritageSection className="mt-8">
-            <EditorialHeading number="05" title="Isolated development ticket pilot" />
+            <EditorialHeading title="Isolated development ticket pilot" />
             <p className="my-4 text-sm">Allowlisted ACTIVE requesters can submit text-only test tickets. Production intake remains disabled. A persisted ticket is not proof of assignment, human receipt or a reply.</p>
             <div className="flex flex-wrap gap-5"><Link className="underline" href="/customer-service/tickets/new">Create ticket</Link><Link className="underline" href="/customer-service/tickets">My tickets</Link></div>
           </HeritageSection>

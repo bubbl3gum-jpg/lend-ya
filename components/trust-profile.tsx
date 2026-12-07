@@ -8,31 +8,32 @@ export function TrustProfile({ profile }: { profile: TrustProfileData }) {
   const stats = role === "renter" ? profile.renterStats : profile.ownerStats;
   return (
     <div className="space-y-6">
-      <div className="context-grid"><header className="task-panel">
-        <h1 className="page-title">{profile.name}</h1>
-        <p className="mt-2 text-brand">
-          {profile.identityVerified
-            ? "✓ Identity verified"
-            : "Identity not verified"}
-        </p>
-        <p>Member since {profile.memberSince.slice(0, 10)}</p>
-      </header>
-      <section className="rounded-2xl border bg-wash p-6">
-        <h2 className="text-xl font-semibold">Lend Ya trust record</h2>
-        <p className="my-2 text-3xl">
-          {profile.trustScore === null
-            ? "Score pending"
-            : `${profile.trustScore} / 100`}
-        </p>
-        <p>
-          Confidence: {profile.confidenceIndicator ?? "Not assessed"} ·{" "}
-          {profile.completedBookings} verified completed bookings
-        </p>
-        <p className="mt-2 text-sm">
-          These records reflect confirmed rentals. A weighted trust score is not
-          calculated in this MVP.
-        </p>
-      </section>
+      <div className="context-grid">
+        <header className="task-panel">
+          <h1 className="page-title">{profile.name}</h1>
+          <p className="mt-2 text-brand">
+            {profile.identityVerified
+              ? "✓ Identity verified"
+              : "Identity not verified"}
+          </p>
+          <p>Member since {profile.memberSince.slice(0, 10)}</p>
+        </header>
+        <section className="rounded-2xl border bg-wash p-6">
+          <h2 className="text-xl font-semibold">Lend Ya trust record</h2>
+          <p className="my-2 text-3xl">
+            {profile.trustScore === null
+              ? "Score pending"
+              : `${profile.trustScore} / 100`}
+          </p>
+          <p>
+            Confidence: {profile.confidenceIndicator ?? "Not assessed"} ·{" "}
+            {profile.completedBookings} verified completed bookings
+          </p>
+          <p className="mt-2 text-sm">
+            These records reflect confirmed rentals. A weighted trust score is
+            not calculated in this MVP.
+          </p>
+        </section>
       </div>
       <div role="tablist" aria-label="Track record" className="flex gap-3">
         {(["renter", "owner"] as const).map((r) => (

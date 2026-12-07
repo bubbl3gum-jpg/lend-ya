@@ -492,9 +492,15 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .heritage-press:active { transform: translateY(1px); }
+  .heritage-press:active {
+    transform: translateY(1px);
+  }
 }
-@media (min-width:761px) and (max-width:1100px) {
-  .heritage-primary-navigation { display:none; }
-  .heritage-mobile-navigation { display:block; }
+@media (min-width: 761px) and (max-width: 1100px) {
+  .heritage-primary-navigation {
+    display: none;
+  }
+  .heritage-mobile-navigation {
+    display: block;
+  }
 }

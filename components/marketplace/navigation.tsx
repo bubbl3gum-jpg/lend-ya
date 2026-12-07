@@ -4,7 +4,6 @@ import { useLocale } from "@/components/i18n/locale";
 import { usePathname } from "next/navigation";
 import { marketplaceLinks } from "@/lib/marketplace/navigation";
 import { HeritageAccountMenu } from "@/components/heritage/account-menu";
-import { WheatMark } from "@/components/heritage/experience";
 export function MarketplaceNavigation() {
   const pathname = usePathname();
   const { t } = useLocale();
@@ -37,57 +36,18 @@ export function MarketplaceNavigation() {
     </>
   );
 }
-export function MarketplaceRail() {
-  const pathname = usePathname();
-  const { t } = useLocale();
-  return (
-    <aside className="heritage-market-rail">
-      <WheatMark />
-      <p className="catalogue-eyebrow">
-        {t("home.lend")}
-        <br />
-        {t("home.borrow")}
-        <br />
-        {t("home.grow")}
-      </p>
-      <nav aria-label={t("nav.sections")}>
-        {marketplaceLinks.map((link) => (
-          <Link
-            key={link.href}
-            href={link.href}
-            aria-current={pathname === link.href ? "page" : undefined}
-          >
-            {t(link.label)}
-          </Link>
-        ))}
-      </nav>
-      <p className="heritage-rail-note">
-        {t("nav.small")}
-        <br />
-        {t("nav.possibilities")}
-      </p>
-    </aside>
-  );
-}
-
 export function MarketplaceHeaderFrame({
   children,
-  railNavigation,
   suspended,
 }: {
   children: React.ReactNode;
-  railNavigation: boolean;
   suspended: boolean;
 }) {
   const { locale, t } = useLocale();
   return (
     <header
       lang={locale}
-      className={
-        railNavigation
-          ? "catalogue-masthead heritage-has-rail"
-          : "catalogue-masthead"
-      }
+      className="catalogue-masthead"
     >
       <nav
         className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4"

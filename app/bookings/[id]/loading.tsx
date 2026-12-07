@@ -1,6 +1,6 @@
 export default function Loading() {
   return (
-    <p role="status" className="p-8">
+    <p role="status" className="frame surface task-stack">
       Loading bookings…
     </p>
   );

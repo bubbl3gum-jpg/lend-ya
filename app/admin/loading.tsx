@@ -1,6 +1,6 @@
 export default function Loading() {
   return (
-    <p role="status" className="p-6 text-muted">
+    <p role="status" className="surface text-muted">
       Loading administration records…
     </p>
   );
