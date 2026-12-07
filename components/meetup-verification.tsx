@@ -506,18 +506,16 @@ export function MeetupVerification({
       aria-label="MRT meetup verification"
     >
       <h2 className="text-lg font-semibold">
-        {data.automatic ? "Rental meetup · mandatory GPS and QR verification" : "MRT pickup and return verification · isolated preview"}
+        {data.automatic ? label + " meetup" : "MRT pickup and return verification · isolated preview"}
       </h2>
-      {data.enabled && <div className="space-y-2" aria-label="Rental verification stages">
-        <p><strong>Current stage:</strong> {physicalStage.replaceAll("_"," ")}</p>
-        <ol className="list-inside list-decimal space-y-1 text-sm">
-          <li>{p === "PICKUP" ? "Owner may save condition evidence before check-in. Both participants then submit independent fresh location readings at the agreed meeting area." : "Both participants submit independent fresh location readings at the agreed meeting area."}</li>
-          <li>{p === "PICKUP" ? "After evidence and both check-ins, the owner generates the pickup QR." : "Borrower saves return evidence; borrower generates return QR."}</li>
-          <li>{p === "PICKUP" ? "Borrower scans with their own authenticated device and acknowledges condition and actual receipt." : "Owner scans with their own authenticated device and acknowledges physical return. Inspection is a separate decision."}</li>
-        </ol>
-        <p role="status">{physicalStage === "PENDING" ? "Next: owner accepts the booking request. Verification is already required; it cannot be skipped." : physicalStage === "CONFIRMED" ? "Next: owner may save condition evidence; both participants must check in before pickup QR issuance." : physicalStage === "IN_USE" ? "Next: both participants check in, then borrower submits return evidence." : physicalStage === "HANDOFF_PENDING" ? "Next: both participants check in before the owner generates the pickup QR; the borrower scans and separately confirms physical receipt." : physicalStage === "RETURN_PENDING" ? "Next: borrower generates return QR; owner scans and separately confirms physical return." : "Meetup stage ended. Existing receipts are preserved; inspection and disputes remain separate."}</p>
-        {data.blockedReason && <p className="text-sm">Location verification pending: {data.blockedReason}</p>}
-      </div>}
+      {data.enabled && <p role="status" className="text-muted">{proof
+        ? (p === "RETURN" ? "Scan verified. Confirm physical receipt when you have the item." : "Scan verified. Review the condition and confirm physical receipt below.")
+        : physicalStage === "PENDING" ? "The owner reviews the request before meetup."
+        : physicalStage === "CONFIRMED" ? "Check in at the agreed meeting area before pickup."
+        : active && !data.readyForEvidence ? "Both people must check in at the agreed meeting area."
+        : active && canIssue ? "Display your code for the other participant when the item is ready."
+        : active ? "Use your camera to scan the other participant’s code." : "Refer to the recorded rental milestones above."}</p>}
+      {data.blockedReason && <p className="text-sm">{data.blockedReason}</p>}
       {!data.enabled ? (
         <>
           <p>
@@ -540,18 +538,9 @@ export function MeetupVerification({
         </>
       ) : (
         <>
-          <p>
-            {label} · agreed station: {data.station?.name}. Pickup and return
-            currently use the same agreed booking station; a different return
-            station is not supported.
-          </p>
-          <p className="text-sm">
-            Use an agreed exit or meeting point. GPS can be poor underground or
-            spoofed; this is not proof of presence. No shared Wi-Fi or network
-            is required.
-          </p>
+          <p className="text-sm">{label} · {data.station?.name}</p>
           {active && data.temporaryLocation?.allowed && (
-            <fieldset className="space-y-2 rounded border border-amber-500 p-3">
+            <details className="disclosure"><summary>Development location options</summary><fieldset className="space-y-2 rounded border border-amber-500 p-3">
               <legend>Temporary local meetup · TEST_LOCATION</legend>
               <p>
                 This is a simulated meetup, not arrival at the real MRT station.
@@ -624,7 +613,7 @@ export function MeetupVerification({
                   </button>
                 </>
               )}
-            </fieldset>
+            </fieldset></details>
           )}
           {data.checks &&
             [data.checks.owner, data.checks.borrower].map((c, n) => (
@@ -658,6 +647,7 @@ export function MeetupVerification({
               >
                 Location unavailable — record this honestly
               </button>
+              <details className="disclosure" open={Boolean(data.checks?.owner && data.checks?.borrower && [data.checks.owner.outcome,data.checks.borrower.outcome].some(outcome => ["UNAVAILABLE","INACCURATE"].includes(outcome)))}><summary>Reduced-assurance options</summary>
               <fieldset className="space-y-2 rounded border p-3">
                 <legend>
                   Reduced-assurance fallback · location NOT verified
@@ -710,17 +700,12 @@ export function MeetupVerification({
                   acknowledgement:{" "}
                   {data.fallback?.borrowerAckAt ? "recorded" : "pending"}.
                 </p>
-              </fieldset>
+              </fieldset></details>
               {canIssue ? (
                 <>
-                  <p>
-                    First save your{" "}
-                    {p === "PICKUP" ? "owner handoff" : "borrower return"}{" "}
-                    condition evidence below. Then generate a short-lived
-                    challenge.
-                  </p>
+
                   <button
-                    className={button}
+                    className="action-primary"
                     disabled={busy}
                     onClick={() =>
                       void perform(async () => {
@@ -786,7 +771,7 @@ export function MeetupVerification({
               ) : (
                 <>
                   <button
-                    className={button}
+                    className="action-primary"
                     disabled={busy || camera}
                     onClick={() => void scan()}
                   >

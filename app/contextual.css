@@ -67,3 +67,6 @@
 .pilot-shell {max-width:100%;border-top:3px solid var(--clay);}
 .pilot-label {padding:.5rem max(4vw,1rem);font:600 .78rem var(--support);color:var(--clay);background:var(--wash);}
 @media(max-width:760px){.context-grid,.catalogue-layout,.account-grid,.market-feature {grid-template-columns:minmax(0,1fr)}.heritage-primary-navigation,.heritage-header-logout{display:none}.heritage-mobile-navigation{display:block}.catalogue-masthead > nav{padding:.75rem 1rem;gap:.3rem}.heritage-navigation-controls{gap:.2rem}.market-feature-photo{min-height:13rem}.context-tabs a{padding:.48rem .75rem}.frame{width:calc(100% - 2rem)}}
+
+.browse-layout{display:grid;grid-template-columns:minmax(13rem,1fr) minmax(0,3fr);gap:2rem;align-items:start}
+@media(max-width:760px){.browse-layout{grid-template-columns:minmax(0,1fr);gap:1rem}}

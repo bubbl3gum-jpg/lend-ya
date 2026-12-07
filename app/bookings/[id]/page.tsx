@@ -1,3 +1,5 @@
+import { ContextPanel } from "@/components/contextual-ui";
+import { RentalProgress } from "@/components/rental-progress";
 import { rentalCustody, custodyDescription, returnPhase } from "@/lib/rental-custody";
 import {LocaleProvider} from "@/components/i18n/locale";
 import {readLocale} from "@/lib/i18n/server";
@@ -162,7 +164,7 @@ export default async function BookingPage({
   return (
     <main className="min-h-screen bg-canvas text-ink">
       <SiteHeader />
-      <div className="mx-auto max-w-4xl px-6 py-12">
+      <div className="frame">
         <div className="mb-6">
           {inspectionEnabled() && <p><Link href="/dev/inspection">Open development inspection register (non-submitting)</Link></p>}
           <Link
@@ -173,22 +175,24 @@ export default async function BookingPage({
           </Link>
         </div>
 
-        <div className="min-w-0 break-words rounded-3xl border border-line bg-surface p-6 shadow-sm">
+        <div className="min-w-0 break-words">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-xs uppercase tracking-[0.18em] text-brand">
-                Booking
+                Booking #{booking.id}
               </p>
-              <h1 className="mt-2 text-3xl font-semibold text-ink">
+              <h1 className="page-title mt-2">
                 {booking.listing.title}
               </h1>
             </div>
-            <span className="rounded-full bg-wash px-3 py-1 text-sm font-medium text-ink">
+            <span className="record-status">
               {booking.status}
             </span>
           </div>
 
-          <div className="mt-8">
+          <RentalProgress custody={custody}/>
+          <div className="context-grid">
+          <section className="task-panel task-stack">
             {agreementEnabled()&&<div className="catalogue heritage documentation-agreement-surface" data-theme={await readAppearance()}><LocaleProvider initialLocale={await readLocale()}><AgreedRentalDocumentation key={bookingId} bookingId={bookingId}/></LocaleProvider></div>}
             <p data-custody-phase={physicalStage}>{custodyDescription(custody)}{custody.openCase && " · Dispute open"}</p>
             <BookingActions physicalStage={physicalStage} documentationPilot={agreementEnabled()}
@@ -203,9 +207,8 @@ export default async function BookingPage({
               hasDispute={booking.dispute?.status === "OPEN"}
               inspectionRecorded={Boolean(booking.return?.inspectedAt)}
             />
-          </div>
-
-          <div className="mt-6 grid gap-6 md:grid-cols-2">
+          </section>
+          <ContextPanel title="Rental details"><a href="#condition-records" className="text-brand underline">View condition photos and records ↓</a><div className="booking-facts">
             <div className="space-y-4 text-sm text-muted">
               <div>
                 <p className="font-medium text-ink">Dates</p>
@@ -267,6 +270,7 @@ export default async function BookingPage({
             </div>
           </div>
 
+          </ContextPanel></div>
           {booking.cancelledAt ? (
             <p className="mt-6 text-sm">
               Cancelled by{" "}
@@ -274,7 +278,7 @@ export default async function BookingPage({
               at {formatDate(booking.cancelledAt)}: {booking.cancellationReason}
             </p>
           ) : null}
-          <section className="mt-8 space-y-4 border-t border-line pt-6">
+          <section className="mt-8 space-y-4 border-t border-line pt-6" id="condition-records">
             <h2 className="text-lg font-semibold">
               Handoff and return condition records
             </h2>

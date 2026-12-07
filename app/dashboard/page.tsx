@@ -72,7 +72,7 @@ export default async function DashboardPage() {
   return (
     <main className="min-h-screen bg-canvas text-ink">
       <SiteHeader />
-      <div className="mx-auto max-w-6xl px-6 py-12">
+      <div className="frame">
         {reports.length ? (
           <section className="mb-6 rounded-xl border bg-surface p-5">
             <h2 className="font-semibold">Listing reports · latest 50</h2>
@@ -96,7 +96,7 @@ export default async function DashboardPage() {
             <p className="text-sm font-medium uppercase tracking-[0.2em] text-brand">
               Dashboard
             </p>
-            <h1 className="mt-2 text-4xl font-semibold text-ink">
+            <h1 className="page-title mt-2">
               Welcome, {currentUser.name}
             </h1>
           </div>
@@ -118,7 +118,11 @@ export default async function DashboardPage() {
           </Link>
           <Link href="/account/activity">Activity logs</Link>
         </div>
-        <div className="grid gap-8 lg:grid-cols-2">
+        <nav className="context-tabs mb-5" aria-label="Rental sections"><a href="#borrowings">Borrowing</a><a href="#lending">Lending</a><a href="#owner-history">Lending history</a><a href="#borrower-history">Borrowing history</a><a href="#listings">My listings</a></nav>
+        <div className="context-grid"><div className="task-stack">
+          <ParticipantBookings bookings={bookings} currentUserId={currentUser.id} role="borrower" />
+          <ParticipantBookings bookings={bookings} currentUserId={currentUser.id} role="owner" />
+        </div>
           <section
             id="listings"
             className="rounded-3xl border border-line bg-surface p-6 shadow-sm"
@@ -162,10 +166,6 @@ export default async function DashboardPage() {
             </div>
           </section>
 
-          <ParticipantBookings bookings={bookings} currentUserId={currentUser.id} role="borrower" />
-        </div>
-        <div className="mt-10">
-          <ParticipantBookings bookings={bookings} currentUserId={currentUser.id} role="owner" />
         </div>
       </div>
     </main>

@@ -48,12 +48,12 @@ export function ListingsBrowser({
   });
 
   return (
-    <>
+    <div className="browse-layout">
       <fieldset disabled={!ready} aria-busy={!ready} className="min-w-0">
         <legend className="sr-only">{t("browse.filters")}</legend>
       <div
         id="marketplace-filters"
-        className="mb-6 grid gap-3 rounded-xl border border-line bg-surface p-4 md:grid-cols-2 xl:grid-cols-[minmax(16rem,1fr)_repeat(3,minmax(10rem,0.7fr))]"
+        className="context-panel grid gap-4"
       >
         <label className="text-sm font-medium text-ink">
           {t("browse.search")}
@@ -110,7 +110,7 @@ export function ListingsBrowser({
         </label>
       </div>
 
-      </fieldset>
+      </fieldset><section>
       {!ready ? <p className="mb-4 text-sm text-muted" role="status">{t("browse.preparing")}</p> : null}
       <p className="mb-4 text-sm text-muted" aria-live="polite">
         {t(filtered.length === 1 ? "browse.countOne" : "browse.countMany", {
@@ -128,6 +128,6 @@ export function ListingsBrowser({
           {t("browse.empty")}
         </p>
       )}
-    </>
+    </section></div>
   );
 }

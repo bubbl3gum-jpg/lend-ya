@@ -137,11 +137,7 @@ export function RentalEvidenceForm({
       }}
     >
       <h3 className="text-lg font-semibold">{title}</h3>
-      <p className="text-sm text-muted">
-        Review the saved evidence on this booking. Record defects and
-        uncertainty honestly; confirmation acknowledges this record, not a claim
-        that the item is perfect.
-      </p>
+      <p className="text-muted">{ownerPreparation ? "Photograph the item now, then record its condition for the renter." : action === "inspection" ? "Compare the item with the saved handoff photos before recording your decision." : "Review the saved condition photos and record what you see."}</p>
       {requirePhysicalReceipt && (
         <>
           <p>
@@ -158,65 +154,8 @@ export function RentalEvidenceForm({
           </label>
         </>
       )}
-      <p className="text-sm">
-        Draft notes and checklist stay in this tab until saved; close the tab on
-        shared devices.{" "}
-        {ownerPreparation
-          ? "After refreshing, retake the camera photo and reselect any attachments."
-          : "Reselect unsaved photos after refreshing."}{" "}
-        Photograph equipment only, not participants or strangers.
-      </p>
       <fieldset disabled={busy} className="space-y-3">
-        <legend className="font-medium">Condition checklist</legend>
-        {Object.entries(checklistItems).map(([key, label]) => (
-          <label
-            key={key}
-            className="grid gap-1 text-sm sm:grid-cols-2 sm:items-center"
-          >
-            <span>{label}</span>
-            <select
-              required
-              value={checklist[key] ?? ""}
-              onChange={(event) =>
-                setChecklist((previous) => ({
-                  ...previous,
-                  [key]: event.target.value,
-                }))
-              }
-              className="rounded-xl border p-2"
-            >
-              <option value="">Select an answer</option>
-              {checklistAnswers.map((answer) => (
-                <option key={answer} value={answer}>
-                  {answer.replaceAll("_", " ")}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
-        <div className="grid gap-1 text-sm">
-          <label htmlFor={notesId}>Condition notes</label>
-          <textarea
-            id={notesId}
-            value={notes}
-            onChange={(event) => setNotes(event.target.value)}
-            maxLength={2000}
-            rows={3}
-            className="rounded-xl border p-2"
-            placeholder="Describe visible damage, missing accessories or anything that could not be checked."
-          />
-        </div>
-        {ownerPreparation ? (
-          <label className="grid gap-1 text-sm">
-            Serial number (optional)
-            <input
-              value={serial}
-              onChange={(event) => setSerial(event.target.value)}
-              maxLength={120}
-              className="rounded-xl border p-2"
-            />
-          </label>
-        ) : null}
+        <legend className="sr-only">Condition checklist</legend>
         {ownerPreparation ? (
           <>
             <PreparationCamera
@@ -289,6 +228,55 @@ export function RentalEvidenceForm({
             </span>
           </label>
         )}
+        {Object.entries(checklistItems).map(([key, label]) => (
+          <label
+            key={key}
+            className="grid gap-1 text-sm sm:grid-cols-2 sm:items-center"
+          >
+            <span>{label}</span>
+            <select
+              required
+              value={checklist[key] ?? ""}
+              onChange={(event) =>
+                setChecklist((previous) => ({
+                  ...previous,
+                  [key]: event.target.value,
+                }))
+              }
+              className="rounded-xl border p-2"
+            >
+              <option value="">Select an answer</option>
+              {checklistAnswers.map((answer) => (
+                <option key={answer} value={answer}>
+                  {answer.replaceAll("_", " ")}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        <div className="grid gap-1 text-sm">
+          <label htmlFor={notesId}>Condition notes</label>
+          <textarea
+            id={notesId}
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+            maxLength={2000}
+            rows={3}
+            className="rounded-xl border p-2"
+            placeholder="Describe visible damage, missing accessories or anything that could not be checked."
+          />
+        </div>
+        {ownerPreparation ? (
+          <label className="grid gap-1 text-sm">
+            Serial number (optional)
+            <input
+              value={serial}
+              onChange={(event) => setSerial(event.target.value)}
+              maxLength={120}
+              className="rounded-xl border p-2"
+            />
+          </label>
+        ) : null}
         {action === "inspection" ? (
           <label className="grid gap-1 text-sm">
             Inspection decision

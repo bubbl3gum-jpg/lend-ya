@@ -108,7 +108,7 @@ export default async function ListingDetailPage({
     >
       <DiscoveryRegion className="heritage-browse heritage-detail">
         <SiteHeader catalogue />
-        <div className="mx-auto max-w-5xl px-6 py-12">
+        <div className="frame">
           <div className="mb-6">
             <Link
               href="/listings"
@@ -118,7 +118,24 @@ export default async function ListingDetailPage({
             </Link>
           </div>
 
-          <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(19rem,0.65fr)]">
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase text-brand">
+                    <CategoryLabel value={listing.category} />
+                  </p>
+                  <h1 className="page-title mt-1">
+                    {listing.title}
+                  </h1>
+                </div>
+                <ListingStatusBadge status={availability} />
+              </div>
+              <p className="mt-3 text-2xl font-semibold text-ink">
+                <Money value={listing.price.toString()} />{" "}
+                <span className="text-sm font-normal text-muted">
+                  <T id="listing.day" />
+                </span>
+              </p>
+          <div className="context-grid">
             <article className="min-w-0">
               {currentUser &&
                 currentUser.id !== listing.owner.id &&
@@ -171,23 +188,6 @@ export default async function ListingDetailPage({
                 </video>
               ))}
 
-              <div className="mt-5 flex flex-wrap items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold uppercase text-brand">
-                    <CategoryLabel value={listing.category} />
-                  </p>
-                  <h1 className="mt-1 text-3xl font-semibold text-ink">
-                    {listing.title}
-                  </h1>
-                </div>
-                <ListingStatusBadge status={availability} />
-              </div>
-              <p className="mt-3 text-2xl font-semibold text-ink">
-                <Money value={listing.price.toString()} />{" "}
-                <span className="text-sm font-normal text-muted">
-                  <T id="listing.day" />
-                </span>
-              </p>
               <p className="mt-5 whitespace-pre-line text-ink">
                 {listing.description}
               </p>
@@ -240,7 +240,7 @@ export default async function ListingDetailPage({
               </section>
             </article>
 
-            <div>
+            <div className="context-panel">
               {currentUser &&
               currentUser.accountStatus === "ACTIVE" &&
               photos.length > 0 &&

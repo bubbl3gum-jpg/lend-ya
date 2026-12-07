@@ -1,4 +1,5 @@
 "use client";
+import { Disclosure } from "./contextual-ui";
 import { useCallback, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { MeetupVerification } from "@/components/meetup-verification";
@@ -103,18 +104,14 @@ export function BookingActions({
     "rounded-xl border border-line px-4 py-2 text-sm disabled:opacity-50";
   return (
     <div className="space-y-4" data-booking-ready={String(ready)} aria-busy={!ready}>
-      <fieldset className="contents" disabled={!ready} aria-label="Rental actions">
-      <MeetupVerification
-        bookingId={bookingId}
-        userId={currentUserId}
-        isOwner={isOwner}
-        bookingStatus={status}
-        physicalStage={physicalStage}
-        onState={onMeetup}
-        required={meetupRequired}
-      />
+      <fieldset className="rental-actions" disabled={!ready} aria-label="Rental actions">
       {(status === "PENDING" || status === "CONFIRMED") && isParticipant ? (
         <>
+          {status === "PENDING" && isOwner && (
+            <button disabled={busy} onClick={() => send("accept")} className="action-primary">Accept request</button>
+          )}
+          {status === "PENDING" && !isOwner && <p role="status">Waiting for the owner to review your request.</p>}
+          <div className="secondary-actions"><Disclosure title={isOwner && status === "PENDING" ? "Reject or cancel request" : "Cancellation options"}>
           <label className="grid gap-1 text-sm">
             Cancellation or rejection reason (optional)
             <textarea
@@ -128,13 +125,6 @@ export function BookingActions({
           <div className="flex flex-wrap gap-3">
             {status === "PENDING" && isOwner ? (
               <>
-                <button
-                  disabled={busy}
-                  onClick={() => send("accept")}
-                  className={buttonClass}
-                >
-                  Accept request
-                </button>
                 <button
                   disabled={busy}
                   onClick={() => send("reject", { reason })}
@@ -151,7 +141,7 @@ export function BookingActions({
             >
               Cancel booking
             </button>
-          </div>
+          </div></Disclosure></div>
         </>
       ) : null}
       {status === "CONFIRMED" && isOwner ? (
@@ -167,9 +157,18 @@ export function BookingActions({
       ) : null}
       {status === "CONFIRMED" && isBorrower ? (
         <p className="text-sm">
-          Waiting for the owner to submit the handoff condition record.
+          The owner is preparing your pickup. Their condition photos will appear here once submitted.
         </p>
       ) : null}
+      <MeetupVerification
+        bookingId={bookingId}
+        userId={currentUserId}
+        isOwner={isOwner}
+        bookingStatus={status}
+        physicalStage={physicalStage}
+        onState={onMeetup}
+        required={meetupRequired}
+      />
       {status === "HANDOFF_PENDING" && isBorrower ? (
         <RentalEvidenceForm
           bookingId={bookingId}

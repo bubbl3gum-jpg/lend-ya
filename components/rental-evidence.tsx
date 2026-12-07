@@ -39,6 +39,7 @@ export function RentalEvidence({
         Number(b.preparationRole === "CAMERA") -
         Number(a.preparationRole === "CAMERA"),
     );
+  if (!submittedAt && !stagePhotos.length && !notes && !entries.length && !confirmation) return null;
   return (
     <section className="space-y-3 rounded-xl border p-4">
       <h3 className="font-semibold">{title}</h3>
