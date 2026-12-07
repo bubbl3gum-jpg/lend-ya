@@ -1,3 +1,4 @@
+import { bookingGroups } from "@/lib/booking-navigation";
 import { formatRentalTime } from "@/lib/booking-time";
 import { ListingManagement } from "@/components/listing-management";
 import Link from "next/link";
@@ -69,6 +70,8 @@ export default async function DashboardPage() {
       listing: { select: { id: true, title: true } },
     },
   });
+  const recentActive = bookings.find((booking) => bookingGroups[booking.status] === "active");
+  const roles = recentActive?.ownerId === currentUser.id ? (["owner", "borrower"] as const) : (["borrower", "owner"] as const);
   return (
     <main className="min-h-screen bg-canvas text-ink">
       <SiteHeader />
@@ -110,8 +113,7 @@ export default async function DashboardPage() {
 
         <nav className="context-tabs mb-5" aria-label="Rental sections"><a href="#borrowings">Borrowing</a><a href="#lending">Lending</a><a href="#owner-history">Lending history</a><a href="#borrower-history">Borrowing history</a><a href="#listings">My listings</a></nav>
         <div className="context-grid"><div className="task-stack">
-          <ParticipantBookings bookings={bookings} currentUserId={currentUser.id} role="borrower" />
-          <ParticipantBookings bookings={bookings} currentUserId={currentUser.id} role="owner" />
+          {roles.map(role => <ParticipantBookings key={role} bookings={bookings} currentUserId={currentUser.id} role={role} />)}
         </div>
           <aside className="task-stack">          <section
             id="listings"

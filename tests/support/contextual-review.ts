@@ -23,6 +23,13 @@ export async function captureReview(page: Page, name: string, anchor?: string) {
           .first()
           .evaluate((el) => el.scrollIntoView({ block: "start" }));
       else await page.evaluate(() => window.scrollTo(0, 0));
+      await page.evaluate(async () => {
+        const visible = Array.from(document.images).filter(img => {
+          const box = img.getBoundingClientRect();
+          return box.width > 0 && box.top < innerHeight && box.bottom > 0;
+        });
+        await Promise.all(visible.map(img => img.decode()));
+      });
       await page.screenshot({
         path: path.join(dir, name + "-" + label + ".png"),
         animations: "disabled",
@@ -46,8 +53,10 @@ export async function captureRoute(actor: Page, route: string, name: string) {
   if (!process.env.MRT_VISUAL_REVIEW_DIR) return;
   const page = await actor.context().newPage();
   try {
-    const response = await page.goto(new URL(route, actor.url()).href);
+    const url = new URL(route, actor.url());
+    const response = await page.goto(url.href);
     if (!response?.ok()) throw new Error("Review route failed: " + route);
+    if (new URL(page.url()).pathname !== url.pathname) throw new Error("Review route redirected: " + url.pathname);
     await page.locator("h1").first().waitFor();
     await captureReview(page, name);
   } finally {

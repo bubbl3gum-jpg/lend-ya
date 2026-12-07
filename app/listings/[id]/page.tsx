@@ -135,6 +135,7 @@ export default async function ListingDetailPage({
                   <T id="listing.day" />
                 </span>
               </p>
+          <a href="#rental-options" className="action-secondary my-4 md:hidden"><T id="listing.options" /></a>
           <div className="context-grid">
             <article className="min-w-0">
               {currentUser &&
@@ -240,7 +241,7 @@ export default async function ListingDetailPage({
               </section>
             </article>
 
-            <div className="context-panel">
+            <div id="rental-options" className="context-panel">
               {currentUser &&
               currentUser.accountStatus === "ACTIVE" &&
               photos.length > 0 &&
