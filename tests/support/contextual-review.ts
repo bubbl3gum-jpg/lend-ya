@@ -30,6 +30,12 @@ export async function captureReview(page: Page, name: string, anchor?: string) {
         });
         await Promise.all(visible.map(img => img.decode()));
       });
+      if (anchor === "#condition-records") {
+        const photo = page.getByAltText("Owner handoff condition photo 1");
+        await photo.scrollIntoViewIfNeeded();
+        await photo.evaluate(async el => { await (el as HTMLImageElement).decode(); });
+      }
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       await page.screenshot({
         path: path.join(dir, name + "-" + label + ".png"),
         animations: "disabled",
@@ -58,6 +64,7 @@ export async function captureRoute(actor: Page, route: string, name: string) {
     if (!response?.ok()) throw new Error("Review route failed: " + route);
     if (new URL(page.url()).pathname !== url.pathname) throw new Error("Review route redirected: " + url.pathname);
     await page.locator("h1").first().waitFor();
+    if (name === "case") await page.getByRole("region", {name: "Investigation context loading"}).waitFor({state:"hidden"});
     await captureReview(page, name);
   } finally {
     await page.close();
