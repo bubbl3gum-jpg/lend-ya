@@ -215,11 +215,7 @@ test(
         }),
       ).toBeVisible();
       await expect(page.locator("main h1 b,main script")).toHaveCount(0);
-      assert.ok(
-        (await page.locator("article").innerText()).includes(
-          locale === "en" ? "$1,234.50" : "US$1,234.50",
-        ),
-      );
+      await expect(page.getByText(locale === "en" ? /\$1,234\.50 per day/ : /US\$1,234\.50\s*／天/)).toBeVisible();
       await expect(
         page.getByText("Raw description <script>不翻譯</script>", {
           exact: true,
