@@ -1,5 +1,7 @@
 # Test one rental on a laptop
 
+For this review branch, see the [contextual UI setup, camera walkthrough and screenshot gallery](design/contextual-v1/REVIEW.md).
+
 Use a desktop with Node 24.19.0, npm 11, Docker, a camera and a phone. The launcher creates a disposable local database and three Chromium windows. Each window uses a separate signed-in browser profile. Keep its terminal open.
 
 ### First time
@@ -8,7 +10,7 @@ From the repository, run the following commands. The Docker command creates a de
 
 ```sh
 git fetch origin
-git switch feature/stephen/manual-handoff-testing
+git switch feature/stephen/uiux-contextual-v1
 npm ci
 npm run db:generate
 npx playwright install chromium
@@ -23,13 +25,13 @@ On a minimal Linux desktop, install Chromium's system dependencies with `npx pla
 Copy the workspace ID printed at startup. In the running launcher terminal, type `stop` and press Return to preserve the rental. In that same terminal run:
 
 ```sh
-git fetch origin feature/stephen/manual-handoff-testing
-git switch -c feature/stephen/manual-handoff-testing FETCH_HEAD
+git fetch origin feature/stephen/uiux-contextual-v1
+git switch -c feature/stephen/uiux-contextual-v1 FETCH_HEAD
 npm run db:generate
 npm run demo:testing -- --resume YOUR_WORKSPACE_ID
 ```
 
-If already on the handoff branch, use `git pull --ff-only origin feature/stephen/manual-handoff-testing` in place of the two Git commands. Replace `YOUR_WORKSPACE_ID` with the copied ID. Reuse the same database container and `MRT_TEST_DATABASE_URL`. Run `npm run db:generate` after pulling. The launcher applies the photo-role migration to its owned workspace, including on resume. Earlier photos keep their original records. In Admin, select the pending booking, click **Follow in all windows** and confirm. Click **Open Owner**, then **Accept request** and **OK**. Cancel leaves the booking pending. The next Owner form is **Submit owner handoff**. Saving that form records condition evidence. Pickup still requires the real QR and renter receipt.
+If already on the review branch, use `git pull --ff-only origin feature/stephen/uiux-contextual-v1` in place of the two Git commands. Replace `YOUR_WORKSPACE_ID` with the copied ID. Reuse the same database container and `MRT_TEST_DATABASE_URL`. Run `npm run db:generate` after pulling. The launcher applies the photo-role migration to its owned workspace, including on resume. Earlier photos keep their original records. In Admin, select the pending booking, click **Follow in all windows** and confirm. Click **Open Owner**, then **Accept request** and **OK**. Cancel leaves the booking pending. The next Owner form is **Submit owner handoff**. Saving that form records condition evidence. Pickup still requires the real QR and renter receipt.
 
 ### Every session
 
