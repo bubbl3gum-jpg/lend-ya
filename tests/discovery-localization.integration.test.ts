@@ -564,7 +564,7 @@ test(
       );
       assert.equal(expected.length, 4);
       const boundedDatabaseDiagnostic = (value: string) =>
-        /^%c%s%c \{"event":"operation_failed","errorId":"[a-f0-9-]{36}","context":"database.query","errorType":"Unknown","code":"UNCLASSIFIED"\} background:/.test(
+        /^%c%s%c \{"event":"operation_failed","errorId":"[a-f0-9-]{36}","context":"database.query","errorType":"Unknown","code":"PRISMA_ERROR_EVENT"\} background:/.test(
           value,
         );
       assert.ok(

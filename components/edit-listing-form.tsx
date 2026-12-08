@@ -1,4 +1,6 @@
 "use client";
+import Image from "next/image";
+import { ListingMediaPicker } from "./listing-media-picker";
 import { MRTStationSelector } from "./mrt/MRTStationSelector";
 import type { DatabaseStation } from "@/lib/mrt/network";
 import { useState } from "react";
@@ -19,6 +21,7 @@ type Editable = {
   category: string;
   categoryDetails: unknown;
   stationIds: number[];
+  media: { id: number; kind: "PHOTO" | "VIDEO"; url: string; mimeType: string }[];
 };
 export function EditListingForm({
   listing,
@@ -28,6 +31,14 @@ export function EditListingForm({
   stations: DatabaseStation[];
 }) {
   const [stationIds, setStationIds] = useState(listing.stationIds);
+  const [removeMediaIds, setRemoveMediaIds] = useState<number[]>([]);
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [video, setVideo] = useState<File | null>(null);
+  const savedPhotoIds = listing.media
+    .filter((media) => media.kind === "PHOTO")
+    .map((media) => media.id);
+  const retainedMedia = listing.media.filter((media) => !removeMediaIds.includes(media.id));
+  const savedPhotoCount = retainedMedia.filter((media) => media.kind === "PHOTO").length;
   const router = useRouter(),
     [category, setCategory] = useState(listing.category as ListingCategory),
     [error, setError] = useState(""),
@@ -51,26 +62,39 @@ export function EditListingForm({
           ]),
         );
         try {
-          const r = await fetch(`/api/listings/${listing.id}`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                title: values.get("title"),
-                description: values.get("description"),
-                condition: values.get("condition"),
-                price: Number(values.get("price")),
-                deposit:
-                  values.get("deposit") === ""
-                    ? null
-                    : Number(values.get("deposit")),
-                status: values.get("status"),
-                category,
-                categoryDetails,
-                stationIds,
-              }),
-            }),
-            data = await r.json();
-          if (!r.ok) throw new Error(data.error);
+          const fields = {
+            title: values.get("title"),
+            description: values.get("description"),
+            condition: values.get("condition"),
+            price: Number(values.get("price")),
+            deposit: values.get("deposit") === "" ? null : Number(values.get("deposit")),
+            status: values.get("status"),
+            category,
+            categoryDetails,
+            stationIds,
+          };
+          if (removeMediaIds.length && fields.status === "ACTIVE" && !savedPhotoCount && !photos.length) {
+            throw new Error("Keep at least one item photo on an active listing.");
+          }
+          let body: string | FormData;
+          if (photos.length || video) {
+            body = new FormData();
+            body.set("listing", JSON.stringify(fields));
+            body.set("removeMediaIds", JSON.stringify(removeMediaIds));
+            for (const photo of photos) body.append("photos", photo);
+            if (video) body.set("video", video);
+          } else {
+            body = JSON.stringify({ ...fields, removeMediaIds });
+          }
+          const response = await fetch(`/api/listings/${listing.id}`, {
+            method: "PATCH",
+            headers: typeof body === "string" ? { "Content-Type": "application/json" } : undefined,
+            body,
+          });
+          if (!response.ok) {
+            const result = await response.json();
+            throw new Error(result.error || "Unable to save listing.");
+          }
           router.push(`/listings/${listing.id}`);
           router.refresh();
         } catch (error) {
@@ -134,6 +158,56 @@ export function EditListingForm({
           />
         </label>
       ))}
+      {retainedMedia.length > 0 && (
+        <section aria-label="Saved listing media">
+          <h2 className="mb-2 font-medium">Saved photos and video</h2>
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {retainedMedia.map((media) => {
+              const label = media.kind === "PHOTO"
+                ? `Photo ${savedPhotoIds.indexOf(media.id) + 1}`
+                : "Video";
+              return (
+                <li key={media.id} className="min-w-0 rounded-lg border border-slate-200 p-2">
+                  {media.kind === "PHOTO" ? (
+                    <Image
+                      src={media.url}
+                      alt={`${listing.title} — ${label}`}
+                      width={260}
+                      height={150}
+                      className="h-28 w-full rounded bg-slate-50 object-contain"
+                    />
+                  ) : (
+                    <video controls preload="metadata" className="h-28 w-full rounded bg-slate-50">
+                      <source src={media.url} type={media.mimeType} />
+                    </video>
+                  )}
+                  <div className="mt-2 flex items-center justify-between gap-2 text-sm">
+                    <span>{label}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove saved ${label.toLowerCase()}`}
+                      disabled={busy}
+                      className="rounded px-2 py-1 text-rose-700 underline underline-offset-2 disabled:opacity-60"
+                      onClick={() => setRemoveMediaIds((ids) => [...ids, media.id])}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      <ListingMediaPicker
+        photos={photos}
+        onPhotosChange={setPhotos}
+        video={video}
+        onVideoChange={setVideo}
+        savedPhotoCount={savedPhotoCount}
+        hasSavedVideo={retainedMedia.some((media) => media.kind === "VIDEO")}
+        disabled={busy}
+      />
       <MRTStationSelector
         mode="owner"
         stations={stations}

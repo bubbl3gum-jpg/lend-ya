@@ -16,7 +16,13 @@ export default async function EditPage({
   if (id === null) notFound();
   const listing = await prisma.listing.findUnique({
     where: { id },
-    include: { supportedStations: { select: { stationId: true } } },
+    include: {
+      supportedStations: { select: { stationId: true } },
+      media: {
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, kind: true, url: true, mimeType: true },
+      },
+    },
   });
   if (!listing || listing.ownerId !== user.id) notFound();
   const stations = await prisma.mrtStation.findMany({
@@ -42,6 +48,7 @@ export default async function EditPage({
               category: listing.category,
               categoryDetails: listing.categoryDetails,
               stationIds: listing.supportedStations.map((s) => s.stationId),
+              media: listing.media,
               title: listing.title,
               description: listing.description,
               condition: listing.condition,

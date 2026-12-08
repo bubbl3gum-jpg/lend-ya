@@ -156,6 +156,17 @@ export function AuthForm({ mode }: AuthFormProps) {
               ? "Log in"
               : "Create account"}
         </button>
+        {mode === "register" && (
+          <p className="text-center text-sm text-slate-600">
+            Already have an account?{" "}
+            <Link
+              href="/login"
+              className="font-medium text-emerald-800 underline decoration-emerald-300 underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-800"
+            >
+              Log in
+            </Link>
+          </p>
+        )}
       </form>
       {mode === "login" ? (
         <div className="mt-4 flex items-center justify-between gap-4 px-1 text-sm">

@@ -8,6 +8,7 @@ import {
   type ListingCategory,
 } from "@/lib/listing-options";
 
+import { ListingMediaPicker } from "./listing-media-picker";
 import { MRTStationSelector } from "./mrt/MRTStationSelector";
 import type { DatabaseStation as Station } from "@/lib/mrt/network";
 
@@ -188,42 +189,14 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
         ))}
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <label className="block text-sm font-medium text-slate-700">
-          Item photos <span className="text-rose-700">Required</span>
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            multiple
-            required
-            onChange={(event) =>
-              setPhotos(Array.from(event.target.files ?? []))
-            }
-            className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-emerald-100 file:px-3 file:py-1.5 file:font-medium file:text-emerald-900"
-          />
-          <span className="mt-1 block text-xs font-normal text-slate-500">
-            JPEG, PNG, or WebP. Up to 8 photos, 10 MB each.
-          </span>
-          {photos.length > 0 ? (
-            <span className="mt-1 block text-xs font-normal text-slate-600">
-              {photos.length} photo{photos.length === 1 ? "" : "s"} selected
-            </span>
-          ) : null}
-        </label>
-        <label className="block text-sm font-medium text-slate-700">
-          Item video{" "}
-          <span className="font-normal text-slate-500">Optional</span>
-          <input
-            type="file"
-            accept="video/mp4,video/webm"
-            onChange={(event) => setVideo(event.target.files?.[0] ?? null)}
-            className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:font-medium file:text-slate-800"
-          />
-          <span className="mt-1 block text-xs font-normal text-slate-500">
-            MP4 or WebM, up to 30 MB.
-          </span>
-        </label>
-      </div>
+      <ListingMediaPicker
+        photos={photos}
+        onPhotosChange={setPhotos}
+        video={video}
+        onVideoChange={setVideo}
+        requirePhoto
+        disabled={loading}
+      />
 
       <MRTStationSelector
         mode="owner"
@@ -234,13 +207,23 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
 
       {error ? <p className="text-sm text-rose-600">{error}</p> : null}
 
-      <button
-        type="submit"
-        disabled={loading}
-        className="rounded-xl bg-emerald-600 px-4 py-3 font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        {loading ? "Publishing..." : "Publish listing"}
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="submit"
+          disabled={loading}
+          className="rounded-xl bg-emerald-600 px-4 py-3 font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {loading ? "Publishing..." : "Publish listing"}
+        </button>
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => router.replace("/listings")}
+          className="rounded-xl border border-slate-300 px-4 py-3 font-medium text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          Cancel
+        </button>
+      </div>
     </form>
   );
 }

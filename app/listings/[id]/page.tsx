@@ -5,7 +5,6 @@ import {
   Money,
   CategoryLabel,
   DetailLabel,
-  AdditionalPhoto,
 } from "@/components/i18n/discovery";
 import { HeritageSurface } from "@/components/heritage/experience";
 import { readAppearance } from "@/lib/heritage/appearance";
@@ -13,7 +12,8 @@ import { readLocale } from "@/lib/i18n/server";
 import { StartConversation } from "@/components/chat/participant";
 import { chatAvailable } from "@/lib/chat/config";
 import { stationSelect } from "@/lib/mrt/network";
-import Image from "next/image";
+import { ListingPhotoGallery } from "@/components/listing-photo-gallery";
+import { ListingVideoPlayer } from "@/components/listing-video-player";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BookingForm } from "@/components/booking-form";
@@ -55,7 +55,7 @@ export default async function ListingDetailPage({
         select: { station: { select: stationSelect } },
       },
       media: {
-        orderBy: { createdAt: "asc" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: { id: true, url: true, mimeType: true, kind: true },
       },
       bookings: {
@@ -132,43 +132,9 @@ export default async function ListingDetailPage({
                     </div>
                   </div>
                 )}
-              <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-slate-100">
-                {photos[0] ? (
-                  <Image
-                    src={photos[0].url}
-                    alt={listing.title}
-                    fill
-                    sizes="(max-width: 1024px) 100vw, 60vw"
-                    className="object-cover"
-                    priority
-                  />
-                ) : (
-                  <div className="flex h-full items-center justify-center text-sm text-slate-500">
-                    <T id="listing.noPhoto" />
-                  </div>
-                )}
-              </div>
-              {photos.length > 1 ? (
-                <div className="mt-3 grid grid-cols-4 gap-3">
-                  {photos.slice(1).map((media) => (
-                    <div
-                      key={media.id}
-                      className="relative aspect-square overflow-hidden rounded-lg bg-slate-100"
-                    >
-                      <AdditionalPhoto src={media.url} title={listing.title} />
-                    </div>
-                  ))}
-                </div>
-              ) : null}
+              <ListingPhotoGallery title={listing.title} photos={photos} />
               {videos.map((video) => (
-                <video
-                  key={video.id}
-                  controls
-                  preload="metadata"
-                  className="mt-4 aspect-video w-full rounded-xl bg-black"
-                >
-                  <source src={video.url} type={video.mimeType} />
-                </video>
+                <ListingVideoPlayer key={video.id} src={video.url} />
               ))}
 
               <div className="mt-5 flex flex-wrap items-start justify-between gap-4">
