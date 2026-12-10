@@ -37,6 +37,8 @@ Open the **Local** address printed by Next in one tab. The printed `/listings/�
 2. **Renter.** Log out, sign in as `bob@example.test` with the same demo password, and open the saved listing URL or the prepared tent. Enlarge a photo, close it and try the second view. Play the clip. On desktop, the booking form sits beside the gallery. In a narrow window, choose **Rental options** below the price to reach it. Enter future dates and choose an available meeting station. Submit only if you want to create an actual booking in this disposable workspace.
 3. **Language and layout.** Use the language selector at the bottom of the listing detail page to switch between English and 繁體中文, then narrow the same window. Check that media controls, price and booking entry stay reachable. Listing titles and descriptions are owner input. The quotation and station workflows still use their existing English operational copy.
 
-When finished, press **Ctrl-C** in the launching terminal. Wait for confirmation that the launcher removed its owned database. Unsaved edits and bookings from this run are disposable. The printed sample files remain in the checkout’s ignored `.test-artifacts` directory.
+When finished, press **Ctrl-C** in the launching terminal. Wait for the message confirming that the launcher removed its owned database. The verified Linux run printed that confirmation and npm returned exit code 1 after the interrupt. Unsaved edits and bookings from this run are disposable. The printed sample files remain in the checkout’s ignored `.test-artifacts` directory.
 
 One-tab Chrome on Linux supports automated checks. Native Safari playback, macOS file picking, physical-device rendering and both founders’ visual review require hands-on acceptance.
+
+[Integration checks and screenshots](design/uiux-media-integration/VERIFICATION.md)
