@@ -4,6 +4,9 @@ import { randomBytes } from "node:crypto";
 import { mkdir, writeFile, unlink } from "node:fs/promises";
 import { once } from "node:events";
 import path from "node:path";
+import { nextDevBundlerArgs } from "../tests/support/next-bundler";
+import { prepareListingReview } from "./listing-media-review-fixture";
+import { deleteStoredListingMedia } from "../lib/listing-media";
 import {
   assertOwnedDatabase,
   connectTestDatabaseTarget,
@@ -13,6 +16,10 @@ import {
 
 async function main() {
   if (process.env.NODE_ENV === "production") throw Error("Development only.");
+  const mediaReview = process.argv[2] === "--listing-media";
+  if (process.argv.length > 2 && (!mediaReview || process.argv.length !== 3))
+    throw Error("Unknown demo option.");
+  let prepared: Awaited<ReturnType<typeof prepareListingReview>> | undefined;
   const url = testDatabaseUrl(
     process.env.MRT_TEST_DATABASE_URL,
     process.env.DATABASE_URL,
@@ -91,6 +98,11 @@ async function main() {
       if (result.rows.length !== 2)
         throw Error("Demo participants unavailable.");
       ids = result.rows.map((row) => row.id).join(",");
+      if (mediaReview) {
+        prepared = await prepareListingReview(db, url, runId);
+        console.log("One-tab review logins: alice@example.test (owner), bob@example.test (renter). Local demo password: LocalDev123!");
+        console.log(`Prepared Three-Person Camping Tent at /listings/${prepared.listingId}. Upload samples: ${prepared.directory}`);
+      }
     } finally {
       await db.end();
     }
@@ -102,10 +114,11 @@ async function main() {
       [
         "node_modules/next/dist/bin/next",
         "dev",
+        ...(mediaReview ? nextDevBundlerArgs() : []),
         "--hostname",
-        "localhost",
+        mediaReview ? "127.0.0.1" : "localhost",
         "--port",
-        "3000",
+        mediaReview ? "0" : "3000",
       ],
       {
         env: {
@@ -138,6 +151,8 @@ async function main() {
       const db = await connectTestDatabaseTarget(url);
       try {
         await assertOwnedDatabase(db, url, runId);
+        // The owner may have removed a seeded item while editing.
+        if (prepared) await deleteStoredListingMedia(prepared.media);
         const table = await db.query(
           "SELECT to_regclass('public.\"ListingMedia\"') AS name",
         );

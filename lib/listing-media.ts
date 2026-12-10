@@ -130,12 +130,10 @@ async function inspectVideo(file: File) {
     );
   }
 }
-export async function validateListingMedia(
+export function validateListingUploadSizes(
   photos: File[],
   video: File | null,
-): Promise<string | null> {
-  if (!photos.length)
-    return "Upload at least one item photo before publishing.";
+): string | null {
   if (photos.length > 8) return "Upload no more than 8 photos.";
   if (photos.some((f) => !f.size || f.size > 10 * 1024 * 1024))
     return "Each photo must be between 1 byte and 10 MB.";
@@ -143,6 +141,16 @@ export async function validateListingMedia(
     return "The optional video must be between 1 byte and 30 MB.";
   if (photos.reduce((n, f) => n + f.size, video?.size ?? 0) > 60 * 1024 * 1024)
     return "The combined photo and video size must be 60 MB or smaller.";
+  return null;
+}
+export async function validateListingMedia(
+  photos: File[],
+  video: File | null,
+): Promise<string | null> {
+  if (!photos.length)
+    return "Upload at least one item photo before publishing.";
+  const sizeError = validateListingUploadSizes(photos, video);
+  if (sizeError) return sizeError;
   try {
     for (const f of photos) await sanitizePhoto(f);
     if (video) await inspectVideo(video);

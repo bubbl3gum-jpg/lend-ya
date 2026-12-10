@@ -3,6 +3,7 @@
 import { useState, useSyncExternalStore } from "react";
 
 import Link from "next/link";
+import { useLocale } from "@/components/i18n/locale";
 
 const subscribeHydration = () => () => {};
 const clientReady = () => true;
@@ -13,6 +14,7 @@ type AuthFormProps = {
 };
 
 export function AuthForm({ mode }: AuthFormProps) {
+  const { locale, t } = useLocale();
   const ready = useSyncExternalStore(
     subscribeHydration,
     clientReady,
@@ -156,6 +158,17 @@ export function AuthForm({ mode }: AuthFormProps) {
               ? "Log in"
               : "Create account"}
         </button>
+        {mode === "register" && (
+          <p lang={locale} className="text-center text-sm text-muted">
+            {t("auth.existingAccount")}{" "}
+            <Link
+              href="/login"
+              className="font-medium text-brand underline underline-offset-4"
+            >
+              {t("nav.login")}
+            </Link>
+          </p>
+        )}
       </form>
       {mode === "login" ? (
         <div className="mt-4 flex items-center justify-between gap-4 px-1 text-sm">

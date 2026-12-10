@@ -16,7 +16,7 @@ test("USD display retains zero, fractional and DECIMAL(12,2) maximum values in e
   }
 });
 test("exact locales, complete typed catalogues and matching interpolation contracts", () => {
-  assert.equal(Object.keys(en).length, 337);
+  assert.equal(Object.keys(en).length, 403);
   assert.deepEqual(Object.keys(en).sort(), Object.keys(zhTW).sort());
   for (const value of [
     undefined,
@@ -34,11 +34,58 @@ test("exact locales, complete typed catalogues and matching interpolation contra
   assert.equal(parseLocale("zh-TW"), "zh-TW");
   assert.equal(parseLocale("en"), "en");
   for (const id of Object.keys(en) as MessageId[]) {
-    assert.ok(zhTW[id].trim());
+    assert.ok(en[id].trim(), id);
+    assert.ok(zhTW[id].trim(), id);
     const placeholders = (s: string) =>
       [...s.matchAll(/\{([A-Za-z]+)\}/g)].map((m) => m[1]).sort();
     assert.deepEqual(placeholders(en[id]), placeholders(zhTW[id]), id);
   }
+});
+test("integrated marketplace and media controls identify the item and action in each locale", () => {
+  const photo = { number: 2, total: 3, title: "Fixture camera" };
+  for (const [locale, copy] of [
+    ["en", {
+      headline: "What would you like to borrow?", options: "Rental options",
+      viewPhoto: "View photo 2 of 3: Fixture camera", closePhoto: "Close photo",
+      video: "Item video", failed: "This video could not be played here.",
+      download: "Download the video to try another player", choose: "Choose photos",
+      remove: "Remove saved photo 2", keep: "Keep at least one item photo on an active listing.",
+      login: "Already have an account?",
+    }],
+    ["zh-TW", {
+      headline: "今天想借什麼？", options: "租借選項",
+      viewPhoto: "檢視「Fixture camera」的第 2 張照片（共 3 張）", closePhoto: "關閉照片",
+      video: "物品影片", failed: "無法在此播放這段影片。",
+      download: "下載影片並嘗試使用其他播放器", choose: "選擇照片",
+      remove: "移除已儲存的第 2 張照片", keep: "上架中的物品至少須保留一張照片。",
+      login: "已經有帳號了嗎？",
+    }],
+  ] as const) {
+    assert.equal(message(locale, "home.headline"), copy.headline);
+    assert.equal(message(locale, "listing.options"), copy.options);
+    assert.equal(message(locale, "listing.viewPhoto", photo), copy.viewPhoto);
+    assert.equal(message(locale, "listing.closePhoto"), copy.closePhoto);
+    assert.equal(message(locale, "listing.video"), copy.video);
+    assert.equal(message(locale, "listing.videoPlaybackFailed"), copy.failed);
+    assert.equal(message(locale, "listing.downloadVideo"), copy.download);
+    assert.equal(message(locale, "editor.choosePhotos"), copy.choose);
+    assert.equal(message(locale, "editor.removeSavedPhoto", photo), copy.remove);
+    assert.equal(message(locale, "editor.keepPhoto"), copy.keep);
+    assert.equal(message(locale, "auth.existingAccount"), copy.login);
+  }
+});
+test("known media validation messages display in the selected language without changing server results", async () => {
+  const { listingMediaError } = await import("../lib/i18n/listings");
+  for (const id of [
+    "editor.mediaPhotoSize", "editor.mediaVideoSize", "editor.mediaPhotoInvalid",
+    "editor.mediaVideoType", "editor.mediaStale",
+  ] as const) {
+    assert.equal(listingMediaError("en", en[id]), en[id]);
+    assert.equal(listingMediaError("zh-TW", en[id]), zhTW[id]);
+  }
+  assert.equal(listingMediaError("zh-TW", "Uploaded file submission exceeds 60 MB."), zhTW["editor.mediaTotalSize"]);
+  assert.equal(listingMediaError("zh-TW", "Keep no more than 8 listing photos."), zhTW["editor.mediaPhotoMax"]);
+  assert.equal(listingMediaError("zh-TW", "Unrelated validation message."), "Unrelated validation message.");
 });
 test("English fallback, unknown-message safety and literal interpolation", () => {
   assert.equal(message("zh-TW", "nav.home", {}, {}), "Home");

@@ -28,6 +28,7 @@
     "moderation:evaluate": "tsx scripts/evaluate-moderation.ts",
     "analysis:synthetic": "tsx scripts/analyze-synthetic.ts",
     "analysis:worker": "tsx scripts/chat-analysis-worker.ts",
+    "demo:listing-media": "node --import tsx scripts/local-meetup-demo.ts --listing-media",
     "demo:meetup:local": "node --import tsx scripts/local-meetup-demo.ts",
     "test:meetup": "tsx tests/run-isolated.ts --meetup",
     "test:meetup-migration": "tsx tests/run-isolated.ts --meetup-migration",

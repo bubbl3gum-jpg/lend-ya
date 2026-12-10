@@ -337,6 +337,8 @@ async function main() {
           await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/account-security-ux.integration.test.ts"]);
         else if (process.argv.includes("--password-change")||process.argv.includes("--password-change-production"))
           await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/password-change.integration.test.ts"]);
+        else if (process.argv.includes("--listing-media-journey"))
+          await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/listing-media-journey.integration.test.ts"]);
         else if (process.argv.includes("--discovery-localization"))
           await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/discovery-localization.integration.test.ts"]);
         else if (process.argv.includes("--localization"))

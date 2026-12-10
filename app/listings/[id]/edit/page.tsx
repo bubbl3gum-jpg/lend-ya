@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { LocaleProvider, T } from "@/components/i18n/locale";
+import { readLocale } from "@/lib/i18n/server";
 import { stationSelect, eligibleStationWhere } from "@/lib/mrt/network";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
@@ -17,7 +19,13 @@ export default async function EditPage({
   if (id === null) notFound();
   const listing = await prisma.listing.findUnique({
     where: { id },
-    include: { supportedStations: { select: { stationId: true } } },
+    include: {
+      supportedStations: { select: { stationId: true } },
+      media: {
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, kind: true, url: true, mimeType: true },
+      },
+    },
   });
   if (!listing || listing.ownerId !== user.id) notFound();
   const stations = await prisma.mrtStation.findMany({
@@ -28,44 +36,57 @@ export default async function EditPage({
   return (
     <main>
       <SiteHeader />
-      <div className="frame">
-        <h1 className="page-title mb-6">Edit listing</h1>
-        <div className="context-grid">
-          <section>
-            {user.accountStatus === "SUSPENDED" || listing.adminRestricted ? (
-              <p role="alert" className="rounded-xl bg-caution-surface p-5">
-                This listing or account is administratively restricted. Editing
-                is paused to preserve relevant information.
+      <LocaleProvider initialLocale={await readLocale()}>
+        <div className="frame">
+          <h1 className="page-title mb-6">
+            <T id="editor.edit" />
+          </h1>
+          <div className="context-grid">
+            <section>
+              {user.accountStatus === "SUSPENDED" || listing.adminRestricted ? (
+                <p role="alert" className="rounded-xl bg-caution-surface p-5">
+                  <T id="editor.editRestricted" />
+                </p>
+              ) : (
+                <EditListingForm
+                  stations={stations}
+                  listing={{
+                    id,
+                    category: listing.category,
+                    categoryDetails: listing.categoryDetails,
+                    stationIds: listing.supportedStations.map(
+                      (s) => s.stationId,
+                    ),
+                    media: listing.media,
+                    title: listing.title,
+                    description: listing.description,
+                    condition: listing.condition,
+                    status: listing.status,
+                    price: listing.price.toString(),
+                    deposit: listing.deposit?.toString() ?? "",
+                  }}
+                />
+              )}
+            </section>
+            <aside className="context-panel task-stack">
+              <h2 className="section-title">{listing.title}</h2>
+              <p>
+                <T
+                  id={
+                    listing.status === "ACTIVE"
+                      ? "editor.active"
+                      : "editor.inactive"
+                  }
+                />{" "}
+                · {listing.condition}
               </p>
-            ) : (
-              <EditListingForm
-                stations={stations}
-                listing={{
-                  id,
-                  category: listing.category,
-                  categoryDetails: listing.categoryDetails,
-                  stationIds: listing.supportedStations.map((s) => s.stationId),
-                  title: listing.title,
-                  description: listing.description,
-                  condition: listing.condition,
-                  status: listing.status,
-                  price: listing.price.toString(),
-                  deposit: listing.deposit?.toString() ?? "",
-                }}
-              />
-            )}
-          </section>
-          <aside className="context-panel task-stack">
-            <h2 className="section-title">{listing.title}</h2>
-            <p>
-              {listing.status} · {listing.condition}
-            </p>
-            <Link className="underline" href={`/listings/${id}`}>
-              View listing
-            </Link>
-          </aside>
+              <Link className="underline" href={`/listings/${id}`}>
+                <T id="editor.view" />
+              </Link>
+            </aside>
+          </div>
         </div>
-      </div>
+      </LocaleProvider>
     </main>
   );
 }

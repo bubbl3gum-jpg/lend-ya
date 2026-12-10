@@ -32,7 +32,8 @@ function createPrisma() {
     log: [{ emit: "event", level: "error" }],
   });
   client.$on("error", () => {
-    logOperationalError("database.query", undefined);
+    // Prisma emits a log event here without a structured exception code.
+    logOperationalError("database.query", { code: "PRISMA_ERROR_EVENT" });
   });
   return client;
 }

@@ -560,7 +560,7 @@ test(
       );
       assert.equal(expected.length, 4);
       const boundedDatabaseDiagnostic = (value: string) =>
-        /^%c%s%c \{"event":"operation_failed","errorId":"[a-f0-9-]{36}","context":"database.query","errorType":"Unknown","code":"UNCLASSIFIED"\} background:/.test(
+        /^%c%s%c \{"event":"operation_failed","errorId":"[a-f0-9-]{36}","context":"database.query","errorType":"Unknown","code":"PRISMA_ERROR_EVENT"\} background:/.test(
           value,
         );
       assert.ok(
@@ -606,3 +606,30 @@ test(
     }
   },
 );
+
+test("registration offers one login link in the selected language", async () => {
+  const base = process.env.TEST_BASE_URL!;
+  const browser = await launchBrowser();
+  try {
+    for (const [locale, prompt, label] of [
+      ["en", "Already have an account?", "Log in"],
+      ["zh-TW", "已經有帳號了嗎？", "登入"],
+    ]) {
+      const context = await browser.newContext();
+      await context.addCookies([{ name: "hustlen_locale", value: locale, url: base }]);
+      const page = await context.newPage();
+      await page.goto(base + "/register");
+      await expect(page.getByText(prompt, { exact: false })).toBeVisible();
+      const link = page.getByRole("link", { name: label, exact: true });
+      await expect(link).toHaveCount(1);
+      await expect(link).toHaveAttribute("href", "/login");
+      await link.focus();
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(base + "/login");
+      await expect(page.getByLabel("Email address", { exact: true })).toBeVisible();
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});

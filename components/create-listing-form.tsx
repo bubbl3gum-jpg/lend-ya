@@ -1,6 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { useLocale } from "./i18n/locale";
+import {
+  categoryLabel,
+  detailLabel,
+  listingMediaError,
+} from "@/lib/i18n/listings";
 import { useRouter } from "next/navigation";
 import {
   categoryDetailFields,
@@ -8,6 +14,7 @@ import {
   type ListingCategory,
 } from "@/lib/listing-options";
 
+import { ListingMediaPicker } from "./listing-media-picker";
 import { MRTStationSelector } from "./mrt/MRTStationSelector";
 import type { DatabaseStation as Station } from "@/lib/mrt/network";
 
@@ -17,6 +24,7 @@ type CreateListingFormProps = {
 
 export function CreateListingForm({ stations }: CreateListingFormProps) {
   const router = useRouter();
+  const { locale, t } = useLocale();
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<ListingCategory>(
     listingCategories[0],
@@ -41,10 +49,10 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
 
     try {
       if (photos.length === 0) {
-        throw new Error("Upload at least one item photo before publishing.");
+        throw new Error(t("editor.photoNeeded"));
       }
       if (selectedStations.length === 0) {
-        throw new Error("Select at least one pickup station.");
+        throw new Error(t("editor.stationNeeded"));
       }
 
       const payload = new FormData();
@@ -68,13 +76,14 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
 
       const result = await response.json();
       if (!response.ok) {
-        throw new Error(result.error || "Unable to create listing.");
+        throw new Error(result.error || t("editor.createFailed"));
       }
 
       router.push(`/listings/${result.listing.id}`);
       router.refresh();
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Unknown error";
+      const message =
+        err instanceof Error ? err.message : t("editor.createFailed");
       setError(message);
     } finally {
       setLoading(false);
@@ -84,87 +93,98 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="space-y-5 rounded-xl border border-line bg-surface p-5 shadow-sm"
+      lang={locale}
+      className="task-panel grid gap-6"
     >
       <fieldset className="grid gap-5 md:grid-cols-2">
-        <legend className="section-title mb-4">Item details</legend>
+        <legend className="section-title mb-4">{t("editor.details")}</legend>
         <label className="block text-sm font-medium text-ink md:col-span-2">
-          Listing title
+          {t("editor.title")}
           <input
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-action"
             required
           />
         </label>
 
         <label className="block text-sm font-medium text-ink">
-          Category
+          {t("browse.category")}
           <select
             value={category}
             onChange={(event) => {
               setCategory(event.target.value as ListingCategory);
               setCategoryDetails({});
             }}
-            className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 focus:border-action"
           >
             {listingCategories.map((entry) => (
-              <option key={entry}>{entry}</option>
+              <option key={entry} value={entry}>
+                {categoryLabel(locale, entry)}
+              </option>
             ))}
           </select>
         </label>
 
         <label className="block text-sm font-medium text-ink md:col-span-2">
-          Condition
+          {t("listing.condition")}
           <input
             value={condition}
             onChange={(event) => setCondition(event.target.value)}
-            className="mt-1 w-full rounded-lg border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-line px-3 py-2 focus:border-action"
             required
           />
         </label>
 
-        <label className="block text-sm font-medium text-ink md:col-span-2">
-          Description
+        <div className="md:col-span-2 text-sm">
+          <label
+            htmlFor="listing-description"
+            className="block font-medium text-ink"
+          >
+            {t("editor.description")}
+          </label>
           <textarea
+            id="listing-description"
             value={description}
             onChange={(event) => setDescription(event.target.value)}
             rows={5}
-            placeholder="Describe the item's condition, age, size and dimensions, included accessories, and technical specifications. Mention any wear or limitations a renter should know about."
-            className="mt-1 w-full rounded-lg border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            aria-describedby="listing-description-help"
+            className="mt-1 w-full rounded-lg border border-line px-3 py-2 focus:border-action"
             required
           />
-          <span className="mt-1 block text-xs font-normal text-muted">
-            Include condition, age, dimensions, accessories, and technical
-            specifications where relevant.
+          <span
+            id="listing-description-help"
+            className="mt-1 block text-xs font-normal text-muted"
+          >
+            {t("editor.descriptionHint")}
           </span>
-        </label>
+        </div>
       </fieldset>
 
       <fieldset className="grid gap-5 md:grid-cols-2">
-        <legend className="section-title mb-4">Rental terms</legend>
+        <legend className="section-title mb-4">{t("editor.terms")}</legend>
         <label className="block text-sm font-medium text-ink">
-          Price
+          {t("editor.price")}
           <input
             type="number"
             min="0.01"
             step="0.01"
             value={price}
             onChange={(event) => setPrice(event.target.value)}
-            className="mt-1 w-full rounded-lg border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-line px-3 py-2 focus:border-action"
             required
           />
         </label>
 
         <label className="block text-sm font-medium text-ink">
-          Deposit
+          {t("listing.deposit")}
           <input
             type="number"
             min="0"
             step="0.01"
             value={deposit}
             onChange={(event) => setDeposit(event.target.value)}
-            className="mt-1 w-full rounded-lg border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-line px-3 py-2 focus:border-action"
           />
         </label>
       </fieldset>
@@ -172,7 +192,7 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
       <div className="grid gap-4 sm:grid-cols-2">
         {categoryDetailFields[category].map((field) => (
           <label key={field.key} className="block text-sm font-medium text-ink">
-            {field.label}
+            {locale === "en" ? field.label : detailLabel(locale, field.key)}
             <input
               value={categoryDetails[field.key] ?? ""}
               onChange={(event) =>
@@ -182,66 +202,56 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
                 }))
               }
               maxLength={180}
-              placeholder={field.placeholder}
+              placeholder={locale === "en" ? field.placeholder : undefined}
               className="mt-1 w-full rounded-lg border border-line px-3 py-2"
             />
           </label>
         ))}
       </div>
 
-      <fieldset className="grid gap-4 md:grid-cols-2">
-        <legend className="section-title mb-4">Listing media</legend>
-        <label className="block text-sm font-medium text-ink">
-          Item photos <span className="text-danger">Required</span>
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            multiple
-            required
-            onChange={(event) =>
-              setPhotos(Array.from(event.target.files ?? []))
-            }
-            className="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-emerald-100 file:px-3 file:py-1.5 file:font-medium file:text-emerald-900"
-          />
-          <span className="mt-1 block text-xs font-normal text-muted">
-            JPEG, PNG, or WebP. Up to 8 photos, 10 MB each.
-          </span>
-          {photos.length > 0 ? (
-            <span className="mt-1 block text-xs font-normal text-muted">
-              {photos.length} photo{photos.length === 1 ? "" : "s"} selected
-            </span>
-          ) : null}
-        </label>
-        <label className="block text-sm font-medium text-ink">
-          Item video <span className="font-normal text-muted">Optional</span>
-          <input
-            type="file"
-            accept="video/mp4,video/webm"
-            onChange={(event) => setVideo(event.target.files?.[0] ?? null)}
-            className="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-wash file:px-3 file:py-1.5 file:font-medium file:text-ink"
-          />
-          <span className="mt-1 block text-xs font-normal text-muted">
-            MP4 or WebM, up to 30 MB.
-          </span>
-        </label>
+      <fieldset className="grid gap-4">
+        <legend className="section-title mb-4">{t("editor.media")}</legend>
+        <ListingMediaPicker
+          photos={photos}
+          onPhotosChange={setPhotos}
+          video={video}
+          onVideoChange={setVideo}
+          requirePhoto
+          disabled={loading}
+        />
       </fieldset>
 
-      <MRTStationSelector
-        mode="owner"
-        stations={stations}
-        selectedIds={selectedStations}
-        onChange={setSelectedStations}
-      />
+      {locale === "zh-TW" && (
+        <p className="text-sm text-muted">{t("editor.stationLanguage")}</p>
+      )}
+      <div lang="en">
+        <MRTStationSelector
+          mode="owner"
+          stations={stations}
+          selectedIds={selectedStations}
+          onChange={setSelectedStations}
+        />
+      </div>
 
-      {error ? <p className="text-sm text-danger">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="text-sm text-danger">
+          {listingMediaError(locale, error)}
+        </p>
+      ) : null}
 
-      <button
-        type="submit"
-        disabled={loading}
-        className="rounded-xl bg-emerald-600 px-4 py-3 font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        {loading ? "Publishing..." : "Publish listing"}
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" disabled={loading} className="action-primary">
+          {t(loading ? "editor.publishing" : "editor.publish")}
+        </button>
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => router.replace("/listings")}
+          className="action-secondary"
+        >
+          {t("editor.cancel")}
+        </button>
+      </div>
     </form>
   );
 }

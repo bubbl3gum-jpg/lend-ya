@@ -26,7 +26,8 @@ type Payload = {
     id: number;
     category: string;
     categoryDetails: Record<string, string>;
-    media: { url: string }[];
+    title: string;
+    media: { id: number; url: string; kind: "PHOTO" | "VIDEO" }[];
     supportedStations: { station: { id: number } }[];
   };
   listings: { id: number }[];
@@ -564,17 +565,43 @@ test(
             videoPath,
           ]);
           try {
+            const bytes = new Uint8Array(await readFile(videoPath));
             const r = await createListing(
-              form(
-                undefined,
-                new File(
-                  [new Uint8Array(await readFile(videoPath))],
-                  "valid.mp4",
-                  { type: "video/mp4" },
-                ),
-              ),
+              form(undefined, new File([bytes], "valid.mp4", { type: "video/mp4" })),
             );
             assert.equal(r.status, 201, r.text);
+            const video = r.json.listing.media.find((media) => media.kind === "VIDEO");
+            assert.ok(video);
+            const url = base + video.url;
+            const head = await fetch(url, { method: "HEAD" });
+            assert.equal(head.status, 200);
+            assert.equal(head.headers.get("accept-ranges"), "bytes");
+            assert.equal(head.headers.get("content-type"), "video/mp4");
+            assert.equal((await head.arrayBuffer()).byteLength, 0);
+
+            for (const [range, start, end] of [
+              ["bytes=1-11", 1, 11],
+              ["bytes=12-", 12, bytes.length - 1],
+              ["bytes=-9", bytes.length - 9, bytes.length - 1],
+            ] as const) {
+              const response = await fetch(url, { headers: { Range: range } });
+              assert.equal(response.status, 206);
+              assert.equal(response.headers.get("content-type"), "video/mp4");
+              assert.equal(response.headers.get("content-range"), `bytes ${start}-${end}/${bytes.length}`);
+              assert.deepEqual(new Uint8Array(await response.arrayBuffer()), bytes.slice(start, end + 1));
+            }
+            const outside = await fetch(url, { headers: { Range: `bytes=${bytes.length}-` } });
+            assert.equal(outside.status, 416);
+            assert.equal(outside.headers.get("content-range"), `bytes */${bytes.length}`);
+
+            const hidden = await api(`/api/listings/${r.json.listing.id}`, owner.cookie, "PATCH", { status: "INACTIVE" });
+            assert.equal(hidden.status, 200);
+            const denied = await fetch(url, { headers: { Range: "bytes=0-1" } });
+            assert.equal(denied.status, 404);
+            assert.equal(denied.headers.get("content-range"), null);
+            const ownerRange = await fetch(url, { headers: { Range: "bytes=0-1", Cookie: owner.cookie } });
+            assert.equal(ownerRange.status, 206);
+            assert.deepEqual(new Uint8Array(await ownerRange.arrayBuffer()), bytes.slice(0, 2));
           } finally {
             await unlink(videoPath);
           }
@@ -672,6 +699,64 @@ test(
           assert.ok(
             !publicResponse.text.match(/passwordHash|tokenHash|accountStatus/),
           );
+        },
+      );
+      await t.test(
+        "owner edits listing photos atomically and removal is scoped to that listing",
+        async () => {
+          const listing = await createListing();
+          assert.equal(listing.status, 201, listing.text);
+          const route = `/api/listings/${listing.json.listing.id}`;
+          const original = listing.json.listing.media[0];
+          const foreignListing = await api(`/api/listings/${listingId}`);
+          const foreign = foreignListing.json.listing.media[0];
+          const edit = (cookie: string, removals: number[], additions: number) => {
+            const fields = new FormData();
+            fields.set("listing", JSON.stringify({ title: "Updated photos" }));
+            fields.set("removeMediaIds", JSON.stringify(removals));
+            for (let i = 0; i < additions; i++)
+              fields.append("photos", new File([image], `new-${i}.png`, { type: "image/png" }));
+            return api(route, cookie, "PATCH", fields);
+          };
+          assert.equal((await edit(outsider.cookie, [original.id], 1)).status, 403);
+          assert.equal((await edit(owner.cookie, [foreign.id], 1)).status, 409);
+          assert.equal((await edit(owner.cookie, [original.id], 0)).status, 409);
+          assert.equal((await edit(owner.cookie, [], 8)).status, 400);
+          const unchanged = (await api(route)).json.listing;
+          assert.equal(unchanged.title, listing.json.listing.title);
+          assert.deepEqual(unchanged.media, listing.json.listing.media);
+
+          const edited = await edit(owner.cookie, [original.id], 2);
+          assert.equal(edited.status, 200, edited.text);
+          for (const media of edited.json.listing.media)
+            files.push(path.join(process.cwd(), "storage/listings", path.basename(media.url)));
+          const saved = (await api(route)).json.listing;
+          assert.equal(saved.title, "Updated photos");
+          assert.equal(saved.media.length, 2);
+          assert.deepEqual(saved.media, edited.json.listing.media);
+          for (const media of saved.media) assert.equal((await api(media.url)).status, 200);
+          assert.equal((await api(original.url, owner.cookie)).status, 404);
+
+          const [remove, keep] = saved.media;
+          const jsonEdit = (removeMediaIds: unknown) =>
+            api(route, owner.cookie, "PATCH", { title: "One remaining photo", removeMediaIds });
+          for (const invalid of [null, String(remove.id), [String(remove.id)], [remove.id, remove.id]])
+            assert.equal((await jsonEdit(invalid)).status, 400);
+          assert.equal((await jsonEdit([remove.id, foreign.id])).status, 409);
+          assert.equal((await jsonEdit([remove.id, keep.id])).status, 409);
+          const afterRejected = (await api(route)).json.listing;
+          assert.equal(afterRejected.title, saved.title);
+          assert.deepEqual(afterRejected.media, saved.media);
+
+          const removed = await jsonEdit([remove.id]);
+          assert.equal(removed.status, 200, removed.text);
+          const final = (await api(route)).json.listing;
+          assert.equal(final.title, "One remaining photo");
+          assert.deepEqual(final.media, [keep]);
+          assert.equal((await api(remove.url, owner.cookie)).status, 404);
+          assert.equal((await api(keep.url, owner.cookie)).status, 200);
+          assert.equal((await api(foreign.url, owner.cookie)).status, 200);
+          assert.equal((await api(route, owner.cookie, "DELETE")).status, 200);
         },
       );
       await t.test(

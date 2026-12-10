@@ -1,11 +1,15 @@
 import Link from "next/link";
 import { AuthForm } from "@/components/auth-form";
+import { LocaleProvider } from "@/components/i18n/locale";
+import { readLocale } from "@/lib/i18n/server";
 
-export default function Page() {
+export default async function Page() {
   return (
     <main className="auth-shell">
       <Link href="/" className="heritage-home-brand justify-self-start">Hustlen’</Link>
-      <AuthForm mode="register" />
+      <LocaleProvider initialLocale={await readLocale()}>
+        <AuthForm mode="register" />
+      </LocaleProvider>
     </main>
   );
 }

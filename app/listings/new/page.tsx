@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { LocaleProvider, T } from "@/components/i18n/locale";
+import { readLocale } from "@/lib/i18n/server";
 import { SiteHeader } from "@/components/site-header";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
@@ -19,39 +21,43 @@ export default async function NewListingPage() {
   return (
     <main>
       <SiteHeader />
-      <div className="frame">
-        <div className="mb-6">
-          <p className="text-sm font-medium uppercase tracking-[0.2em] text-brand">
-            Create listing
-          </p>
-          <h1 className="mt-2 page-title">List an item to rent</h1>
-        </div>
-        <div className="context-grid">
-          <section>
-            {currentUser.accountStatus === "SUSPENDED" ? (
-              <p
-                role="alert"
-                className="rounded-xl bg-caution-surface p-5 text-caution"
-              >
-                Your account is suspended. Creating new listings is restricted.
-                Existing rentals and return obligations remain available from
-                your dashboard.
-              </p>
-            ) : (
-              <CreateListingForm stations={stations} />
-            )}
-          </section>
-          <aside className="context-panel task-stack">
-            <h2 className="section-title">Before you list</h2>
-            <p>
-              Gather item photos and choose the MRT stations where you can meet.
+      <LocaleProvider initialLocale={await readLocale()}>
+        <div className="frame">
+          <div className="mb-6">
+            <p className="text-sm font-medium uppercase tracking-[0.2em] text-brand">
+              <T id="browse.create" />
             </p>
-            <Link className="underline" href="/dashboard">
-              My listings
-            </Link>
-          </aside>
+            <h1 className="mt-2 page-title">
+              <T id="editor.newTitle" />
+            </h1>
+          </div>
+          <div className="context-grid">
+            <section>
+              {currentUser.accountStatus === "SUSPENDED" ? (
+                <p
+                  role="alert"
+                  className="rounded-xl bg-caution-surface p-5 text-caution"
+                >
+                  <T id="editor.suspended" />
+                </p>
+              ) : (
+                <CreateListingForm stations={stations} />
+              )}
+            </section>
+            <aside className="context-panel task-stack">
+              <h2 className="section-title">
+                <T id="editor.before" />
+              </h2>
+              <p>
+                <T id="editor.prepare" />
+              </p>
+              <Link className="underline" href="/dashboard">
+                <T id="nav.myListings" />
+              </Link>
+            </aside>
+          </div>
         </div>
-      </div>
+      </LocaleProvider>
     </main>
   );
 }

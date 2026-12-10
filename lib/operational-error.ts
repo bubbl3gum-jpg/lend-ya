@@ -2,10 +2,9 @@ import { randomUUID } from "node:crypto";
 
 // Deliberate allowlists: messages, stacks, causes, queries, meta, URLs and arbitrary
 // properties never enter the log. Context must be a static source-code label.
+const nativeErrorTypes = [TypeError, RangeError, ReferenceError, SyntaxError, Error];
 const safeNames = new Set([
-  "Error",
-  "TypeError",
-  "RangeError",
+  ...nativeErrorTypes.map((type) => type.name),
   "DatabaseError",
   "PrismaClientKnownRequestError",
   "PrismaClientUnknownRequestError",
@@ -20,6 +19,13 @@ const safeCodes = new Set([
   "ETIMEDOUT",
   "EACCES",
   "ENOENT",
+  "ENOSPC",
+  "EPERM",
+  "ERR_INVALID_STATE",
+  "ERR_STREAM_PREMATURE_CLOSE",
+  "ABORT_ERR",
+  "UND_ERR_ABORTED",
+  "PRISMA_ERROR_EVENT",
   "23502",
   "23503",
   "23505",
@@ -41,6 +47,7 @@ const safeCodes = new Set([
   "P2024",
   "P2025",
   "P2034",
+  "P2039",
 ]);
 function ownString(value: unknown, key: string): string | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -54,22 +61,34 @@ function ownString(value: unknown, key: string): string | undefined {
     return undefined;
   }
 }
+function safeErrorType(error: unknown): string {
+  const name = ownString(error, "name");
+  if (name) return safeNames.has(name) ? name : "Unknown";
+  // Native errors inherit their names. Check known classes without reading
+  // arbitrary name getters from the exception's prototype.
+  try {
+    return nativeErrorTypes.find((type) => error instanceof type)?.name ?? "Unknown";
+  } catch {
+    return "Unknown";
+  }
+}
+
+function safeErrorCode(error: unknown): string {
+  const code = ownString(error, "code");
+  if (code === undefined) return "NO_REPORTED_CODE";
+  return safeCodes.has(code) ? code : "UNRECOGNIZED_CODE";
+}
+
 export function logOperationalError(context: string, error: unknown) {
   const errorId = randomUUID();
-  let name = ownString(error, "name");
-  if (!name) {
-    try { name = error instanceof Error ? "Error" : "Unknown"; }
-    catch { name = "Unknown"; }
-  }
-  const code = ownString(error, "code");
   const record = {
     event: "operation_failed",
     errorId,
     context: /^[A-Za-z0-9 /_.:[\]-]{1,80}$/.test(context)
       ? context
       : "unknown_operation",
-    errorType: safeNames.has(name) ? name : "Unknown",
-    code: code && safeCodes.has(code) ? code : "UNCLASSIFIED",
+    errorType: safeErrorType(error),
+    code: safeErrorCode(error),
   };
   console.error(JSON.stringify(record));
   return errorId;
