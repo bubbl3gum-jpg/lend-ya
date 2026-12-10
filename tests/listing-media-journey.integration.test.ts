@@ -103,7 +103,11 @@ test("owners publish and replace real media; renters inspect the persisted listi
     ]);
     step = method + " persisted response";
     assert.equal(response.status(), method === "POST" ? 201 : 200);
-    const { listing } = await response.json() as { listing: { id: number; media: Media[] } };
+    // The editor navigates immediately after a successful PATCH and doesn't read its body.
+    // Read the independently persisted representation through the owner's normal session.
+    const saved = method === "PATCH" ? await context.request.get(base + route) : response;
+    assert.ok(saved.ok());
+    const { listing } = await saved.json() as { listing: { id: number; media: Media[] } };
     for (const { url } of listing.media) {
       assert.match(url, /^\/api\/listing-media\/[0-9a-f-]{36}\.(webp|webm)$/);
       storageFiles.add(path.resolve("storage/listings", path.basename(url)));
