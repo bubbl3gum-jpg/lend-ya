@@ -64,3 +64,64 @@ test("the professor runtime can register ordinary accounts and recover only elig
     finally { await w.db.end().catch(() => {}); await w.admin.end(); }
   }
 });
+
+test("professor listing permissions support publishing and editing media and stations on new and resumed workspaces", async () => {
+  const w = await openWorkspace(undefined, "professor");
+  try {
+    await deploy(w);
+    const { ids } = await fixtures(w);
+    const runtime = await connectTestDatabaseTarget(w.appUrl);
+    const orm = new PrismaClient({ adapter: new PrismaPg({ connectionString: w.appUrl.toString() }) });
+    try {
+      const station = await orm.mrtStation.findFirstOrThrow({ where: { code: "TPE" } });
+      const data = {
+        ownerId: ids.OWNER, title: "Listing permission fixture", description: "Synthetic item",
+        price: 50, deposit: 25, category: "Tools", categoryDetails: { brand: "Fixture" },
+        condition: "Good", status: "ACTIVE" as const,
+        supportedStations: { create: [{ stationId: station.id }] },
+        media: { create: [{ url: "/heritage/plate-tool.webp", mimeType: "image/webp", kind: "PHOTO" as const }] },
+      };
+      const listing = await orm.listing.create({ data, include: { media: true } });
+      assert.equal(listing.adminRestricted, false);
+
+      // Simulate the missing station INSERT privilege in an old workspace.
+      // Reconciliation must restore the ability to edit its existing listing.
+      await w.verify();
+      await w.db.query(`REVOKE INSERT ("listingId","stationId") ON "ListingStation" FROM "${w.runtime}"`);
+      assert.equal((await runtime.query(`SELECT has_column_privilege(current_user,'public."ListingStation"','stationId','INSERT') AS allowed`)).rows[0].allowed, false);
+      await fixtures(w);
+      const newStation = await orm.mrtStation.findFirstOrThrow({ where: { code: { not: "TPE" }, operational: true, canonicalId: { not: null } } });
+      const revised = await orm.listing.update({
+        where: { id: listing.id },
+        data: {
+          title: "Updated listing fixture",
+          supportedStations: { deleteMany: {}, create: [{ stationId: newStation.id }] },
+          media: {
+            deleteMany: { id: listing.media[0].id },
+            create: [{ url: "/heritage/plate-tent.webp", mimeType: "image/webp", kind: "PHOTO" }],
+          },
+        },
+        include: { media: true, supportedStations: true },
+      });
+      assert.equal(revised.ownerId, ids.OWNER);
+      assert.equal(revised.media[0].url, "/heritage/plate-tent.webp");
+      assert.deepEqual(revised.supportedStations.map(row => row.stationId), [newStation.id]);
+      await assert.rejects(runtime.query(
+        `INSERT INTO "Listing"("ownerId",title,description,category,price,condition,"adminRestricted","updatedAt")
+         VALUES($1,'Fixture','Synthetic','Tools',5,'Good',true,now())`, [ids.OWNER],
+      ), (error: Error & {code?: string}) => error.code === "42501");
+      for (const name of ["ownerId", "id", "adminRestricted"]) {
+        const privilege = await runtime.query(
+          `SELECT has_column_privilege(current_user,'public."Listing"',$1,'UPDATE') AS allowed`, [name],
+        );
+        assert.equal(privilege.rows[0].allowed, false, name);
+      }
+    } finally {
+      await orm.$disconnect();
+      await runtime.end();
+    }
+  } finally {
+    try { await w.cleanup(); await unlink(path.join(w.dir, "private.json")); }
+    finally { await w.db.end().catch(() => {}); await w.admin.end(); }
+  }
+});

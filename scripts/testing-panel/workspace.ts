@@ -239,6 +239,19 @@ async function professorPermissions(w: Workspace) {
     await w.db.query(`REVOKE INSERT, UPDATE(id) ON "User" FROM ${runtime}`);
     await w.db.query(`GRANT INSERT(name,email,"passwordHash",role,"accountStatus","verificationStatus","createdAt","updatedAt","identityVerified"),
       UPDATE("passwordHash","updatedAt") ON "User" TO ${runtime}`);
+    // Prisma sends adminRestricted=false on INSERT. Enforce this initial value
+    // and grant UPDATE only on the ordinary editor fields.
+    await w.db.query('ALTER TABLE "Listing" ENABLE ROW LEVEL SECURITY');
+    for (const policy of ["demo_read_listings", "demo_create_listing", "demo_edit_listing"])
+      await w.db.query('DROP POLICY IF EXISTS ' + policy + ' ON "Listing"');
+    await w.db.query(`CREATE POLICY demo_read_listings ON "Listing" FOR SELECT TO ${runtime} USING (true)`);
+    await w.db.query(`CREATE POLICY demo_create_listing ON "Listing" FOR INSERT TO ${runtime} WITH CHECK (NOT "adminRestricted")`);
+    await w.db.query(`CREATE POLICY demo_edit_listing ON "Listing" FOR UPDATE TO ${runtime} USING (true) WITH CHECK (NOT "adminRestricted")`);
+    await w.db.query(`REVOKE UPDATE(id) ON "Listing" FROM ${runtime}`);
+    await w.db.query(`GRANT INSERT("ownerId",title,description,category,"categoryDetails",price,deposit,condition,status,"adminRestricted","createdAt","updatedAt"),
+      UPDATE(title,description,category,"categoryDetails",price,deposit,condition,status,"updatedAt") ON "Listing" TO ${runtime}`);
+    await w.db.query(`GRANT INSERT("listingId","stationId"), DELETE ON "ListingStation" TO ${runtime}`);
+    await w.db.query(`GRANT INSERT("listingId",url,"mimeType",kind,"createdAt"), DELETE ON "ListingMedia" TO ${runtime}`);
     await w.db.query('GRANT SELECT, INSERT, UPDATE, DELETE ON "PasswordRecovery" TO ' + runtime);
     await w.db.query('GRANT SELECT, INSERT, DELETE ON "PasswordRecoveryRequest" TO ' + runtime);
     await w.db.query('GRANT SELECT, INSERT, UPDATE ON "EmailOutbox", "EmailDeliveryHealth" TO ' + runtime);
