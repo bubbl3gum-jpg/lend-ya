@@ -219,6 +219,36 @@ export async function newListing(w: Workspace, owner: number) {
   }
 }
 
+async function professorPermissions(w: Workspace) {
+  // Reconcile on resume as well as creation. Only the setup connection can change roles.
+  const runtime = '"' + w.runtime + '"';
+  const ordinary = `role = 'USER'
+    AND NOT EXISTS (SELECT 1 FROM "StaffAccountAssociation" s WHERE s."userId" = "User".id)
+    AND NOT EXISTS (SELECT 1 FROM "ChatReviewer" r WHERE r."userId" = "User".id)`;
+  await w.verify();
+  await w.db.query("BEGIN");
+  try {
+    await w.db.query('ALTER TABLE "User" ENABLE ROW LEVEL SECURITY');
+    for (const policy of ["demo_read_accounts", "demo_update_credentials", "demo_register_ordinary"])
+      await w.db.query('DROP POLICY IF EXISTS ' + policy + ' ON "User"');
+    await w.db.query(`CREATE POLICY demo_read_accounts ON "User" FOR SELECT TO ${runtime} USING (true)`);
+    await w.db.query(`CREATE POLICY demo_update_credentials ON "User" FOR UPDATE TO ${runtime} USING (${ordinary}) WITH CHECK (${ordinary})`);
+    await w.db.query(`CREATE POLICY demo_register_ordinary ON "User" FOR INSERT TO ${runtime}
+      WITH CHECK (role = 'USER' AND "verificationStatus" = 'UNVERIFIED' AND "accountStatus" = 'ACTIVE'
+                  AND NOT "identityVerified" AND "trustScore" IS NULL AND "confidenceIndicator" IS NULL)`);
+    await w.db.query(`REVOKE INSERT, UPDATE(id) ON "User" FROM ${runtime}`);
+    await w.db.query(`GRANT INSERT(name,email,"passwordHash",role,"accountStatus","verificationStatus","createdAt","updatedAt","identityVerified"),
+      UPDATE("passwordHash","updatedAt") ON "User" TO ${runtime}`);
+    await w.db.query('GRANT SELECT, INSERT, UPDATE, DELETE ON "PasswordRecovery" TO ' + runtime);
+    await w.db.query('GRANT SELECT, INSERT, DELETE ON "PasswordRecoveryRequest" TO ' + runtime);
+    await w.db.query('GRANT SELECT, INSERT, UPDATE ON "EmailOutbox", "EmailDeliveryHealth" TO ' + runtime);
+    await w.db.query("COMMIT");
+  } catch (error) {
+    await w.db.query("ROLLBACK");
+    throw error;
+  }
+}
+
 export async function fixtures(w: Workspace) {
   await w.verify();
   if (
@@ -257,19 +287,6 @@ export async function fixtures(w: Workspace) {
           r,
       );
       await w.db.query("GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO " + r);
-      if (w.kind === "professor") {
-        // Registration and password recovery in the ordinary app. The private
-        // runtime may register only ordinary accounts, even through direct SQL.
-        await w.db.query('ALTER TABLE "User" ENABLE ROW LEVEL SECURITY');
-        await w.db.query('CREATE POLICY demo_read_accounts ON "User" FOR SELECT TO ' + r + ' USING (true)');
-        await w.db.query('CREATE POLICY demo_update_credentials ON "User" FOR UPDATE TO ' + r + ' USING (true) WITH CHECK (true)');
-        await w.db.query('CREATE POLICY demo_register_ordinary ON "User" FOR INSERT TO ' + r +
-          ` WITH CHECK (role = 'USER' AND "verificationStatus" = 'UNVERIFIED' AND "accountStatus" = 'ACTIVE')`);
-        await w.db.query('GRANT INSERT, UPDATE("passwordHash","updatedAt") ON "User" TO ' + r);
-        await w.db.query('GRANT SELECT, INSERT, UPDATE, DELETE ON "PasswordRecovery" TO ' + r);
-        await w.db.query('GRANT SELECT, INSERT, DELETE ON "PasswordRecoveryRequest" TO ' + r);
-        await w.db.query('GRANT SELECT, INSERT, UPDATE ON "EmailOutbox", "EmailDeliveryHealth" TO ' + r);
-      }
       for (const role of roles)
         await w.db.query(
           `INSERT INTO "User"(name,email,"passwordHash",role,"updatedAt") VALUES($1,$2,$3,$4,now())`,
@@ -286,6 +303,7 @@ export async function fixtures(w: Workspace) {
       throw error;
     }
   }
+  if (w.kind === "professor") await professorPermissions(w);
   const ids = {} as Record<Role, number>;
   for (const role of roles) {
     const user = (

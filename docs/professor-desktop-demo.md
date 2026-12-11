@@ -33,3 +33,7 @@ npm run demo:professor
 Press Control-C to stop the web server and worker. The database, bookings, uploaded rental evidence and local inbox survive. The first terminal line gives the exact `npm run demo:professor -- --resume …` command. Run it from this checkout with the same PostgreSQL container. A fresh launch without `--resume` creates a separate database.
 
 The database setup login stays with the launcher. The app and local mail worker share a restricted role inside that workspace. The launch uses actual station coordinates, camera permission, QR expiry, scanner checks and receipt requirements. It opens no testing panel or browser automation. Private login files, workspace keys and inbox messages live in the Git-ignored `.test-artifacts` directory.
+
+### Reproduce the workspace check
+
+With the local PostgreSQL settings above, `node --import tsx --test tests/professor-workspace.test.ts` creates its own database, deploys migrations, exercises Prisma registration and checks the application role’s account-write restrictions. It cleans up only that test’s marked database and role. On Mac, still verify the physical webcam, phone-photo QR scans and station geolocation in person.
