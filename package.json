@@ -137,7 +137,9 @@
     "test:postgres-utc": "tsx tests/run-isolated.ts --postgres-utc",
     "test:baseline": "tsx tests/run-isolated.ts --baseline",
     "demo:professor": "tsx scripts/professor-demo.ts",
-    "demo:testing": "tsx scripts/manual-testing.ts"
+    "demo:testing": "tsx scripts/manual-testing.ts",
+    "practice:prepare": "node --use-env-proxy scripts/prepare-practice-face.mjs",
+    "test:practice-model": "node --test tests/practice-face-model.test.mjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
@@ -145,6 +147,7 @@
     "@simplewebauthn/server": "14.0.3",
     "@zxing/browser": "0.1.5",
     "next": "16.4.5",
+    "onnxruntime-web": "1.24.3",
     "pg": "^8.23.1",
     "prisma": "7.10.1",
     "qrcode": "1.5.4",

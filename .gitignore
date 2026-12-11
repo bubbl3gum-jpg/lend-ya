@@ -47,3 +47,5 @@ next-env.d.ts
 /storage/
 
 /.test-artifacts/
+
+/public/practice-face/assets/

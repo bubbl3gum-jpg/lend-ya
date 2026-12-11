@@ -9,6 +9,7 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
+    "public/practice-face/assets/**",
     ".test-artifacts/**",
     "out/**",
     "build/**",

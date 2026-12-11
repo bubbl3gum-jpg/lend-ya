@@ -1,0 +1,175 @@
+// Image-only helpers used inside a disposable, same-origin worker. Coordinates here
+// use the unmirrored image (x grows rightward), including the camera challenge.
+const detectorSize = 640;
+const template = [
+  [38.2946, 51.6963],
+  [73.5318, 51.5014],
+  [56.0252, 71.7366],
+  [41.5493, 92.3655],
+  [70.7299, 92.2041],
+];
+const cosineCutoff = 0.363; // OpenCV SFace's published LFW operating point, for this demo only.
+
+function squareCanvas(side) {
+  const context = new OffscreenCanvas(side, side).getContext("2d", { willReadFrequently: true });
+  if (!context) throw Error("Canvas unavailable");
+  return context;
+}
+function inputCanvas(image) {
+  if (
+    !(image instanceof ImageData) ||
+    image.width !== image.height ||
+    image.width < 112 ||
+    image.width > 640
+  ) {
+    throw Error("Unexpected portrait crop");
+  }
+  const context = squareCanvas(image.width);
+  context.putImageData(image, 0, 0);
+  return context.canvas;
+}
+function planar(image, bgr) {
+  const pixels = image.data;
+  const area = image.width * image.height;
+  const data = new Float32Array(area * 3);
+  for (let i = 0; i < area; i++) {
+    const p = i * 4;
+    data[i] = pixels[p + (bgr ? 2 : 0)];
+    data[i + area] = pixels[p + 1];
+    data[i + 2 * area] = pixels[p + (bgr ? 0 : 2)];
+  }
+  return data;
+}
+function overlap(a, b) {
+  const w = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+  const h = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  return (w * h) / (a.w * a.h + b.w * b.h - w * h);
+}
+function decode(output) {
+  const candidates = [];
+  for (const stride of [8, 16, 32]) {
+    const cls = output["cls_" + stride].data;
+    const obj = output["obj_" + stride].data;
+    const boxes = output["bbox_" + stride].data;
+    const kps = output["kps_" + stride].data;
+    const cols = detectorSize / stride;
+    for (let i = 0; i < cls.length; i++) {
+      const score = Math.sqrt(Math.max(0, Math.min(1, cls[i])) * Math.max(0, Math.min(1, obj[i])));
+      if (!(score >= 0.88)) continue;
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const w = Math.exp(boxes[i * 4 + 2]) * stride;
+      const h = Math.exp(boxes[i * 4 + 3]) * stride;
+      const x = (col + boxes[i * 4]) * stride - w / 2;
+      const y = (row + boxes[i * 4 + 1]) * stride - h / 2;
+      const points = Array.from({ length: 5 }, (_, j) => [
+        (col + kps[i * 10 + j * 2]) * stride,
+        (row + kps[i * 10 + j * 2 + 1]) * stride,
+      ]);
+      candidates.push({ x, y, w, h, score, points });
+    }
+  }
+  const faces = [];
+  for (const candidate of candidates.sort((a, b) => b.score - a.score)) {
+    if (!faces.some((face) => overlap(face, candidate) > 0.3)) faces.push(candidate);
+  }
+  return faces;
+}
+
+// Fit a non-reflecting similarity transform to all five corresponding landmarks.
+// Canvas applies [a, b, -b, a, e, f] as the source-to-target transform.
+function align(face, canvas) {
+  const points = face.points;
+  const mean = (p) => [
+    p.reduce((s, v) => s + v[0], 0) / p.length,
+    p.reduce((s, v) => s + v[1], 0) / p.length,
+  ];
+  const [sx, sy] = mean(points);
+  const [tx, ty] = mean(template);
+  let dot = 0,
+    cross = 0,
+    norm = 0;
+  for (let i = 0; i < points.length; i++) {
+    const x = points[i][0] - sx,
+      y = points[i][1] - sy;
+    const u = template[i][0] - tx,
+      v = template[i][1] - ty;
+    dot += x * u + y * v;
+    cross += x * v - y * u;
+    norm += x * x + y * y;
+  }
+  if (!Number.isFinite(norm) || norm < 1) return null;
+  const a = dot / norm,
+    b = cross / norm;
+  const context = squareCanvas(112);
+  context.setTransform(a, b, -b, a, tx - a * sx + b * sy, ty - b * sx - a * sy);
+  context.drawImage(canvas, 0, 0);
+  return context.getImageData(0, 0, 112, 112);
+}
+export function similar(a, b) {
+  let dot = 0,
+    aa = 0,
+    bb = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    aa += a[i] * a[i];
+    bb += b[i] * b[i];
+  }
+  const cosine = dot / Math.sqrt(aa * bb);
+  return Number.isFinite(cosine) && cosine >= cosineCutoff;
+}
+export async function extract(image, detector, recognizer, ort) {
+  const canvas = squareCanvas(detectorSize);
+  canvas.drawImage(inputCanvas(image), 0, 0, detectorSize, detectorSize);
+  const data = planar(canvas.getImageData(0, 0, detectorSize, detectorSize), true);
+  const input = new ort.Tensor("float32", data, [1, 3, detectorSize, detectorSize]);
+  const output = await detector.run({ input });
+  const faces = decode(output);
+  input.dispose();
+  Object.values(output).forEach((tensor) => tensor.dispose());
+  if (faces.length !== 1) return { issue: faces.length ? "multiple" : "retake" };
+  const face = faces[0];
+  // A tiny portrait or landmarks cut off at the crop edge are unsuitable evidence.
+  if (
+    Math.min(face.w, face.h) < 64 ||
+    face.points.flat().some((v) => !Number.isFinite(v) || v < 0 || v >= detectorSize)
+  ) {
+    return { issue: "retake" };
+  }
+  const normalized = align(face, canvas.canvas);
+  if (!normalized) return { issue: "retake" };
+  const sample = new ort.Tensor("float32", planar(normalized, false), [1, 3, 112, 112]);
+  const { fc1 } = await recognizer.run({ data: sample });
+  const feature = Float32Array.from(fc1.data);
+  fc1.dispose();
+  sample.dispose();
+  if (!feature.length || feature.some((v) => !Number.isFinite(v)) || !feature.some((v) => v !== 0))
+    return { issue: "retake" };
+  return { feature, center: (face.x + face.w / 2) / detectorSize };
+}
+export async function evaluate(request, detector, recognizer, ort) {
+  const features = [];
+  try {
+    for (const [index, image] of request.images.entries()) {
+      const result = await extract(image, detector, recognizer, ort);
+      if (result.issue)
+        return request.mode === "challenge"
+          ? "retry"
+          : result.issue + "-" + ["card", "selfie", "held"][index];
+      features.push(result);
+    }
+    const [a, b, held] = features;
+    if (request.mode === "challenge") {
+      const movement = (b.center - a.center) * (request.direction === "left" ? -1 : 1);
+      return Math.abs(a.center - 0.5) <= 0.15 && movement >= 0.12 && similar(a.feature, b.feature)
+        ? "moved"
+        : "retry";
+    }
+    if (!similar(a.feature, b.feature)) return "different";
+    if (!similar(a.feature, held.feature) || !similar(b.feature, held.feature))
+      return "different-held";
+    return "similar";
+  } finally {
+    for (const { feature } of features) feature.fill(0);
+  }
+}
