@@ -167,7 +167,7 @@ test("ordinary account practices two fresh photos locally, can retry and loses a
     };
     URL.revokeObjectURL = url => { probe.urls.delete(url); revoke(url); };
     // Authored camera frames only. This exercises capture lifecycle, never a physical camera or a face.
-    Object.defineProperty(navigator.mediaDevices, "getUserMedia", { configurable: true, value: async () => {
+    navigator.mediaDevices.getUserMedia = async () => {
       probe.calls++;
       if (probe.calls === 1) throw new DOMException("Test", "NotAllowedError");
       if (probe.calls === 2) throw new DOMException("Test", "NotReadableError");
@@ -176,18 +176,16 @@ test("ordinary account practices two fresh photos locally, can retry and loses a
       const context = canvas.getContext("2d")!;
       const stream = canvas.captureStream(12);
       const track = stream.getVideoTracks()[0];
-      const frame = () => {
+      const timer = setInterval(() => {
         context.fillStyle = "#d9e3c9"; context.fillRect(0, 0, 320, 240);
         context.fillStyle = "#143521"; context.font = "32px sans-serif";
         context.fillText("SAMPLE " + probe.calls, 40, 125);
-      };
-      const timer = setInterval(frame, 60);
+      }, 60);
       const stop = track.stop.bind(track);
       track.stop = () => { clearInterval(timer); stop(); };
       probe.tracks.push(track);
-      frame();
       return stream;
-    } });
+    };
   });
 
   const counts = () => page.evaluate(() => {
