@@ -1,0 +1,17 @@
+# Password recovery in the professor demo
+
+The sign-in page links to **Forgot your password?**. Use the synthetic email configured for this workspace. Select **Request recovery email**, open the latest recovery message in the workspace’s private inbox, and copy its full link into the same computer’s browser. Choose a new password, then sign in again. The original password and previous device sessions lose access after the reset commits.
+
+Local delivery requires a running app and a separate worker with the same environment and checkout directory. The ordinary worker command is `npm run email:worker`. The local message folder is `.test-artifacts/<workspace-id>/inbox/`. Each text file is a complete generated email private to the current OS user. The link expires after 30 minutes, can be used once, and is superseded by a new issue. A second request for the same email is subject to a one-minute cooldown. Opening the link prepares the form. Submitting the new password consumes it. Refreshing clears the token from the form, so reopen the latest message if needed.
+
+## Operator bindings
+
+For the local worker and app, use `NODE_ENV=development`, `RECOVERY_EMAIL_MODE=local-inbox`, an exact loopback `RECOVERY_APP_ORIGIN`, a synthetic `RECOVERY_EMAIL_FROM` and `RECOVERY_EMAIL_TEST_RECIPIENT` ending in `.test`, and the same privately generated 32-byte base64 `RECOVERY_EMAIL_ENCRYPTION_KEY`. `DATABASE_URL` and `MRT_TEST_DATABASE_URL` must match the same local `hustlen_test_*` database. The verified database ownership marker must match the 24-hex-digit `MRT_TEST_RUN_ID`. The local worker writes mode-0600 messages into a mode-0700 inbox and uses no external provider. Keep it private and remove local messages when the workspace is retired. Automated acceptance deletes the messages it opens.
+
+External delivery is disabled by default. Using Resend requires explicit configuration of a sending-restricted `RESEND_API_KEY`, `RECOVERY_EMAIL_MODE=resend-test` with an approved exact `RECOVERY_EMAIL_TEST_RECIPIENT`, or `resend-production` with a verified sender domain. Both require `RECOVERY_EMAIL_FROM`, a stable `RECOVERY_EMAIL_ENCRYPTION_KEY`, the genuine `RECOVERY_APP_ORIGIN`, and the worker. Public origins require HTTPS and a `RECOVERY_TRUSTED_IP_HEADER` overwritten by the trusted ingress. Provider acceptance records submission. Only a received external message can establish live inbox delivery.
+
+## Implementation and acceptance
+
+The recovery and email migrations, hashed single-use credentials, database-backed rate limits, encrypted outbox, worker, and fragment-only request/reset pages were adapted from `7700f4538f1c6bc70373c5d3f483ac7aabb0f86e`. That source referenced an unfinished acceptance command. This candidate supplies `npm run test:professor-recovery` through the isolated runner. Registration, sign-in and reset retain the checkout’s raw 8–128-code-unit new-password policy and existing legacy sign-in behavior. Account eligibility is rechecked at issuance, queued processing and reset. Accounts with an Admin role, staff association or reviewer record cannot recover via this flow. Recovery leaves suspensions and marketplace authority intact.
+
+The test uses the ordinary sign-up, sign-in and recovery screens, real workers and a private file inbox, validates expiry, role elevation, replay and revocation, and checks logs for the generated test secrets. Its redacted result is `.test-artifacts/<run-id>/professor-recovery.json`.

@@ -1,0 +1,45 @@
+.recovery-sheet {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1.25rem, 4vw, 2rem);
+  border: 1px solid var(--rule);
+  border-radius: 1rem;
+  background: var(--sheet);
+  color: var(--ink);
+}
+.recovery-sheet form, .recovery-sheet .auth-reset, .recovery-sheet .auth-feedback {
+  display: grid;
+  gap: .8rem;
+}
+.recovery-sheet h1, .recovery-sheet h2 { font: 500 1.9rem/1.2 var(--display); }
+.recovery-sheet label { font-weight: 600; }
+.recovery-sheet input, .recovery-sheet button {
+  min-height: 44px;
+  padding: .55rem .8rem;
+  border: 1px solid var(--rule);
+  border-radius: .65rem;
+}
+.recovery-sheet input { width: 100%; min-width: 0; }
+.recovery-sheet .auth-primary, .recovery-sheet .auth-action-link {
+  display: block;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  padding: .7rem 1rem;
+  border-radius: .65rem;
+  text-align: center;
+  font-weight: 600;
+}
+.recovery-sheet .auth-password-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .5rem;
+}
+.recovery-sheet .auth-field-help, .recovery-sheet .auth-security-note, .recovery-sheet .auth-cooldown {
+  font-size: .88rem;
+  color: var(--muted-ink);
+}
+.recovery-sheet .auth-form-footer, .recovery-sheet .auth-reset-actions { margin-block-start: .5rem; }
+.recovery-sheet .auth-form-footer a, .recovery-sheet .auth-reset-new-link { text-decoration: underline; }
+.recovery-sheet .auth-error { color: var(--color-danger); }
+.recovery-sheet .auth-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

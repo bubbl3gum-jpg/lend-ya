@@ -41,15 +41,7 @@ export function parseEmail(value: unknown): string | null {
   return email.length <= 254 && emailPattern.test(email) ? email : null;
 }
 
-export function parsePassword(
-  value: unknown,
-  minLength: number,
-  maxLength = 128,
-): string | null {
-  return typeof value === "string" && value.length >= minLength && value.length <= maxLength
-    ? value
-    : null;
-}
+export { parsePassword } from "./password-policy";
 
 export function parseCurrency(
   value: unknown,
