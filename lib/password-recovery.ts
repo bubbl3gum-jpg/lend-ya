@@ -9,7 +9,7 @@ import { lockPasswordAccount, recoveryAccountEligible } from "./password-account
 const hourMs = 60 * 60 * 1000;
 export const recoveryLifetimeMs = 30 * 60 * 1000;
 export const recoveryConfirmation =
-  "If an account matches that email, recovery instructions may arrive shortly. Check your inbox and spam folder. If nothing arrives, you can try again after a minute.";
+  "If the email address is eligible, recovery instructions may be available shortly. You can request them again after a minute.";
 
 export type PreparedRecovery = {
   userId: number; email: string; token: string; tokenHash: string; expiresAt: Date; createdAt: Date;

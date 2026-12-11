@@ -47,17 +47,24 @@ async function main() {
     assert.equal((await response).status(), expected);
     if (expected === 200) await page.waitForURL("**/dashboard");
   }
-  async function requestReset() {
+  async function requestReset(address = email) {
     await resetPage.goto("/login");
     await resetPage.getByRole("link", { name: "Forgot your password?" }).click();
     await resetPage.waitForURL("**/forgot-password");
-    await resetPage.locator('form[data-recovery-ready="true"]').getByLabel("Email address").fill(email);
+    const form = resetPage.locator('form[data-recovery-ready="true"]');
+    assert.equal(await form.locator(".auth-form-intro strong").textContent(), email);
+    assert.match(await form.locator(".auth-form-intro").innerText(), /delivery is local only/);
+    await form.getByLabel("Email address").fill(address);
     const pending = resetPage.waitForResponse(r => r.url().endsWith("/api/auth/forgot-password"));
     await resetPage.getByRole("button", { name: "Request recovery email" }).click();
     const response = await pending;
     assert.equal(response.status(), 202);
     stage = "browser recovery acknowledgment";
-    await resetPage.getByRole("heading", { name: "Check your inbox" }).waitFor();
+    await resetPage.getByRole("heading", { name: "Check the local demo inbox" }).waitFor();
+    const sheet = resetPage.locator(".recovery-sheet");
+    assert.match(await sheet.innerText(), /inbox path printed in the demo terminal/);
+    assert.doesNotMatch(await sheet.innerText(), /spam folder|#token=/);
+    assert.equal(await sheet.getByRole("link", { name: /inbox/i }).count(), 0);
     console.log("Browser confirmed receipt of the recovery request.");
   }
   async function readInbox(kind: "RECOVERY" | "PASSWORD_CHANGED") {
@@ -115,6 +122,40 @@ async function main() {
       stage = "cold server route " + route;
       assert.equal((await guest.request.get(route, { timeout: 120_000 })).status(), 200);
     }
+    stage = "local guidance ownership check";
+    const { database, runId } = config.workspace;
+    assert.match(database, /^hustlen_test_[a-z0-9_]+$/);
+    assert.match(runId, /^[a-f0-9]{24}$/);
+    try {
+      await db.query(`COMMENT ON DATABASE "${database}" IS 'wrong-recovery-workspace'`);
+      const page = await guest.request.get("/forgot-password");
+      assert.equal(page.status(), 200);
+      const markup = await page.text();
+      assert.ok(markup.includes("Enter the email you use to sign in."));
+      assert.ok(!markup.includes(email), "Unverified workspace exposed the synthetic inbox recipient");
+    } finally {
+      await db.query(`COMMENT ON DATABASE "${database}" IS 'hustlen-mrt-test:${runId}'`);
+    }
+    checks.push("The unverified workspace omitted all local-inbox guidance.");
+    stage = "saved recovery appearance";
+    const painted = async (route: string, preference: "light" | "dark" | "system", system: "light" | "dark") => {
+      await guest.addCookies([{ name: "hustlen_appearance", value: preference, url: baseURL }]);
+      await resetPage.emulateMedia({ colorScheme: system });
+      await resetPage.goto(route);
+      return resetPage.locator(".recovery-sheet").evaluate(element => {
+        const sheet = getComputedStyle(element);
+        return { scheme: sheet.colorScheme, surface: sheet.backgroundColor, ink: sheet.color };
+      });
+    };
+    for (const route of ["/forgot-password", "/reset-password"]) {
+      const light = await painted(route, "light", "dark");
+      const dark = await painted(route, "dark", "light");
+      assert.equal(light.scheme, "light"); assert.equal(dark.scheme, "dark");
+      assert.notEqual(light.surface, dark.surface); assert.notEqual(light.ink, dark.ink);
+      assert.deepEqual(await painted(route, "system", "dark"), dark);
+      assert.deepEqual(await painted(route, "system", "light"), light);
+    }
+    checks.push("Both recovery pages paint saved light/dark preferences and follow the system appearance.");
     stage = "browser registration and second device sign-in";
     const signup = await actor.newPage();
     await signup.goto("/register");
@@ -131,7 +172,10 @@ async function main() {
     checks.push("Registered and signed in through the ordinary UI with two independent sessions.");
     stage = "neutral request and fresh local delivery";
     await tick();
+    await requestReset("unknown-professor@example.test");
+    const neutralLocalStatus = await resetPage.getByRole("status").innerText();
     await requestReset();
+    assert.equal(await resetPage.getByRole("status").innerText(), neutralLocalStatus);
     stage = "neutral acknowledgment comparison";
     const acknowledgement = { message: recoveryConfirmation };
     for (const address of ["unknown-professor@example.test", email]) {

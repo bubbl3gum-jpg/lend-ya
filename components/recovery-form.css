@@ -13,6 +13,11 @@
 }
 .recovery-sheet h1, .recovery-sheet h2 { font: 500 1.9rem/1.2 var(--display); }
 .recovery-sheet label { font-weight: 600; }
+.recovery-sheet :where([tabindex="-1"]):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: .25rem;
+  border-radius: .25rem;
+}
 .recovery-sheet input, .recovery-sheet button {
   min-height: 44px;
   padding: .55rem .8rem;
