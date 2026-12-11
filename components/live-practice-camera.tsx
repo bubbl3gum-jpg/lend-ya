@@ -111,4 +111,3 @@ export function LivePracticeCamera({ shot, guide, action, children, onCapture, c
     </div>
   </div>;
 }
-
