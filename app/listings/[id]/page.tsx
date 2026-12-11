@@ -120,7 +120,9 @@ export default async function ListingDetailPage({
           <dt className="font-medium text-ink">
             <T id="listing.owner" />
           </dt>
-          <dd className="mt-1 text-muted">{listing.owner.name}</dd>
+          <dd className="mt-1">
+            <Link className="text-brand underline" href={`/profile/${listing.owner.id}`}>{listing.owner.name}</Link>
+          </dd>
         </div>
         {listing.deposit && Number(listing.deposit) > 0 ? (
           <div>

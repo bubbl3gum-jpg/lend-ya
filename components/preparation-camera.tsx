@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { cameraFailureKind, captureCameraPhoto } from "@/lib/still-camera";
 import { useEffect, useRef, useState } from "react";
 
 function CapturedPhoto({
@@ -75,7 +76,7 @@ export function PreparationCamera({
     const video = preview.current!;
     const interrupted = () => {
       if (cancelled) return;
-      setError("The camera stopped. Open it again to take a photo.");
+      setError("The camera stopped. Retry to take a photo.");
       setOpen(false);
     };
     async function start() {
@@ -93,11 +94,14 @@ export function PreparationCamera({
           .forEach((track) => track.addEventListener("ended", interrupted));
         video.srcObject = stream;
         await video.play();
-      } catch {
+      } catch (failure) {
         if (!cancelled) {
-          setError(
-            "Camera unavailable. Allow camera access, close any other scanner using it, then try again.",
-          );
+          const messages = {
+            denied: "Allow camera access in your browser or system settings, then retry.",
+            busy: "The camera is busy. Close the other camera or scanner, then retry.",
+            unavailable: "No camera is available. Connect or enable your camera, then retry.",
+          };
+          setError(messages[cameraFailureKind(failure)]);
           setOpen(false);
         }
       }
@@ -126,20 +130,7 @@ export function PreparationCamera({
       return;
     setSaving(true);
     try {
-      const scale = Math.min(
-        1,
-        1600 / Math.max(video.videoWidth, video.videoHeight),
-      );
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(video.videoWidth * scale);
-      canvas.height = Math.round(video.videoHeight * scale);
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error();
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const image = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/jpeg", 0.85),
-      );
-      if (!image?.size) throw new Error();
+      const image = await captureCameraPhoto(video);
       if (preview.current !== video) return;
       onChange([
         ...files,
@@ -213,7 +204,7 @@ export function PreparationCamera({
             setOpen(true);
           }}
         >
-          {files.length
+          {error ? "Retry preparation camera" : files.length
             ? "Open camera for another photo"
             : "Open preparation camera"}
         </button>

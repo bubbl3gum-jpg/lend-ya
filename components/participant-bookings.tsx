@@ -42,7 +42,9 @@ export function ParticipantBookings({ bookings, currentUserId, role }: {
                       {booking.listing.title} · {booking.status}
                     </Link>
                     <p className="mt-1 text-sm text-muted">
-                      {role === "owner" ? `Owner · Borrower: ${booking.renter.name}` : "Borrower"} · Booking #{booking.id}
+                      {role === "owner" && booking.status === "PENDING" ? (
+                        <>Owner · Borrower: <Link className="text-brand underline" href={`/profile/${booking.renterId}`}>{booking.renter.name}</Link></>
+                      ) : role === "owner" ? `Owner · Borrower: ${booking.renter.name}` : "Borrower"} · Booking #{booking.id}
                     </p>
                     <p className="text-sm text-muted">{formatRentalTime(booking.startAt)} → {formatRentalTime(booking.endAt)}</p>
                     <p className="text-sm font-medium text-ink">

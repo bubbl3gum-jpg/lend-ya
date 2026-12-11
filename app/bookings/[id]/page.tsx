@@ -1,4 +1,4 @@
-import { ContextPanel } from "@/components/contextual-ui";
+import { ContextPanel, Disclosure } from "@/components/contextual-ui";
 import { RentalProgress } from "@/components/rental-progress";
 import {
   rentalCustody,
@@ -12,7 +12,7 @@ import { agreementEnabled } from "@/lib/rental-documentation/service";
 import { AgreedRentalDocumentation } from "@/components/documentation-agreement";
 import { stationSelect, stationLabel } from "@/lib/mrt/network";
 import { RentalEvidence } from "@/components/rental-evidence";
-import { formatRentalTime, rentalDays } from "@/lib/booking-time";
+import { formatRentalTime, formatRentalPeriod, rentalDays } from "@/lib/booking-time";
 import { VerifiedReviewForm } from "@/components/verified-review-form";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -84,8 +84,8 @@ export default async function BookingPage({
           price: true,
         },
       },
-      owner: { select: { id: true, name: true, email: true } },
-      renter: { select: { id: true, name: true, email: true } },
+      owner: { select: { id: true, name: true } },
+      renter: { select: { id: true, name: true } },
       meetingStation: { select: stationSelect },
       reviews: {
         select: {
@@ -241,6 +241,9 @@ export default async function BookingPage({
           <div className="context-grid">
             <section className="task-panel task-stack">
               <h2 className="section-title">{taskTitle}</h2>
+              {ownerView && booking.status === "PENDING" && (
+                <p>Requested by <Link className="text-brand underline" href={`/profile/${booking.renterId}`}>{booking.renter.name}</Link></p>
+              )}
               {agreementEnabled() && (
                 <div
                   className="catalogue heritage documentation-agreement-surface"
@@ -282,8 +285,7 @@ export default async function BookingPage({
                   <div>
                     <p className="font-medium text-ink">Dates</p>
                     <p>
-                      {formatDate(booking.startAt)} →{" "}
-                      {formatDate(booking.endAt)}
+                      {formatRentalPeriod(booking.startAt, booking.endAt)}
                     </p>
                   </div>
                   <div>
@@ -297,20 +299,17 @@ export default async function BookingPage({
                     </p>
                   </div>
                   <div>
-                    <p className="font-medium text-ink">Total price</p>
+                    <p className="font-medium text-ink">Rental fee</p>
                     <p>{formatPrice(booking.totalPrice)}</p>
-                    <p>
-                      {rentalDays(booking.startAt, booking.endAt)} billable days
-                      {booking.dailyPrice !== null
-                        ? ` at ${formatPrice(booking.dailyPrice)} per day`
-                        : ""}
-                    </p>
+                    <Disclosure title="Daily rate breakdown">
+                      <p>{rentalDays(booking.startAt, booking.endAt)} billable days
+                        {booking.dailyPrice !== null ? ` at ${formatPrice(booking.dailyPrice)} per day` : ""}
+                      </p>
+                    </Disclosure>
                   </div>
                   <div>
                     <p className="font-medium text-ink">Deposit</p>
-                    <p>
-                      {booking.deposit ? formatPrice(booking.deposit) : "$0.00"}
-                    </p>
+                    <p>{formatPrice(booking.deposit ?? 0)} · {Number(booking.deposit ?? 0) === 0 ? "No deposit required" : "Not collected"}</p>
                   </div>
                 </div>
 
@@ -326,12 +325,14 @@ export default async function BookingPage({
                   </div>
                   <div>
                     <p className="font-medium text-ink">Renter</p>
-                    <Link
+                    {ownerView && booking.status === "PENDING" ? booking.renter.name : (
+                                        <Link
                       href={`/profile/${booking.renterId}`}
                       className="underline"
                     >
                       {booking.renter.name}
                     </Link>
+                    )}
                   </div>
                   <div>
                     <p className="font-medium text-ink">Notes</p>

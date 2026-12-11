@@ -154,6 +154,34 @@ test(
         ).length > 1000,
         true,
       );
+      const listingUrl = renter.url();
+      await renter.locator(`a[href="/profile/${fixture.ids.OWNER}"]`).filter({ hasText: "Test OWNER" }).click();
+      await expect(renter.getByRole("heading", { name: "Test OWNER", exact: true })).toBeVisible();
+      await renter.goBack();
+      await expect(renter).toHaveURL(listingUrl);
+
+      // Chromium exposes the native picker in a browser surface outside the document.
+      // Count trusted pointer invocations while still calling the real browser picker.
+      for (const label of ["Start date", "End date"]) {
+        const field = renter.getByLabel(label);
+        await field.evaluate((input: HTMLInputElement) => {
+          const realShow = input.showPicker.bind(input);
+          input.showPicker = () => {
+            realShow();
+            input.dataset.pickerCalls = String(Number(input.dataset.pickerCalls ?? 0) + 1);
+          };
+        });
+        const bounds = await field.boundingBox();
+        assert.ok(bounds);
+        for (const x of [bounds.width / 2, bounds.width - 15]) {
+          await field.click({ position: { x, y: bounds.height / 2 } });
+          await renter.keyboard.press("Escape");
+        }
+        assert.equal(await field.getAttribute("data-picker-calls"), "2");
+        await field.focus();
+        await renter.keyboard.press("ArrowUp");
+        assert.equal(await field.getAttribute("data-picker-calls"), "2", "Keyboard editing must not open the popup");
+      }
       // The inputs represent Taipei wall time, irrespective of the test machine.
       const taipeiTomorrow = new Date(Date.now() + 32 * 3600000);
       const startAt = taipeiTomorrow.toISOString().slice(0, 16);
@@ -172,6 +200,12 @@ test(
         .getByRole("button", { name: "Confirm meeting station" })
         .click();
       await renter.getByRole("button", { name: "Review quotation" }).click();
+      await expect(renter.getByRole("heading", { name: "Request summary" })).toBeVisible();
+      await expect(renter.getByLabel("Start date")).toHaveValue(startAt);
+      await expect(renter.getByLabel("End date")).toHaveValue(endAt);
+      await expect(renter.getByText(/billable days ×/)).toBeHidden();
+      await renter.getByText("Daily rate breakdown", { exact: true }).click();
+      await expect(renter.getByText(/billable days ×/)).toBeVisible();
       await renter
         .getByRole("button", { name: "Confirm and submit request" })
         .click();
@@ -218,6 +252,12 @@ test(
         .toBe(true);
       assert.match(await owner.title(), /^OWNER · /);
       assert.match(await renter.title(), /^RENTER · /);
+      const incoming = owner.url();
+      await owner.getByRole("link", { name: "Test RENTER", exact: true }).click();
+      await expect(owner.getByRole("heading", { name: "Test RENTER", exact: true })).toBeVisible();
+      await owner.goBack();
+      await expect(owner).toHaveURL(incoming);
+      await expect(owner.getByRole("button", { name: "Accept request", exact: true })).toBeEnabled();
       const state = await call("poll");
       assert.equal(state.facts.status, "PENDING");
       await owner.close();
@@ -325,6 +365,17 @@ test(
       await reopened.evaluate(() => {
         Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
           configurable: true,
+          async value() { throw new DOMException("Device in use", "NotReadableError"); },
+        });
+      });
+      await form.getByRole("button", { name: "Retry preparation camera" }).click();
+      await expect(form.getByRole("alert")).toContainText("camera is busy");
+      await expect(form.getByLabel("Condition notes")).toHaveValue("Synthetic drill checked before pickup.");
+      await expect(form.getByRole("checkbox")).toBeChecked();
+      await expect(form.getByText("scratch.png", { exact: false }).first()).toBeVisible();
+      await reopened.evaluate(() => {
+        Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+          configurable: true,
           async value() {
             const canvas = document.createElement("canvas");
             canvas.width = 64;
@@ -341,7 +392,7 @@ test(
         });
       });
       for (let attempt = 0; attempt < 2; attempt++) {
-        await form.getByRole("button", { name: "Open preparation camera" }).click();
+        await form.getByRole("button", { name: attempt === 0 ? "Retry preparation camera" : "Open preparation camera" }).click();
         await form.getByRole("button", { name: "Take photo", exact: true }).click();
         await form.getByAltText("Preparation photo 1").waitFor();
         if (attempt === 0) {

@@ -3,11 +3,12 @@
 import {DocumentLedger,type DocumentationReview} from "@/components/documentation-agreement";
 import {useLocale} from "@/components/i18n/locale";
 import {agreementText} from "@/lib/i18n/agreement";
-import { useRef, useState } from "react";
+import { useRef, useState, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
-import { taipeiInputInstant, formatRentalTime } from "@/lib/booking-time";
+import { taipeiInputInstant, formatRentalTime, formatRentalPeriod } from "@/lib/booking-time";
 import { bookingPolicyError, type BookingPolicy } from "@/lib/booking-policy";
 
+import { Disclosure } from "./contextual-ui";
 import { MRTStationSelector } from "./mrt/MRTStationSelector";
 import { stationLabel, type DatabaseStation } from "@/lib/mrt/network";
 
@@ -23,6 +24,19 @@ type BookingFormProps = {
   };
 };
 
+// Opening is a pointer action. Keyboard focus and editing keep the native input behavior.
+function openDatePicker(event: MouseEvent<HTMLLabelElement>) {
+  const input = event.currentTarget.control;
+  if (!(input instanceof HTMLInputElement) || typeof input.showPicker !== "function") return;
+  try {
+    input.focus();
+    input.showPicker();
+    event.preventDefault();
+  } catch {
+    // Browsers without an available picker retain their normal date editor.
+  }
+}
+
 export function BookingForm({ listing, policy, documentationPilot=false }: BookingFormProps) {
   const {locale}=useLocale(),docText=agreementText(locale);
   const [documentation,setDocumentation]=useState<DocumentationReview|null>(null),[ack,setAck]=useState("");
@@ -33,6 +47,8 @@ export function BookingForm({ listing, policy, documentationPilot=false }: Booki
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const [quote, setQuote] = useState<{
+    startAt: string;
+    endAt: string;
     days: number;
     dailyPrice: string;
     totalPrice: string;
@@ -41,6 +57,7 @@ export function BookingForm({ listing, policy, documentationPilot=false }: Booki
   const [reviewed, setReviewed] = useState("");
   const selection = JSON.stringify({ startAt, endAt, meetingStationId, notes });
   const [loading, setLoading] = useState(false);
+  const selectedStation = listing.supportedStations.find(({ station }) => String(station.id) === meetingStationId)?.station;
   const requestIdentity = useRef<{ selection: string; key: string; submitted: boolean } | null>(null);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -53,7 +70,7 @@ export function BookingForm({ listing, policy, documentationPilot=false }: Booki
       const startInstant = taipeiInputInstant(startAt);
       const endInstant = taipeiInputInstant(endAt);
       if (!startInstant || !endInstant) throw new Error("Enter valid Taipei booking dates and times.");
-      const invalid = bookingPolicyError(new Date(startInstant), new Date(endInstant), notes, policy, Date.now());
+      const invalid = bookingPolicyError(new Date(startInstant), new Date(endInstant), notes, policy);
       // A previous submission may have committed even if its response was lost.
       // Let the server resolve a same-key retry before applying current limits.
       if (invalid && !(requestIdentity.current?.selection === selection && requestIdentity.current.submitted))
@@ -71,9 +88,7 @@ export function BookingForm({ listing, policy, documentationPilot=false }: Booki
           startAt: startInstant,
           endAt: endInstant,
           meetingStationId: Number(meetingStationId),
-          canonicalStationId: listing.supportedStations.find(
-            (s) => s.station.id === Number(meetingStationId),
-          )?.station.canonicalId,
+          canonicalStationId: selectedStation?.canonicalId,
           notes,
           quote: reviewed !== selection,
           ...(reviewed===selection&&documentation?{documentation:{contextId:documentation.contextId,versionId:documentation.document.versionId,acknowledged:true}}:{}),
@@ -134,24 +149,24 @@ export function BookingForm({ listing, policy, documentationPilot=false }: Booki
         days round up.
       </p>
       <div className="space-y-4">
-        <label className="block text-sm font-medium text-ink">
+        <label onClick={openDatePicker} className="block cursor-pointer text-sm font-medium text-ink">
           Start date
           <input
             type="datetime-local"
             value={startAt}
             onChange={(event) => setStartAt(event.target.value)}
-            className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-action"
             required
           />
         </label>
 
-        <label className="block text-sm font-medium text-ink">
+        <label onClick={openDatePicker} className="block cursor-pointer text-sm font-medium text-ink">
           End date
           <input
             type="datetime-local"
             value={endAt}
             onChange={(event) => setEndAt(event.target.value)}
-            className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-action"
             required
           />
         </label>
@@ -171,7 +186,7 @@ export function BookingForm({ listing, policy, documentationPilot=false }: Booki
             rows={3}
             maxLength={policy.maxNotesUnits}
             aria-describedby="booking-notes-limit"
-            className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-action"
             placeholder="Any pickup notes or preferences"
           />
         </label>
@@ -185,26 +200,14 @@ export function BookingForm({ listing, policy, documentationPilot=false }: Booki
           className="mt-4 rounded-xl bg-wash p-4 text-sm"
           aria-live="polite"
         >
-          <p>{listing.title}</p>
-          <p>
-            {startAt} → {endAt} (Asia/Taipei)
-          </p>
-          <p>
-            {quote.days} billable days × ${quote.dailyPrice} per day
-          </p>
-          <p>
-            Rental fee: ${quote.totalPrice} · Deposit: ${quote.deposit} (not
-            collected)
-          </p>
-          <p>
-            Pickup:{" "}
-            {(() => {
-              const station = listing.supportedStations.find(
-                ({ station }) => String(station.id) === meetingStationId,
-              )?.station;
-              return station ? stationLabel(station) : "Choose a station";
-            })()}
-          </p>
+          <h4 className="mb-2 font-semibold">Request summary</h4>
+          <p>{formatRentalPeriod(quote.startAt, quote.endAt)}</p>
+          <p>Meeting station: {selectedStation ? stationLabel(selectedStation) : "Station unavailable"}</p>
+          <p>Rental fee: {`$${quote.totalPrice}`}</p>
+          <p>Deposit: {`$${quote.deposit}`} · {Number(quote.deposit) === 0 ? "No deposit required" : "Not collected"}</p>
+          <Disclosure title="Daily rate breakdown">
+            <p>{quote.days} billable days × {`$${quote.dailyPrice}`} per day</p>
+          </Disclosure>
         </div>
       ) : null}
       {documentation&&reviewed===selection&&<div lang={locale}><p>{docText.expiry}: {formatRentalTime(documentation.expiresAt, locale)}</p><DocumentLedger document={documentation.document} digest={documentation.contentDigest} mediaQuery={`contextId=${documentation.contextId}`}/><label><input type="checkbox" checked={ack===selection+documentation.contextId} onChange={e=>setAck(e.target.checked?selection+documentation.contextId:"")}/>{docText.ack}</label></div>}

@@ -108,3 +108,13 @@ export function formatRentalTime(
     return unavailable;
   }
 }
+
+/** One timezone label for a quoted or saved rental period, using explicit server instants. */
+export function formatRentalPeriod(startAt: unknown, endAt: unknown) {
+  const start = rentalDisplayInstant(startAt);
+  const end = rentalDisplayInstant(endAt);
+  if (!start || !end || end < start) return "Time unavailable";
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Taipei", dateStyle: "medium", timeStyle: "short",
+  }).formatRange(start, end) + " (Asia/Taipei)";
+}

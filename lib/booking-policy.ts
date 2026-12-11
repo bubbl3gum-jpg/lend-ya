@@ -22,7 +22,7 @@ export function resolveBookingPolicy(
 
 /** Raw UTF-16 length is checked before trimming for storage/hash compatibility. */
 export function bookingPolicyError(
-  start: Date, end: Date, notes: unknown, policy: BookingPolicy, now: number,
+  start: Date, end: Date, notes: unknown, policy: BookingPolicy, now: number = Date.now(),
 ): string | null {
   if (start.getTime() <= now) return "Start time must be in the future.";
   if (end <= start) return "The booking end date must be after the start date.";
