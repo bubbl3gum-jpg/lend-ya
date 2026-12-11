@@ -24,6 +24,13 @@ test("13C real sessions, isolated synthetic transitions, forged success refusal,
   assert.equal(r.status, 201); actors.push({ id: (await r.json()).user.id, token: r.headers.get("set-cookie")!.match(/p2p_session=([^;]+)/)![1], email, password });
  }
  const [owner, borrower, other] = actors;
+ const accountFlags = async (id: number) => (await db.query(
+   'SELECT "identityVerified","verificationStatus" FROM "User" WHERE id=$1', [id],
+ )).rows[0];
+ const userBefore = await accountFlags(owner.id), borrowerBefore = await accountFlags(borrower.id);
+ for (const flags of [userBefore, borrowerBefore]) {
+   assert.deepEqual(flags, {identityVerified: false, verificationStatus: "UNVERIFIED"});
+ }
  const read = (token?: string, query = "") => fetch(base + "/api/dev/identity" + query, { headers: token ? { Cookie: "p2p_session=" + token } : {} });
  const post = (token: string, body: unknown, overrides: Record<string, string> = {}) => fetch(base + "/api/dev/identity", { method: "POST", headers: { Cookie: "p2p_session=" + token, Origin: base, "Content-Type": "application/json", "X-Hustlen-Identity": "1", ...overrides }, body: JSON.stringify(body) });
  const dbName = (await db.query("SELECT current_database() n")).rows[0].n as string;
@@ -48,16 +55,25 @@ test("13C real sessions, isolated synthetic transitions, forged success refusal,
  s = await (await read(owner.token)).json();
  while (s.state === "PENDING") s = await (await post(owner.token, { action: "ADVANCE", expectedVersion: s.version })).json();
  assert.equal(s.state, "VERIFIED"); assert.equal(s.realEligibility, false);
+ assert.deepEqual(await accountFlags(owner.id), userBefore);
  assert.equal((await (await read(borrower.token)).json()).state, "NOT_STARTED");
  // Every scripted outcome is exercised through real authenticated routes as well as pure boundary tests.
  for (const scenario of ["DOCUMENT_RETRY", "LIVENESS_RETRY", "MATCH_RETRY", "MANUAL_REVIEW", "REJECTED", "SUCCESS"]) {
   let b: Simulation = await (await read(borrower.token)).json();
   b = await (await post(borrower.token, { action: "BEGIN", expectedVersion: b.version, documentType: "TW_NATIONAL_ID", scenario })).json();
   while (b.state === "PENDING") b = await (await post(borrower.token, { action: "ADVANCE", expectedVersion: b.version })).json();
+  assert.equal(b.realEligibility, false);
+  assert.deepEqual(await accountFlags(borrower.id), borrowerBefore);
   assert.equal(b.state, scenario === "SUCCESS" ? "VERIFIED" : ["MANUAL_REVIEW", "REJECTED"].includes(scenario) ? scenario : "RETRY_REQUIRED");
  }
- const userBefore = (await db.query('SELECT "identityVerified","verificationStatus" FROM "User" WHERE id=$1', [owner.id])).rows[0];
- assert.equal(userBefore.identityVerified, false); assert.equal(userBefore.verificationStatus, "UNVERIFIED");
+ let interrupted: Simulation = await (await read(borrower.token)).json();
+ interrupted = await (await post(borrower.token, { action: "BEGIN", expectedVersion: interrupted.version, documentType: "TW_ARC", scenario: "SUCCESS" })).json();
+ interrupted = await (await post(borrower.token, { action: "ADVANCE", expectedVersion: interrupted.version })).json();
+ assert.equal(interrupted.stage, "LIVENESS");
+ interrupted = await (await post(borrower.token, { action: "RESET", expectedVersion: interrupted.version })).json();
+ assert.equal(interrupted.state, "NOT_STARTED");
+ assert.equal(interrupted.realEligibility, false);
+ assert.deepEqual(await accountFlags(borrower.id), borrowerBefore);
  const station = (await db.query('INSERT INTO "MrtStation"(code,name) VALUES($1,$2) RETURNING id', ["SYN13C", "Synthetic challenge station"])).rows[0].id;
  const listing = (await db.query(`INSERT INTO "Listing"("ownerId",title,description,category,price,condition,status,"updatedAt") VALUES($1,'Synthetic challenge item','Not an actual product','Cameras',10,'Good','ACTIVE',NOW()) RETURNING id`, [owner.id])).rows[0].id;
  const booking = (await db.query(`INSERT INTO "Booking"("listingId","ownerId","renterId","meetingStationId","startAt","endAt",status,"dailyPrice","totalPrice","updatedAt") VALUES($1,$2,$3,$4,'2027-01-01','2027-01-02','HANDOFF_PENDING',10,10,NOW()) RETURNING id`, [listing, owner.id, borrower.id, station])).rows[0].id;
@@ -84,8 +100,15 @@ test("13C real sessions, isolated synthetic transitions, forged success refusal,
  const errors: string[] = [], external: string[] = []; collectBrowserErrors(context, errors);
  context.on("request", r => { if (new URL(r.url()).origin !== base) external.push(new URL(r.url()).origin); });
  const page = await context.newPage();
- await page.goto(base + "/login"); await page.getByLabel("Email address", { exact: true }).fill(owner.email); await page.getByLabel("Password", { exact: true }).fill(owner.password);
- await page.getByRole("button", { name: "Log in", exact: true }).click(); await expect(page).not.toHaveURL(/\/login$/);
+ // Compile the authenticated destination before timing the actual browser form navigation.
+ const warm = await fetch(base + "/dashboard", { headers: { Cookie: "p2p_session=" + owner.token } });
+ assert.equal(warm.status, 200); await warm.text();
+ await page.goto(base + "/login", { waitUntil: "domcontentloaded" }); await page.getByLabel("Email address", { exact: true }).fill(owner.email); await page.getByLabel("Password", { exact: true }).fill(owner.password);
+ const response = page.waitForResponse(r => new URL(r.url()).pathname === "/api/auth/login" && r.request().method() === "POST");
+ await page.getByRole("button", { name: "Log in", exact: true }).click();
+ assert.equal((await response).status(), 200);
+ await page.waitForURL(base + "/dashboard", { waitUntil: "commit" });
+ assert.equal((await (await page.request.get(base + "/api/auth/me")).json()).user.id, owner.id);
  await page.goto(base + "/account/verification"); await page.getByRole("link", { name: /Identity assurance simulation/ }).click(); await expect(page.locator('[data-testid="identity-state"]')).toHaveText("Not started");
  await page.getByRole("button", { name: "Begin synthetic attempt", exact: true }).click();
  for (let i = 0; i < 3; i++) { await expect(page.getByRole("button", { name: "Run next scripted step", exact: true })).toBeEnabled(); await page.getByRole("button", { name: "Run next scripted step", exact: true }).click(); }
@@ -127,7 +150,8 @@ test("ordinary account practices two fresh photos locally, can retry and loses a
   )).rows[0];
   const before = await authority();
 
-  await page.goto(base + "/account/verification");
+  assert.equal((await page.request.get(base + "/account/verification")).status(), 200);
+  await page.goto(base + "/account/verification", { waitUntil: "domcontentloaded" });
   const start = page.getByRole("button", { name: "Start photo practice" });
   await expect(start).toBeVisible();
   type Probe = { calls: number; tracks: MediaStreamTrack[]; urls: Set<string> };
@@ -167,7 +191,7 @@ test("ordinary account practices two fresh photos locally, can retry and loses a
   });
 
   const counts = () => page.evaluate(() => {
-    const p = (window as Window & { practiceProbe: Probe }).practiceProbe;
+    const p = Reflect.get(window, "practiceProbe") as Probe;
     return [p.urls.size, p.tracks.filter(track => track.readyState === "live").length];
   });
   const storageState = () => page.evaluate(() => [Object.entries(localStorage), Object.entries(sessionStorage)]);
@@ -210,6 +234,7 @@ test("ordinary account practices two fresh photos locally, can retry and loses a
   await expect(btn("Take photo")).toBeVisible();
   await btn("Exit practice").click();
   await expect.poll(counts).toEqual([0, 0]);
+  assert.deepEqual(await authority(), before);
   await start.click();
   await btn("Photograph sample card").click();
   await take();
