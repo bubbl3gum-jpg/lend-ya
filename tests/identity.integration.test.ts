@@ -151,7 +151,11 @@ test("ordinary account practices two fresh photos locally, can retry and loses a
   const before = await authority();
 
   assert.equal((await page.request.get(base + "/account/verification")).status(), 200);
-  await page.goto(base + "/account/verification", { waitUntil: "domcontentloaded" });
+  await page.goto(base + "/account");
+  await page.getByRole("navigation", { name: "Account sections" }).getByRole("link", { name: "ID photo practice & trust" }).click();
+  await page.waitForURL(base + "/account/verification");
+  await expect(page.getByRole("heading", { name: "ID photo practice & trust" })).toBeVisible();
+  await expect(page.getByText(/Automated identity verification \(eKYC\) is unavailable/)).toBeVisible();
   await page.waitForLoadState("load");
   const practice = page.locator('section[aria-labelledby="photo-practice-title"]');
   const start = practice.getByRole("button", { name: "Start photo practice" });

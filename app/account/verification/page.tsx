@@ -1,3 +1,4 @@
+import { T } from "@/components/i18n/locale";
 import { IdentityPhotoPractice } from "@/components/identity-photo-practice";
 import { identityActor } from "@/lib/identity/service";
 import Link from "next/link";
@@ -14,18 +15,14 @@ export default async function VerificationPage() {
   return (
     <div className="catalogue-trust">
       <h1 className="mb-4 text-3xl font-semibold">
-        Trustworthiness &amp; profile verification
+        <T id="account.trust" />
       </h1>
-      <p className="mb-6">
-        Identity badges require platform verification.{" "}
-        <Link href="/customer-service" className="underline">
-          Contact customer service
-        </Link>{" "}
-        for verification support.
-      </p>
       <IdentityPhotoPractice />
       {identityCandidate && <p className="mb-6"><Link href="/account/identity" className="underline">Identity assurance simulation / 身分驗證模擬（僅限開發測試）</Link></p>}
       <TrustProfile profile={profile} />
+      <Link href="/customer-service" className="underline">
+        <T id="nav.support" />
+      </Link>
     </div>
   );
 }

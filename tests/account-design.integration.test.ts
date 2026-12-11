@@ -150,11 +150,11 @@ test(
       ).toHaveAttribute("aria-current", "page");
       await page
         .getByRole("navigation", { name: "Account sections" })
-        .getByRole("link", { name: "Trust & verification", exact: true })
+        .getByRole("link", { name: "ID photo practice & trust", exact: true })
         .click();
       await expect(
         page.getByRole("heading", {
-          name: "Trustworthiness & profile verification",
+          name: "ID photo practice & trust",
         }),
       ).toBeVisible();
       await page.goto(base + "/account");

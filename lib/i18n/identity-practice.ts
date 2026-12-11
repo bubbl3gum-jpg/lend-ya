@@ -2,7 +2,7 @@ import type { Locale } from "./core";
 
 const en = {
   title: "Practice identity photos",
-  intro: "Use a blank card clearly marked SAMPLE. Leave real identity documents and personal details out of the frame. Both photos stay in this tab and are discarded when you finish or exit.",
+  intro: "Automated identity verification (eKYC) is unavailable. Use a blank card clearly marked SAMPLE for this practice. Leave real identity documents and personal details out of the frame. Both photos stay in this tab and are discarded when you finish or exit.",
   open: "Start photo practice",
   card: "Sample ID",
   selfie: "Selfie with sample card",
@@ -24,7 +24,7 @@ const en = {
 
 const zh: Record<keyof typeof en, string> = {
   title: "身分拍照練習",
-  intro: "請使用清楚寫著 SAMPLE 的空白卡片。請勿拍攝真實身分證件或個人資料。兩張照片只會留在此分頁，完成或離開練習時即會清除。",
+  intro: "目前未開放線上身分驗證（eKYC）。練習時請使用清楚寫著 SAMPLE 的空白卡片。請勿拍攝真實身分證件或個人資料。兩張照片只會留在此分頁，完成或離開練習時即會清除。",
   open: "開始拍照練習",
   card: "示範證件", selfie: "手持示範卡片的自拍照",
   cardGuide: "讓示範卡片填滿畫面，並確認字樣清晰可讀。",
