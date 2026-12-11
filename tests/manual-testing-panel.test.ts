@@ -11,7 +11,7 @@ import {
 import { observedRequest } from "../scripts/testing-panel/controller";
 import { withPreparationPhoto } from "./support/preparation-photo";
 import type { Page } from "playwright";
-import { expect } from "@playwright/test";
+import { expect } from "playwright/test";
 
 // Observe the native dialog through a separate DevTools session. A Playwright
 // "dialog" listener in this test would itself prevent the launcher regression.
