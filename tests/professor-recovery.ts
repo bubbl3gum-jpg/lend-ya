@@ -6,6 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type { BrowserContext, Page } from "playwright";
 import { prisma } from "../lib/prisma";
+import { recoveryConfirmation } from "../lib/password-recovery";
 import { readEmailConfig } from "../lib/email/config";
 import { connectTestDatabase } from "./support/test-database";
 import { verifyApplicationDatabase } from "./support/application-database";
@@ -55,8 +56,9 @@ async function main() {
     await resetPage.getByRole("button", { name: "Request recovery email" }).click();
     const response = await pending;
     assert.equal(response.status(), 202);
+    stage = "browser recovery acknowledgment";
     await resetPage.getByRole("heading", { name: "Check your inbox" }).waitFor();
-    return response.json();
+    console.log("Browser confirmed receipt of the recovery request.");
   }
   async function readInbox(kind: "RECOVERY" | "PASSWORD_CHANGED") {
     const job = await prisma.emailOutbox.findFirstOrThrow({ where: { kind, status: "PENDING" }, orderBy: { createdAt: "desc" } });
@@ -106,6 +108,13 @@ async function main() {
     assert.equal(wrongMarker, true);
     await tick();
     checks.push("Both migrations deployed. Real worker starts on its marked DB and rejects another run ID.");
+    // Compile each interactive entry point before measuring browser controls.
+    // Several isolated Next developers can share this machine during acceptance.
+    stage = "application route readiness";
+    for (const route of ["/register", "/login", "/forgot-password", "/reset-password", "/dashboard"]) {
+      stage = "cold server route " + route;
+      assert.equal((await guest.request.get(route, { timeout: 120_000 })).status(), 200);
+    }
     stage = "browser registration and second device sign-in";
     const signup = await actor.newPage();
     await signup.goto("/register");
@@ -122,7 +131,9 @@ async function main() {
     checks.push("Registered and signed in through the ordinary UI with two independent sessions.");
     stage = "neutral request and fresh local delivery";
     await tick();
-    const acknowledgement = await requestReset();
+    await requestReset();
+    stage = "neutral acknowledgment comparison";
+    const acknowledgement = { message: recoveryConfirmation };
     for (const address of ["unknown-professor@example.test", email]) {
       const response = await guest.request.post("/api/auth/forgot-password", { data: { email: address } });
       assert.equal(response.status(), 202);
@@ -147,10 +158,13 @@ async function main() {
       assert.deepEqual(await response.json(), acknowledgement);
       assert.equal(await prisma.passwordRecovery.count({ where: { userId: restricted.id } }), 0);
     }
+    stage = "reading delivered test email";
     const first = await deliveredLink();
+    console.log("Private test inbox accepted a recovery message.");
     checks.push("Known, unknown, throttled and privileged requests acknowledge identically. A real queued test email contains the application’s fragment-only link.");
     stage = "redemption and session revocation";
     await openAndSubmit(first, "success");
+    console.log("Browser confirmed the password reset.");
     await Promise.all([identity(actor, 401), identity(device, 401)]);
     assert.equal(await prisma.authSession.count({ where: { userId: account.id } }), 0);
     assert.match(await readInbox("PASSWORD_CHANGED"), /Your Hustlen' password was changed/);
@@ -186,8 +200,9 @@ async function main() {
   }
 }
 
-main().catch(() => {
+main().catch((error: unknown) => {
   // Browser errors may include an inbox URL, credentials or a rendered email.
-  console.error("Recovery acceptance failed at " + stage + ". Private browser and message details omitted.");
+  const category = error instanceof Error && ["TimeoutError", "AssertionError", "PrismaClientKnownRequestError"].includes(error.name) ? error.name : "Error";
+  console.error("Recovery acceptance failed at " + stage + " (" + category + "). Private browser and message details omitted.");
   process.exitCode = 1;
 });
