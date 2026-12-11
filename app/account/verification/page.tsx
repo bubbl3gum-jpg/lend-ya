@@ -1,5 +1,7 @@
 import { T } from "@/components/i18n/locale";
 import { IdentityPhotoPractice } from "@/components/identity-photo-practice";
+import { portraitPracticeAvailable } from "@/lib/identity/portrait-workspace";
+import { prisma } from "@/lib/prisma";
 import { identityActor } from "@/lib/identity/service";
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth";
@@ -17,7 +19,7 @@ export default async function VerificationPage() {
       <h1 className="mb-4 text-3xl font-semibold">
         <T id="account.trust" />
       </h1>
-      <IdentityPhotoPractice />
+      <IdentityPhotoPractice portraitPracticeAvailable={await portraitPracticeAvailable(user, prisma)} />
       {identityCandidate && <p className="mb-6"><Link href="/account/identity" className="underline">Identity assurance simulation / 身分驗證模擬（僅限開發測試）</Link></p>}
       <TrustProfile profile={profile} />
       <Link href="/customer-service" className="underline">

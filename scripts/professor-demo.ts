@@ -44,6 +44,7 @@ async function main(args: string[]) {
     const origin = `http://127.0.0.1:${port}`;
     const env: NodeJS.ProcessEnv = {
       ...await childEnvironment(), DATABASE_URL: w.appUrl.toString(), MRT_TEST_DATABASE_URL: w.appUrl.toString(),
+      HUSTLEN_PORTRAIT_PRACTICE: "owned-sample-card",
       MRT_TEST_RUN_ID: w.id, NEXT_TELEMETRY_DISABLED: "1", FOUNDER_DECISION_DATABASE_URL: "",
       MEETUP_CODE_SECRET: w.keys.qr, MEETUP_CONFIRMATION_TTL_SECONDS: "900",
       MEETUP_CHALLENGE_TTL_SECONDS: "180", MEETUP_CHECKIN_TTL_SECONDS: "600",
