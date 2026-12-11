@@ -4,6 +4,8 @@ Sign in with an ordinary account. Open the account menu and choose **ID photo pr
 
 The app requests video only while a camera is open. Capture creates temporary JPEG object URLs in browser memory. On retake, the old image URL is revoked. The activity has no upload, analytics, local storage, public profile or booking evidence writer. The result records no biometric decision, identity badge or borrowing eligibility.
 
+The professor's owned local workspace also offers a separate, opt-in sample-card comparison. It uses real on-device portrait analysis and a movement prompt, then clears the captures without changing account trust. [Setup, acceptance cases and limits](HELD_CARD_REVIEW.md)
+
 ## Existing face-match source
 
 The development simulation originated in `feature/identity-assurance-foundation-batch-13c` at `13b114330535c0ba8a9066230dba29d9a8f23666` and is already in this candidate. Git records the author as Stephen Lee. The published branch tip `a7286ab0ba6958504d580723bb5051789b49e6f8` adds closeout documentation. From the separate gated **Identity assurance simulation** link, `IdentityWorkspace` sends a closed `ADVANCE` command to `/api/dev/identity`. The handler checks the owned development database and current session, then calls `SyntheticIdentityStore.apply`. At its `MATCH` step, the fixture scenario determines success or retry. A successful synthetic state has `realEligibility: false`. No photo bytes take this path. The existing unit tests exercise both scripted outcomes.

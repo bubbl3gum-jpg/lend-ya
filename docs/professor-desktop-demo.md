@@ -30,6 +30,8 @@ npm run demo:professor
 4. At return, Bob submits return condition and displays the return QR after the required check-ins. Alice scans it, confirms receipt and performs the separate condition inspection. The ordinary location check can prevent the handoff portion of a classroom demo away from the selected station.
 5. For recovery, use Bob’s email on **Forgot your password?** and open the new message in the terminal’s printed local inbox folder. Open its link, set a new password, then sign in again. After resetting, use Bob’s new password when resuming. For identity practice, open your account menu, choose **ID photo practice & trust**, and select **Start photo practice**. Use a sample card for both captures.
 
+For the live movement challenge, use the separate sample-card comparison in the same account menu. It has a one-time model setup step. [Held-card review on one laptop](identity/HELD_CARD_REVIEW.md)
+
 Press Control-C to stop the web server and worker. The database, bookings, uploaded rental evidence and local inbox survive. The first terminal line gives the exact `npm run demo:professor -- --resume …` command. Run it from this checkout with the same PostgreSQL container. A fresh launch without `--resume` creates a separate database.
 
 The database setup login stays with the launcher. The app and local mail worker share a restricted role inside that workspace. The launch uses actual station coordinates, camera permission, QR expiry, scanner checks and receipt requirements. It opens no testing panel or browser automation. Private login files, workspace keys and inbox messages live in the Git-ignored `.test-artifacts` directory.
