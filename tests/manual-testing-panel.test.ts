@@ -179,8 +179,13 @@ test(
           await renter.keyboard.press("Escape");
         }
         assert.equal(await field.getAttribute("data-picker-calls"), "2");
+        const beforeKeyboardEdit = "2035-01-13T09:22";
+        await field.fill(beforeKeyboardEdit);
         await field.focus();
         await renter.keyboard.press("ArrowUp");
+        const edited = await field.inputValue();
+        assert.match(edited, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Keyboard entry retains a complete date and time");
+        assert.notEqual(edited, beforeKeyboardEdit, "Arrow keys change the focused native date or time segment");
         assert.equal(await field.getAttribute("data-picker-calls"), "2", "Keyboard editing must not open the popup");
       }
       // The inputs represent Taipei wall time, irrespective of the test machine.
