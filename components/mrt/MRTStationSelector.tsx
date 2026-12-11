@@ -45,7 +45,7 @@ export function MRTStationSelector({
     <div className="mrt-selector space-y-3">
       <button
         type="button"
-        className="rounded-lg border border-emerald-700 px-4 py-3 text-emerald-900"
+        className="action-secondary mrt-trigger"
         onClick={() => {
           setDraft(
             selectedIds.filter((id) => available.some((s) => s.id === id)),
@@ -78,7 +78,7 @@ export function MRTStationSelector({
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-muted">
           {borrower
             ? "Choose one owner-approved location. No station is selected yet."
             : "Choose at least one location for this listing."}
@@ -96,6 +96,7 @@ export function MRTStationSelector({
           </h2>
           <button
             type="button"
+            className="action-secondary"
             aria-label="Close station map"
             onClick={() => dialog.current?.close()}
           >
@@ -135,7 +136,8 @@ export function MRTStationSelector({
             />
             <div className="my-2 flex flex-wrap gap-3 text-xs">
               {network.lines?.map((line) => (
-                <span key={line.id} style={{ color: line.color }}>
+                <span key={line.id} className="mrt-line-key">
+                  <i aria-hidden="true" style={{ backgroundColor: line.color }} />
                   {line.id} · {line.name}
                 </span>
               ))}
@@ -192,14 +194,14 @@ export function MRTStationSelector({
             </div>
           </div>
         </div>
-        <div className="sticky bottom-0 mt-3 flex items-center justify-between gap-3 bg-white py-3">
-          <button type="button" onClick={() => setDraft([])}>
+        <div className="mrt-footer sticky bottom-0 mt-3 flex items-center justify-between gap-3 py-3">
+          <button type="button" className="action-secondary" onClick={() => setDraft([])}>
             Clear selection
           </button>
           <button
             type="button"
             disabled={!draft.length}
-            className="rounded-lg bg-emerald-800 px-4 py-3 text-white disabled:opacity-40"
+            className="action-primary mrt-confirm"
             onClick={() => {
               onChange(draft);
               dialog.current?.close();

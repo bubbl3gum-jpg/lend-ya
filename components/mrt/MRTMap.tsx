@@ -58,7 +58,7 @@ export function MRTMap({
     () => new Set(n.routes.flatMap((r) => [r.stations[0], r.stations.at(-1)!])),
     [n],
   );
-  // Render each undirected track edge once; reverse directions/short workings stay in data.
+  // Build each undirected track edge once; reverse directions/short workings stay in data.
   const edges = useMemo(() => {
     const seen = new Set<string>();
     return n.routes.flatMap((r) =>
@@ -71,6 +71,7 @@ export function MRTMap({
       }),
     );
   }, [n]);
+  const visibleEdges = edges.filter(edge => ids.has(edge.from) && ids.has(edge.to));
   useEffect(() => {
     if (!container.current) return;
     const update = () => {
@@ -148,23 +149,33 @@ export function MRTMap({
           data-testid="map-transform"
           transform={`translate(${pan.x} ${pan.y}) translate(${cx} ${cy}) scale(${zoom}) translate(${-cx} ${-cy})`}
         >
-          {edges
-            .filter((e) => ids.has(e.from) && ids.has(e.to))
-            .map((e) => (
-              <line
-                key={e.key}
-                data-line={e.line}
-                x1={n.layout[e.from].x}
-                y1={n.layout[e.from].y}
-                x2={n.layout[e.to].x}
-                y2={n.layout[e.to].y}
-                stroke={lines.find((l) => l.id === e.line)?.color ?? "#7f8c8d"}
-                strokeWidth="3.5"
-                vectorEffect="non-scaling-stroke"
-                strokeLinecap="round"
-                opacity={borrower ? 0.45 : 1}
-              />
-            ))}
+          {/* A narrow casing keeps pale official line colors distinct from the map. */}
+          <path
+            className="track-casing"
+            d={visibleEdges.map(({ from, to }) => {
+              const a = n.layout[from], b = n.layout[to];
+              return `M${a.x} ${a.y}L${b.x} ${b.y}`;
+            }).join(" ")}
+            fill="none"
+            stroke="var(--muted-ink)"
+            strokeWidth="5.5"
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+          />
+          {visibleEdges.map((e) => (
+            <line
+              key={e.key}
+              data-line={e.line}
+              x1={n.layout[e.from].x}
+              y1={n.layout[e.from].y}
+              x2={n.layout[e.to].x}
+              y2={n.layout[e.to].y}
+              stroke={lines.find((l) => l.id === e.line)?.color ?? "#7f8c8d"}
+              strokeWidth="3.5"
+              vectorEffect="non-scaling-stroke"
+              strokeLinecap="round"
+            />
+          ))}
           {n.transfers
             .filter((t) => ids.has(t.from) && ids.has(t.to))
             .map((t) => (
@@ -174,7 +185,7 @@ export function MRTMap({
                 y1={n.layout[t.from].y}
                 x2={n.layout[t.to].x}
                 y2={n.layout[t.to].y}
-                stroke="#7c8d85"
+                stroke="var(--muted-ink)"
                 strokeWidth="2"
                 vectorEffect="non-scaling-stroke"
                 strokeDasharray="3 3"
@@ -217,8 +228,8 @@ export function MRTMap({
                     cx={p.x}
                     cy={p.y}
                     r={9 / scale}
-                    fill={active ? "#d8eee9" : "#e2e8fe"}
-                    stroke={active ? "#237c68" : "#7379bd"}
+                    fill="var(--wash)"
+                    stroke={active ? "var(--accent)" : "var(--focus)"}
                     strokeWidth="1"
                     vectorEffect="non-scaling-stroke"
                   />
@@ -235,8 +246,8 @@ export function MRTMap({
                   cx={p.x}
                   cy={p.y}
                   r={(Object.keys(s.codes).length > 1 ? 4.8 : 3.3) / scale}
-                  fill={active ? "#23816b" : "white"}
-                  stroke={disabled ? "#9ba7a1" : "#344752"}
+                  fill={active || (borrower && selected) ? "var(--accent)" : "var(--sheet)"}
+                  stroke={disabled ? "var(--muted-ink)" : "var(--ink)"}
                   strokeWidth={Object.keys(s.codes).length > 1 ? "1.7" : "1.2"}
                   vectorEffect="non-scaling-stroke"
                   pointerEvents="none"
@@ -245,7 +256,7 @@ export function MRTMap({
                   <path
                     d={`M${p.x - 2.5 / scale} ${p.y} l${2 / scale} ${2 / scale} l${3.5 / scale} ${-4 / scale}`}
                     fill="none"
-                    stroke="white"
+                    stroke="var(--on-accent)"
                     strokeWidth="1.2"
                     vectorEffect="non-scaling-stroke"
                     pointerEvents="none"
