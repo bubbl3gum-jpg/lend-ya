@@ -200,6 +200,8 @@ async function main() {
         ...(process.argv.includes("--baseline-setup-failure") ? ["--setup-failure"] : [])]);
     else if (process.argv.includes("--migration"))
       await run(["node_modules/tsx/dist/cli.mjs", "tests/mrt-migration.ts"]);
+    else if (process.argv.includes("--professor-recovery-migration"))
+      await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/professor-recovery-migration.test.ts"]);
     else {
       if (!["founder-migration","custody-migration","recovery-room-migration","condition-claims-migration","rental-documentation-migration","password-change-migration","platform-settings-migration","announcements-migration","support-staff-migration","support-channel-migration","support-ticket-migration","admin-migration","meetup-migration","staff-migration","staff-session-migration","approval-migration","mfa-migration"].includes(legacyGroup??""))
         await run([
