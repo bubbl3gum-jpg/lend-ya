@@ -3,7 +3,7 @@ import Link from "next/link";
 import { experimentCheckpoint } from "@/lib/ai-case-brief/experiment-contract";
 import { inspectBriefQuality } from "@/lib/ai-case-brief/quality";
 import { useEffect, useRef, useState } from "react";
-import { HeritageSurface } from "@/components/heritage/experience";
+import { HeaderPreferences, HeritageSurface } from "@/components/heritage/experience";
 import { useLocale } from "@/components/i18n/locale";
 import { formatTime, type Locale } from "@/lib/i18n/core";
 import type { Appearance } from "@/lib/heritage/appearance";
@@ -41,7 +41,7 @@ function Notebook({initialManifest,directory}:Props){
  const quality=out?inspectBriefQuality(manifest,out):null;
  const citations=(refs:string[])=>refs.map(ref=><a key={ref} href={`#fact-${manifest.caseId}-${ref}`} aria-label={t("ai.cite",{id:ref})} onClick={e=>{e.preventDefault();document.getElementById(`fact-${manifest.caseId}-${ref}`)?.focus();}}>[{ref}]</a>);
  return <article className="ai-notebook" data-testid="synthetic-notebook">
-  <header className="ai-masthead"><p className="catalogue-eyebrow">{t("ai.kicker")}</p><h1>{t("ai.title")}</h1><p className="ai-deck">{t("ai.intro")}</p><p className="ai-boundary">{t("ai.simulated")}</p><Link href="/admin/workbench">← {t("ai.back")}</Link></header>
+  <header className="ai-masthead"><HeaderPreferences /><p className="catalogue-eyebrow">{t("ai.kicker")}</p><h1>{t("ai.title")}</h1><p className="ai-deck">{t("ai.intro")}</p><p className="ai-boundary">{t("ai.simulated")}</p><Link href="/admin/workbench">← {t("ai.back")}</Link></header>
   <aside className="ai-boundary" data-testid="experiment-checkpoint" aria-labelledby="experiment-heading"><h2 id="experiment-heading">{t("ai.experimentBlocked")}</h2><p>{t("ai.experimentExplanation")}</p><details><summary>{t("ai.missingApprovals")}</summary><ol>{experimentCheckpoint().missing.map(id=><li key={id}>{t(`ai.approval.${id}` as MessageId)}</li>)}</ol></details></aside>
   <div className="ai-scenario"><label htmlFor="synthetic-scenario">{t("ai.select")}</label><select id="synthetic-scenario" value={selected} aria-describedby="scenario-note" onChange={e=>void request(e.target.value,false)}>{directory.map(c=><option key={c.id} value={c.id}>{c.id} · {c.title[locale]}</option>)}</select><p id="scenario-note">{t("ai.switchNote")}</p></div>
   <div className="ai-ledger-layout">

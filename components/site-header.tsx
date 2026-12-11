@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { T } from "@/components/i18n/locale";
 import { HeritageAccountMenu } from "@/components/heritage/account-menu";
-import { HeritageSurface } from "@/components/heritage/experience";
+import { HeaderPreferences, HeritageSurface } from "@/components/heritage/experience";
 import { MarketplaceNavigation } from "@/components/marketplace/navigation";
 import { readLocale } from "@/lib/i18n/server";
 import { MarketplaceHeaderFrame } from "@/components/marketplace/navigation";
@@ -21,6 +21,7 @@ export async function SiteHeader({
     >
       <div className="heritage-navigation-controls flex min-w-0 max-w-full flex-wrap items-center gap-2 text-sm font-medium">
         <MarketplaceNavigation />
+        <HeaderPreferences />
         {currentUser ? (
           <>
             <HeritageAccountMenu
@@ -51,10 +52,6 @@ export async function SiteHeader({
                 {
                   href: "/account/verification",
                   label: "nav.trust" as const,
-                },
-                {
-                  href: "/#experience-preferences",
-                  label: "nav.preferences" as const,
                 },
               ]}
             />

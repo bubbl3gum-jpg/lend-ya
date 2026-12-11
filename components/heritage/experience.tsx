@@ -11,7 +11,6 @@ import Link from "next/link";
 import {
   LocaleProvider,
   useLocale,
-  LanguageSelect,
 } from "@/components/i18n/locale";
 import type { Locale } from "@/lib/i18n/core";
 import type { Appearance } from "@/lib/heritage/appearance";
@@ -52,7 +51,11 @@ function usePreference(key: string, fallback: string, allowed: string[]) {
 const subscribeReadiness = () => () => {};
 const readyClient = () => true;
 const readyServer = () => false;
-const Experience = createContext({ effects: true, sound: false });
+const Experience = createContext<{
+  theme: string;
+  setTheme: (next: string) => void;
+  effects: boolean;
+}>({ theme: "system", setTheme: () => {}, effects: true });
 export function HeritageSurface({
   initialLocale = "en",
   ...props
@@ -77,22 +80,13 @@ function HeritageSurfaceContents({
   initialTheme: Appearance;
   chromeOnly?: boolean;
 }) {
-  const { locale, t } = useLocale();
-  const preferencesReady = useSyncExternalStore(
-    subscribeReadiness,
-    readyClient,
-    readyServer,
-  );
+  const { locale } = useLocale();
   const [theme, setTheme] = usePreference(
     "hustlen:catalogue-theme",
     initialTheme,
     ["light", "dark", "system"],
   );
-  const [effects, setEffects] = usePreference("hustlen:effects", "on", [
-    "on",
-    "off",
-  ]);
-  const [sound, setSound] = usePreference("hustlen:sound", "off", [
+  const [effects] = usePreference("hustlen:effects", "on", [
     "on",
     "off",
   ]);
@@ -115,7 +109,7 @@ function HeritageSurfaceContents({
   }
   return (
     <Experience.Provider
-      value={{ effects: effects === "on", sound: sound === "on" }}
+      value={{ theme, setTheme: appearance, effects: effects === "on" }}
     >
       <div
         className={
@@ -129,50 +123,52 @@ function HeritageSurfaceContents({
         data-effects={effects}
       >
         {children}
-        {!chromeOnly && (
-          <aside
-            id="experience-preferences"
-            className="heritage-preferences"
-            aria-label={t("pref.region")}
-            aria-busy={!preferencesReady}
-          >
-            <LanguageSelect disabled={!preferencesReady} />
-            <label>
-              {t("pref.appearance")}
-              <select
-                aria-label={t("pref.appearance")}
-                disabled={!preferencesReady}
-                value={theme}
-                onChange={(e) => appearance(e.target.value)}
-              >
-                <option value="system">{t("pref.system")}</option>
-                <option value="light">{t("pref.light")}</option>
-                <option value="dark">{t("pref.dark")}</option>
-              </select>
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                disabled={!preferencesReady}
-                checked={effects === "on"}
-                onChange={(e) => setEffects(e.target.checked ? "on" : "off")}
-              />{" "}
-              {t("pref.effects")}
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                disabled={!preferencesReady}
-                checked={sound === "on"}
-                onChange={(e) => setSound(e.target.checked ? "on" : "off")}
-              />{" "}
-              {t("pref.sound")}
-            </label>
-
-          </aside>
-        )}
       </div>
     </Experience.Provider>
+  );
+}
+
+export function HeaderPreferences() {
+  const { locale, setLocale, t } = useLocale();
+  const { theme, setTheme } = useContext(Experience);
+  const ready = useSyncExternalStore(subscribeReadiness, readyClient, readyServer);
+  return (
+    <div
+      id="experience-preferences"
+      className="heritage-preferences"
+      role="group"
+      aria-label={t("pref.region")}
+      aria-busy={!ready}
+    >
+      <label className="header-preference-control">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">
+          <circle cx="12" cy="12" r="9" />
+          <ellipse cx="12" cy="12" rx="4" ry="9" />
+          <path d="M3 12h18" />
+        </svg>
+        <span>{t("pref.language")}</span>
+        <select aria-label={t("pref.language")} value={locale} disabled={!ready}
+          onChange={(event) => setLocale(event.target.value)}>
+          <option value="en" lang="en">English</option>
+          <option value="zh-TW" lang="zh-TW">繁體中文（台灣）</option>
+        </select>
+      </label>
+      <label className="header-preference-control header-appearance" title={t("pref.appearance")}>
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+          <g className="header-sun">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5" />
+          </g>
+          <path className="header-moon" d="M20.4 15.3a8.9 8.9 0 0 1-11.7-11.7 9 9 0 1 0 11.7 11.7Z" />
+        </svg>
+        <select aria-label={t("pref.appearance")} value={theme} disabled={!ready}
+          onChange={(event) => setTheme(event.target.value)}>
+          <option value="system">{t("pref.system")}</option>
+          <option value="light">{t("pref.light")}</option>
+          <option value="dark">{t("pref.dark")}</option>
+        </select>
+      </label>
+    </div>
   );
 }
 
@@ -222,13 +218,9 @@ export function DiscoveryLink({
     key: number;
   } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const audio = useRef<AudioContext | null>(null);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
-      if (closeTimer.current) clearTimeout(closeTimer.current);
-      void audio.current?.close().catch(() => {});
     },
     [],
   );
@@ -247,47 +239,7 @@ export function DiscoveryLink({
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => setBurst(null), 460);
     }
-    // Original synthesized dry-grain sound; never runs for saving, security, focus or passive navigation.
-    if (
-      preferences.sound &&
-      event.isTrusted &&
-      typeof window.AudioContext === "function"
-    ) {
-      try {
-        if (closeTimer.current) clearTimeout(closeTimer.current);
-        void audio.current?.close().catch(() => {});
-        const context = new AudioContext();
-        audio.current = context;
-        const buffer = context.createBuffer(
-          1,
-          Math.floor(context.sampleRate * 0.11),
-          context.sampleRate,
-        );
-        const data = buffer.getChannelData(0);
-        for (let i = 0; i < data.length; i++)
-          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 3);
-        const source = context.createBufferSource();
-        source.buffer = buffer;
-        const filter = context.createBiquadFilter();
-        filter.type = "bandpass";
-        filter.frequency.value = 850;
-        filter.Q.value = 0.7;
-        const gain = context.createGain();
-        gain.gain.value = 0.045;
-        source.connect(filter);
-        filter.connect(gain);
-        gain.connect(context.destination);
-        void context.resume().catch(() => {});
-        source.start();
-        source.stop(context.currentTime + 0.12);
-        closeTimer.current = setTimeout(() => {
-          void context.close().catch(() => {});
-          if (audio.current === context) audio.current = null;
-        }, 180);
-      } catch {
-        /* Optional audio must never block the real link. */
-      }
-    }
+
   }
   return (
     <Link

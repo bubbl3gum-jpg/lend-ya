@@ -9,7 +9,7 @@ import { launchBrowser, collectBrowserErrors } from "./support/browser";
 import { connectTestDatabase } from "./support/test-database";
 
 test(
-  "R1 heritage: real marketplace, live System appearance, bounded tactile effects, opt-in audio and accessible sheet",
+  "R1 heritage: real marketplace, live System appearance, reduced motion, silent discovery and accessible sheet",
   { timeout: 120000 },
   async () => {
     const db = await connectTestDatabase();
@@ -161,12 +161,10 @@ test(
       assert.equal(await page.locator(".market-grid article").count(), 4);
       await expect(page.getByText("Hidden private fixture")).toHaveCount(0);
       await expect(page.getByText("SECRET", { exact: true })).toHaveCount(0);
-      assert.equal(
-        await page
-          .getByRole("checkbox", { name: "Discovery sound" })
-          .isChecked(),
-        false,
-      );
+      const controls = page.locator("header #experience-preferences");
+      await expect(controls.getByRole("combobox")).toHaveCount(2);
+      await expect(controls.getByRole("checkbox")).toHaveCount(0);
+      await expect(page.locator("#experience-preferences")).toHaveCount(1);
       for (const [size, width, height] of [
         ["desktop", 1440, 1100],
         ["tablet", 820, 1180],
@@ -212,40 +210,28 @@ test(
       });
       await expect(page.locator(".soil-burst")).toHaveCount(0);
       assert.equal((await audio()).created, 0);
-      await page.getByRole("checkbox", { name: "Discovery sound" }).check();
-      assert.equal((await audio()).created, 0);
-      await page
-        .locator(".heritage-preferences")
-        .screenshot({ path: path.join(artifact, "sound-opt-in.png") });
+      // A prior opt-in must not reactivate discovery sounds on interaction or reload.
+      await page.evaluate(() => localStorage.setItem("hustlen:sound", "on"));
+      await page.reload();
+      await expect(controls).toHaveAttribute("aria-busy", "false");
+      await controls.screenshot({ path: path.join(artifact, "header-preferences.png") });
       await page.locator("#discovery a").first().hover();
-      await page
-        .locator("#discovery")
-        .screenshot({ path: path.join(artifact, "category-hover.png") });
+      await page.locator("#discovery").screenshot({ path: path.join(artifact, "category-hover.png") });
       await explore.click();
-      await expect.poll(async () => (await audio()).started).toBe(1);
-      await expect.poll(async () => (await audio()).closed).toBe(1);
-      assert.equal((await audio()).stopped, 1);
       await expect(page.locator(".soil-burst")).toHaveCount(0);
-      await page.getByRole("checkbox", { name: "Immersive effects" }).uncheck();
-      await explore.click();
-      assert.equal(await page.locator(".soil-burst").count(), 0);
-      await expect.poll(async () => (await audio()).started).toBe(2);
-      // Sound and motion preferences are independent; reduced motion suppresses particles, not opted-in sound.
-      await page.getByRole("checkbox", { name: "Immersive effects" }).check();
+      assert.deepEqual(await audio(), { created: 0, started: 0, stopped: 0, closed: 0 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await explore.click();
       assert.equal(await page.locator(".soil-burst").count(), 0);
-      await expect.poll(async () => (await audio()).started).toBe(3);
-      await page.getByRole("checkbox", { name: "Discovery sound" }).uncheck();
-      await explore.click();
-      assert.equal((await audio()).started, 3);
-      await page.getByRole("checkbox", { name: "Discovery sound" }).check();
+      assert.equal((await audio()).created, 0);
+      // Honor existing motion opt-outs even when the OS allows animation.
+      await page.evaluate(() => localStorage.setItem("hustlen:effects", "off"));
+      await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.reload();
-      await expect(
-        page.getByRole("checkbox", { name: "Discovery sound" }),
-      ).toBeChecked();
-      assert.equal((await audio()).created, 0); // Persisted opt-in is not autoplay.
-      await page.getByRole("checkbox", { name: "Discovery sound" }).uncheck();
+      await expect(controls).toHaveAttribute("aria-busy", "false");
+      await explore.click();
+      assert.equal(await page.locator(".soil-burst").count(), 0);
+      assert.equal((await audio()).created, 0);
       await page
         .locator("#discovery a")
         .filter({ hasText: "Cameras" })
@@ -276,9 +262,7 @@ test(
       });
       const fallbackPage = await fallbackContext.newPage();
       await fallbackPage.goto(base + "/catalogue");
-      await fallbackPage
-        .getByRole("checkbox", { name: "Discovery sound" })
-        .check();
+      await expect(fallbackPage.locator("header #experience-preferences")).toBeVisible();
       await fallbackPage
         .getByLabel("Appearance", { exact: true })
         .selectOption("dark");
@@ -302,10 +286,9 @@ test(
             noHorizontalOverflow: [1440, 820, 390],
             keyboardParticles: 9,
             particlesCleaned: true,
-            audioDefaultOff: true,
-            realNativeAudioStartStopAndClose: true,
+            legacySoundOptInIgnored: true,
             noAutoplay: true,
-            independentMotionAndSound: true,
+            legacyMotionOptOutHonored: true,
             realCategoryFiltering: true,
             restrictedListingExcluded: true,
             unmountNavigation: true,

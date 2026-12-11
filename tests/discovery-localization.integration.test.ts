@@ -126,7 +126,7 @@ test(
         page.getByRole("checkbox", {
           name: locale === "en" ? "Discovery sound" : "探索音效",
         }),
-      ).not.toBeChecked();
+      ).toHaveCount(0);
       await category.click();
       await expect(page).toHaveURL(
         new RegExp("/listings\\?category=Cameras#marketplace-filters$"),

@@ -177,8 +177,7 @@ test(
         page.getByLabel("Display name", { exact: true }),
       ).toHaveValue("尚未儲存的名字");
       await page.getByLabel("Appearance", { exact: true }).selectOption("dark");
-      await page.getByRole("checkbox", { name: "Discovery sound" }).check();
-      await page.getByRole("checkbox", { name: "Immersive effects" }).uncheck();
+      await expect(page.locator("header #experience-preferences").getByRole("checkbox")).toHaveCount(0);
       await page.getByLabel("Language", { exact: true }).selectOption("zh-TW");
       await expect(page.getByLabel("顯示名稱", { exact: true })).toHaveValue(
         "尚未儲存的名字",
@@ -188,10 +187,10 @@ test(
       );
       await expect(
         page.getByRole("checkbox", { name: "探索音效" }),
-      ).toBeChecked();
+      ).toHaveCount(0);
       await expect(
         page.getByRole("checkbox", { name: "沉浸式互動效果" }),
-      ).not.toBeChecked();
+      ).toHaveCount(0);
       const name = page.locator("#account-name");
       await name.fill("   ");
       await page.getByRole("button", { name: "儲存設定" }).click();
@@ -429,7 +428,7 @@ test(
             expiredReadOnlyInfoHidden: true,
             unsavedRetained: true,
             suspendedOwnNamePolicyPreserved: true,
-            themeMotionSoundIndependent: true,
+            themeAndLanguageIndependent: true,
             locales: ["en", "zh-TW"],
             themes: ["light", "dark"],
             widths: [1440, 820, 390],

@@ -28,7 +28,6 @@ export const en = {
   "nav.myListings": "My listings",
   "nav.borrowings": "My borrowings · active & historical",
   "nav.trust": "Trustworthiness & profile verification",
-  "nav.preferences": "Appearance & sound",
   "nav.login": "Log in",
   "nav.signup": "Sign up",
   "nav.site": "Hustlen’ site header",
@@ -46,8 +45,6 @@ export const en = {
   "pref.system": "System",
   "pref.light": "Light",
   "pref.dark": "Dark",
-  "pref.effects": "Immersive effects",
-  "pref.sound": "Discovery sound",
   "pref.note":
     "Sound is optional and used only for intentional discovery. Reduced motion is always respected.",
   "pref.language": "Language",
@@ -466,7 +463,6 @@ export const zhTW: Record<MessageId, string> = {
   "nav.myListings": "我刊登的物品",
   "nav.borrowings": "我的借用・進行中與歷史紀錄",
   "nav.trust": "信任紀錄與個人檔案驗證",
-  "nav.preferences": "外觀與音效",
   "nav.login": "登入",
   "nav.signup": "註冊",
   "nav.site": "Hustlen’ 網站導覽",
@@ -484,8 +480,6 @@ export const zhTW: Record<MessageId, string> = {
   "pref.system": "跟隨系統",
   "pref.light": "淺色",
   "pref.dark": "深色",
-  "pref.effects": "沉浸式互動效果",
-  "pref.sound": "探索音效",
   "pref.note":
     "音效為選用功能，只會在主動探索時播放，並會尊重系統的減少動態效果設定。",
   "pref.language": "介面語言",

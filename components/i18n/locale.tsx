@@ -81,20 +81,3 @@ export function T({
   const { locale, t } = useLocale();
   return <span lang={locale}>{t(id, values)}</span>;
 }
-export function LanguageSelect({ disabled = false }: { disabled?: boolean }) {
-  const { locale, setLocale, t } = useLocale();
-  return (
-    <label>
-      {t("pref.language")}
-      <select
-        aria-label={t("pref.language")}
-        value={locale}
-        disabled={disabled}
-        onChange={(e) => setLocale(e.target.value)}
-      >
-        <option value="en">English</option>
-        <option value="zh-TW">繁體中文（台灣）</option>
-      </select>
-    </label>
-  );
-}

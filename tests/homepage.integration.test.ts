@@ -287,8 +287,7 @@ test(
         .getByRole("button", { name: "Close station map", exact: true })
         .click();
       await page.goto(base + "/");
-      await page.getByRole("checkbox", { name: "Discovery sound" }).check();
-      await page.getByRole("checkbox", { name: "Immersive effects" }).uncheck();
+      await page.evaluate(() => localStorage.setItem("hustlen:sound", "on"));
       await page
         .getByRole("button", { name: "Account center · Home reader" })
         .click();
@@ -309,13 +308,7 @@ test(
         .getByRole("link", { name: "Account settings", exact: true })
         .click();
       await expect(page).toHaveURL(base + "/account");
-      await expect(
-        page.getByRole("checkbox", { name: "Discovery sound" }),
-      ).toBeChecked();
-      await expect(
-        page.getByRole("checkbox", { name: "Immersive effects" }),
-      ).not.toBeChecked();
-      await page.getByRole("checkbox", { name: "Immersive effects" }).check();
+      await expect(page.locator("header #experience-preferences").getByRole("checkbox")).toHaveCount(0);
       await expect(page.getByLabel("Appearance", { exact: true })).toHaveValue(
         "dark",
       );
@@ -344,32 +337,19 @@ test(
             ).__homeAudio,
         );
       const explore = page.getByRole("link", { name: "Explore items" });
-      await expect(
-        page.getByRole("checkbox", { name: "Discovery sound" }),
-      ).toBeChecked();
-      await expect(
-        page.getByRole("checkbox", { name: "Immersive effects" }),
-      ).toBeChecked();
+      await expect(page.locator("header #experience-preferences").getByRole("combobox")).toHaveCount(2);
       assert.equal((await audio()).created, 0);
       await explore.focus();
       await page.keyboard.press("Enter");
       await expect(page.locator(".soil-burst i")).toHaveCount(9);
       await expect(page.locator(".soil-burst")).toHaveCount(0);
-      await expect.poll(async () => (await audio()).closed).toBe(1);
-      await page.getByRole("checkbox", { name: "Immersive effects" }).uncheck();
-      await explore.click();
-      assert.equal(await page.locator(".soil-burst").count(), 0);
-      await expect.poll(async () => (await audio()).closed).toBe(2);
-      await page.getByRole("checkbox", { name: "Discovery sound" }).uncheck();
-      await page.getByRole("checkbox", { name: "Immersive effects" }).check();
+      assert.equal((await audio()).created, 0);
       await page.emulateMedia({ reducedMotion: "reduce" });
       await explore.click();
       assert.equal(await page.locator(".soil-burst").count(), 0);
-      assert.equal((await audio()).created, 2);
+      assert.equal((await audio()).created, 0);
       await page.goto(base + "/account");
-      await expect(
-        page.getByRole("checkbox", { name: "Discovery sound" }),
-      ).not.toBeChecked();
+      await expect(page.getByRole("checkbox", { name: "Discovery sound" })).toHaveCount(0);
       await page.goto(base + "/dashboard#borrowings");
       await expect(
         page.getByRole("heading", { name: "Welcome, Home reader" }),
@@ -423,7 +403,7 @@ test(
         nativePage.getByRole("combobox", { name: "Appearance", exact: true }),
       ).toBeDisabled();
       await expect(
-        nativePage.getByRole("checkbox", { name: "Discovery sound" }),
+        nativePage.getByRole("combobox", { name: "Language", exact: true }),
       ).toBeDisabled();
       await nativePage
         .locator(".heritage-category")
@@ -456,15 +436,13 @@ test(
             mobileMenuFocusAndDismissal: true,
             accountAndRentalNavigation: true,
             sharedSystemTheme: true,
-            sharedMute: true,
-            nondefaultSoundEffectsSharedWithAccount: true,
+            previouslyEnabledDiscoverySoundSilent: true,
             videoOnlyExcluded: true,
             activeNavigation: true,
             serverPreferenceControlsWaitForHydration: true,
             nativeCategoryNavigationWithoutJavaScript: true,
             expectedBlockedDevScriptReads: nativeErrors.length,
             keyboardParticles: 9,
-            realOptionalAudioClosed: true,
             reducedMotion: true,
             ordinaryNoAdminLink: true,
             suspendedBookingDenied: true,
