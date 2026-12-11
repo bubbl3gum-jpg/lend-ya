@@ -48,6 +48,22 @@ test(
         ).status(),
         401,
       );
+      // Check the server gates directly before timing keyboard and pointer navigation.
+      // This keeps cold development route compilation outside Playwright's UI wait.
+      for (const route of ["/dashboard", "/listings/new"]) {
+        const denied = await context.request.get(base + route, { maxRedirects: 0 });
+        if (denied.status() === 307) {
+          assert.equal(new URL(denied.headers().location, base).pathname, "/login");
+        } else {
+          // A loading boundary streams HTML before Next emits its redirect.
+          assert.equal(denied.status(), 200);
+          const redirectsToLogin = (await denied.text()).includes(
+            'id="__next-page-redirect" http-equiv="refresh" content="1;url=/login"',
+          );
+          assert.ok(redirectsToLogin, `${route} must redirect a signed-out visitor to /login`);
+        }
+      }
+      assert.equal((await context.request.get(base + "/login")).status(), 200);
       // Consolidated public entry points preserve server-side authentication and pilot isolation.
       await page.goto(base + "/customer-service");
       await expect(page.getByRole("heading", { name: "Help & customer service" })).toBeVisible();
@@ -173,7 +189,7 @@ test(
       await expect(
         page
           .getByRole("navigation", {
-            name: "Marketplace sections",
+            name: "Marketplace",
             exact: true,
           })
           .getByRole("link", { name: "Home", exact: true }),
@@ -318,7 +334,7 @@ test(
       await page.emulateMedia({ colorScheme: "light" });
       const color = () =>
         page
-          .locator(".heritage")
+          .locator("body")
           .evaluate((e) => getComputedStyle(e).backgroundColor);
       const light = await color();
       await page.emulateMedia({ colorScheme: "dark" });

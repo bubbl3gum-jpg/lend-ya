@@ -45,8 +45,6 @@ export const en = {
   "pref.system": "System",
   "pref.light": "Light",
   "pref.dark": "Dark",
-  "pref.note":
-    "Sound is optional and used only for intentional discovery. Reduced motion is always respected.",
   "pref.language": "Language",
   "pref.scope":
     "English and Traditional Chinese cover Home, Browse, public listing details, shared navigation and Account Settings. Rental, messaging and other page content remain English.",
@@ -480,8 +478,6 @@ export const zhTW: Record<MessageId, string> = {
   "pref.system": "跟隨系統",
   "pref.light": "淺色",
   "pref.dark": "深色",
-  "pref.note":
-    "音效為選用功能，只會在主動探索時播放，並會尊重系統的減少動態效果設定。",
   "pref.language": "介面語言",
   "pref.scope":
     "英文與繁體中文目前涵蓋首頁、瀏覽物品、公開物品詳情、共用導覽及帳號設定；租借、訊息與其他頁面內容仍為英文。",
