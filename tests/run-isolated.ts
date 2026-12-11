@@ -238,6 +238,18 @@ async function main() {
         const port = await freePort();
         env.MRT_TEST_URL = `http://localhost:${port}`;
         env.TEST_BASE_URL = env.MRT_TEST_URL;
+        if (process.argv.includes("--professor-recovery")) {
+          Object.assign(env, {
+            NODE_ENV: "development",
+            RECOVERY_EMAIL_MODE: "local-inbox",
+            RECOVERY_EMAIL_FROM: "recovery@example.test",
+            RECOVERY_EMAIL_TEST_RECIPIENT: "professor-recovery@example.test",
+            RECOVERY_APP_ORIGIN: env.TEST_BASE_URL,
+            RECOVERY_EMAIL_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+          });
+          delete env.RECOVERY_TRUSTED_IP_HEADER;
+          delete env.RESEND_API_KEY;
+        }
         if (process.argv.includes("--support-tickets") || process.argv.includes("--support-ticket-production") || process.argv.includes("--support-channels") || process.argv.includes("--support-channel-production")) {
           env.HUSTLEN_SUPPORT_TICKET_CANDIDATE="owned-development-only";
           env.HUSTLEN_SUPPORT_TICKET_ORIGIN=env.TEST_BASE_URL;
@@ -337,6 +349,8 @@ async function main() {
           await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/account-security-ux.integration.test.ts"]);
         else if (process.argv.includes("--password-change")||process.argv.includes("--password-change-production"))
           await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/password-change.integration.test.ts"]);
+        else if (process.argv.includes("--professor-recovery"))
+          await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/professor-recovery.ts"]);
         else if (process.argv.includes("--listing-media-journey"))
           await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/listing-media-journey.integration.test.ts"]);
         else if (process.argv.includes("--discovery-localization"))
