@@ -153,7 +153,7 @@ test("ordinary account practices two fresh photos locally, can retry and loses a
   assert.equal((await page.request.get(base + "/account/verification")).status(), 200);
   await page.goto(base + "/account/verification", { waitUntil: "domcontentloaded" });
   const start = page.getByRole("button", { name: "Start photo practice" });
-  await expect(start).toBeVisible();
+  await expect(start).toBeEnabled();
   type Probe = { calls: number; tracks: MediaStreamTrack[]; urls: Set<string> };
   await page.evaluate(() => {
     const probe: Probe = { calls: 0, tracks: [], urls: new Set() };

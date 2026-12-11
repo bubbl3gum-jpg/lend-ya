@@ -1,13 +1,16 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale } from "@/components/i18n/locale";
 import { practiceText } from "@/lib/i18n/identity-practice";
 import { cameraFailureKind, captureCameraPhoto } from "@/lib/still-camera";
 
 type Shot = "card" | "selfie";
 type Pictures = Record<Shot, string | null>;
+const subscribeReadiness = () => () => {};
+const clientReady = () => true;
+const serverReady = () => false;
 const emptyPictures = (): Pictures => ({ card: null, selfie: null });
 
 function PracticeCamera({ shot, save, cancel }: {
@@ -107,6 +110,7 @@ function PracticeCamera({ shot, save, cancel }: {
 }
 
 export function IdentityPhotoPractice() {
+  const ready = useSyncExternalStore(subscribeReadiness, clientReady, serverReady);
   const { locale } = useLocale();
   const t = practiceText(locale);
   const [stage, setStage] = useState<"idle" | "practice" | "complete">("idle");
@@ -145,7 +149,7 @@ export function IdentityPhotoPractice() {
     <h2 id="photo-practice-title" className="section-title">{stage === "complete" ? t.done : t.title}</h2>
     {stage === "complete" ? <p role="status">{t.result}</p> : <p>{t.intro}</p>}
     {stage !== "practice"
-      ? <button className="action-secondary justify-self-start" type="button" onClick={() => setStage("practice")}>
+      ? <button className="action-secondary justify-self-start" type="button" disabled={!ready} onClick={() => setStage("practice")}>
         {stage === "complete" ? t.again : t.open}
       </button>
       : <>
