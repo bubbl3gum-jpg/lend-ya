@@ -326,12 +326,9 @@ export default async function BookingPage({
                   <div>
                     <p className="font-medium text-ink">Renter</p>
                     {ownerView && booking.status === "PENDING" ? booking.renter.name : (
-                                        <Link
-                      href={`/profile/${booking.renterId}`}
-                      className="underline"
-                    >
-                      {booking.renter.name}
-                    </Link>
+                      <Link href={`/profile/${booking.renterId}`} className="underline">
+                        {booking.renter.name}
+                      </Link>
                     )}
                   </div>
                   <div>

@@ -5,6 +5,7 @@ import {
   parseRentalTime,
   rentalDays,
   formatRentalTime,
+  formatRentalPeriod,
   parseBookingInstant,
   taipeiInputInstant,
 } from "../lib/booking-time";
@@ -208,4 +209,14 @@ test("display uses actual historical Taipei rules, independent of new-request pa
     }
   } finally { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; }
   assert.equal(historical.getTime(), epoch, "Display must not mutate the supplied Date.");
+});
+
+
+test("rental summaries show Taipei wall times and preserve historical clock changes", () => {
+  const same = formatRentalPeriod("2035-01-01T02:00Z", "2035-01-02T02:01Z");
+  assert.match(same, /10:00.*10:01.*Asia\/Taipei, UTC\+08:00/);
+  assert.match(formatRentalPeriod("1979-07-15T01:00Z", "1979-07-16T01:00Z"), /10:00.*UTC\+09:00/);
+  assert.match(formatRentalPeriod("1979-07-15T01:00Z", "1979-12-01T02:00Z"), /10:00.*UTC\+09:00.*10:00.*UTC\+08:00/);
+  assert.equal(formatRentalPeriod("2035-01-01T10:00", "2035-01-02T02:00Z"), "Time unavailable");
+  assert.equal(formatRentalPeriod("2035-01-02T02:00Z", "2035-01-01T02:00Z"), "Time unavailable");
 });

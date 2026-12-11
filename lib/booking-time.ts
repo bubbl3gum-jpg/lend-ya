@@ -81,6 +81,12 @@ function rentalDisplayInstant(value: unknown): Date | null {
   return Number.isFinite(instant.getTime()) ? instant : null;
 }
 
+function taipeiOffset(date: Date) {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Taipei", timeZoneName: "longOffset", hour: "numeric",
+  }).formatToParts(date).find(part => part.type === "timeZoneName")?.value.replace(/^GMT/, "UTC");
+}
+
 /** Never interpret unzoned strings, mutate a Date, or throw on malformed history. */
 export function formatRentalTime(
   value: unknown,
@@ -99,11 +105,9 @@ export function formatRentalTime(
         ...(precision === "second" ? { second: "2-digit" } : {}), era: "short",
       } : { dateStyle: "medium", timeStyle: precision === "second" ? "medium" : "short" }),
     }).format(date);
-    const zone = new Intl.DateTimeFormat("en-US", {
-      timeZone: "Asia/Taipei", timeZoneName: "longOffset", hour: "numeric",
-    }).formatToParts(date).find(part => part.type === "timeZoneName")?.value;
+    const zone = taipeiOffset(date);
     if (!zone) return unavailable;
-    return `${text} (Asia/Taipei, ${zone.replace(/^GMT/, "UTC")})`;
+    return `${text} (Asia/Taipei, ${zone})`;
   } catch {
     return unavailable;
   }
@@ -114,7 +118,12 @@ export function formatRentalPeriod(startAt: unknown, endAt: unknown) {
   const start = rentalDisplayInstant(startAt);
   const end = rentalDisplayInstant(endAt);
   if (!start || !end || end < start) return "Time unavailable";
-  return new Intl.DateTimeFormat("en-GB", {
+  const zone = taipeiOffset(start);
+  // Show both offsets across a historical clock change and preserve the era for ancient dates.
+  if (!zone || zone !== taipeiOffset(end) || start.getUTCFullYear() <= 0)
+    return `${formatRentalTime(start, "en-GB")} → ${formatRentalTime(end, "en-GB")}`;
+  const period = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Taipei", dateStyle: "medium", timeStyle: "short",
-  }).formatRange(start, end) + " (Asia/Taipei)";
+  }).formatRange(start, end);
+  return `${period} (Asia/Taipei, ${zone})`;
 }

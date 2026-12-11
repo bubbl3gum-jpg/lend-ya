@@ -18,7 +18,7 @@ import { chromium, expect, type Page } from "@playwright/test";
 import sharp from "sharp";
 import { Pool } from "pg";
 import { checklistItems } from "../lib/rental-checklist";
-import { formatRentalTime } from "../lib/booking-time";
+import { formatRentalPeriod, formatRentalTime } from "../lib/booking-time";
 
 // Owns its dev server, enabling a real process-restart persistence check.
 test(
@@ -436,9 +436,11 @@ test(
           assert.equal(row.status, "COMPLETED");
           assert.equal(row.totalPrice, "24.68");
           assert.equal(row.deposit, "25.67");
-          await expect(owner.getByText(`${formatRentalTime("2035-01-01T02:00Z")} → ${formatRentalTime("2035-01-02T02:01Z")}`, { exact: true })).toBeVisible();
-          await expect(owner.getByText(/\$12\.34 per day/)).toBeVisible();
-          await expect(owner.getByText("$25.67", { exact: true })).toBeVisible();
+          await expect(owner.getByText(formatRentalPeriod("2035-01-01T02:00Z", "2035-01-02T02:01Z"), { exact: true })).toBeVisible();
+          await expect(owner.getByText(/\$12\.34 per day/)).toBeHidden();
+          await owner.getByText("Daily rate breakdown", { exact: true }).click();
+          await expect(owner.getByText(/2 billable days at \$12\.34 per day/)).toBeVisible();
+          await expect(owner.getByText("$25.67 · Not collected", { exact: true })).toBeVisible();
         },
       );
       await t.test(
@@ -769,9 +771,9 @@ test(
         assert.match(start, /10:00 AM.*UTC\+09:00/, "Fixture must exercise real Taipei DST, not a modern +08 shortcut.");
         for (const page of [owner, borrower]) {
           await page.goto(`${base}/bookings/${historical}`);
-          await expect(page.getByText(`${start} → ${end}`, { exact: true })).toBeVisible();
+          await expect(page.getByText(formatRentalPeriod("1979-07-15T01:00Z", "1979-07-16T01:00Z"), { exact: true })).toBeVisible();
           await expect(page.getByText("$9,999,999,999.99", { exact: true })).toBeVisible();
-          await expect(page.getByText("$0.00", { exact: true })).toBeVisible();
+          await expect(page.getByText("$0.00 · No deposit required", { exact: true })).toBeVisible();
           for (const [title, instant] of [["Owner handoff", "1979-07-15T01:00Z"],
             ["Borrower receipt", "1979-07-15T01:02Z"], ["Borrower return", "1979-07-16T01:00Z"],
             ["Owner return inspection", "1979-07-16T01:03Z"]]) {

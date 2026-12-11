@@ -156,6 +156,7 @@ test(
       );
       const listingUrl = renter.url();
       await renter.locator(`a[href="/profile/${fixture.ids.OWNER}"]`).filter({ hasText: "Test OWNER" }).click();
+      await renter.waitForURL(origin + "/profile/" + fixture.ids.OWNER);
       await expect(renter.getByRole("heading", { name: "Test OWNER", exact: true })).toBeVisible();
       await renter.goBack();
       await expect(renter).toHaveURL(listingUrl);
@@ -254,6 +255,7 @@ test(
       assert.match(await renter.title(), /^RENTER · /);
       const incoming = owner.url();
       await owner.getByRole("link", { name: "Test RENTER", exact: true }).click();
+      await owner.waitForURL(origin + "/profile/" + fixture.ids.RENTER);
       await expect(owner.getByRole("heading", { name: "Test RENTER", exact: true })).toBeVisible();
       await owner.goBack();
       await expect(owner).toHaveURL(incoming);
