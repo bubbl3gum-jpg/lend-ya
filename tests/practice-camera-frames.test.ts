@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { build } from "esbuild";
+import { launchBrowser } from "./support/browser";
+
+test("the portrait crops match the unmirrored guide on landscape and portrait cameras", async t => {
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const bundle = await build({
+    entryPoints: ["lib/identity/practice-camera-frames.ts"], bundle: true, write: false,
+    format: "iife", globalName: "Frames", platform: "browser", logLevel: "silent",
+  });
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const results = await page.evaluate(() => {
+    const frames = (window as unknown as { Frames: typeof import("../lib/identity/practice-camera-frames") }).Frames;
+    return [[1600, 900], [900, 1600]].map(([w, h]) => {
+      const sensor = document.createElement("canvas");
+      sensor.width = w; sensor.height = h;
+      Object.assign(sensor, { videoWidth: w, videoHeight: h });
+      const draw = sensor.getContext("2d")!;
+      draw.fillStyle = "black"; draw.fillRect(0, 0, w, h);
+      // A 4:3 object-cover preview clips the sensor's long axis equally on both sides.
+      const pixelScale = Math.min(w / 800, h / 600);
+      const clipLeft = (w - 800 * pixelScale) / 2, clipTop = (h - 600 * pixelScale) / 2;
+      const guides = [frames.faceRect, frames.portraitRect(frames.heldRect)];
+      for (const [i, box] of guides.entries()) {
+        draw.fillStyle = i === 0 ? "#ff0000" : "#00ff00";
+        draw.fillRect(clipLeft + box.x * pixelScale, clipTop + box.y * pixelScale, box.w * pixelScale, box.h * pixelScale);
+      }
+      const shot = frames.captureReferenceFrame(sensor as unknown as HTMLVideoElement);
+      const colors = guides.map(box => {
+        const { data, width } = frames.portraitPixels(shot, box);
+        // Read an inset near each outer edge, so a center-only hit cannot pass.
+        // Leave four source pixels clear of the antialiased guide boundary.
+        return [10, width - 11].map(p => Array.from(data.slice((width * p + p) * 4, (width * p + p) * 4 + 3)));
+      });
+      frames.clearFrame(shot);
+      return { colors, released: shot.width === 0 && shot.height === 0 };
+    });
+  });
+  for (const result of results) {
+    assert.deepEqual(result.colors, [[[255, 0, 0], [255, 0, 0]], [[0, 255, 0], [0, 255, 0]]]);
+    assert.equal(result.released, true);
+  }
+});
