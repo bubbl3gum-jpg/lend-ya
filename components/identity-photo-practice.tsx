@@ -68,7 +68,11 @@ function PracticeCamera({ shot, save, cancel }: {
         }
       }
     }
-    void start();
+    // React may replay mount effects in development. Only the still-mounted
+    // camera should request permission and reserve the physical device.
+    queueMicrotask(() => {
+      if (generation.current === current) void start();
+    });
     window.addEventListener("pagehide", stop);
     return () => {
       window.removeEventListener("pagehide", stop);

@@ -152,8 +152,9 @@ test("ordinary account practices two fresh photos locally, can retry and loses a
 
   assert.equal((await page.request.get(base + "/account/verification")).status(), 200);
   await page.goto(base + "/account/verification", { waitUntil: "domcontentloaded" });
-  const start = page.getByRole("button", { name: "Start photo practice" });
-  await expect(start).toBeEnabled();
+  await page.waitForLoadState("load");
+  const practice = page.locator('section[aria-labelledby="photo-practice-title"]');
+  const start = practice.getByRole("button", { name: "Start photo practice" });
   type Probe = { calls: number; tracks: MediaStreamTrack[]; urls: Set<string> };
   await page.evaluate(() => {
     const probe: Probe = { calls: 0, tracks: [], urls: new Set() };
@@ -198,13 +199,13 @@ test("ordinary account practices two fresh photos locally, can retry and loses a
   page.on("request", request => {
     if (!["GET", "HEAD"].includes(request.method())) outboundWrites.push(new URL(request.url()).pathname);
   });
-  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  const btn = (name: string) => practice.getByRole("button", { name, exact: true });
   const take = async () => { await btn("Take photo").click(); await expect.poll(async () => (await counts())[1]).toBe(0); };
   await start.click();
   await btn("Photograph sample card").click();
-  await expect(page.getByRole("alert")).toHaveText(/access was denied/);
+  await expect(practice.getByRole("alert")).toHaveText(/access was denied/);
   await btn("Try camera again").click();
-  await expect(page.getByRole("alert")).toHaveText(/camera is busy/);
+  await expect(practice.getByRole("alert")).toHaveText(/camera is busy/);
   await btn("Try camera again").click();
   await take();
   await btn("Take selfie with sample card").click();
