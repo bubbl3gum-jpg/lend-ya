@@ -1,3 +1,4 @@
+import { IdentityPhotoPractice } from "@/components/identity-photo-practice";
 import { identityActor } from "@/lib/identity/service";
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth";
@@ -22,6 +23,7 @@ export default async function VerificationPage() {
         </Link>{" "}
         for verification support.
       </p>
+      <IdentityPhotoPractice />
       {identityCandidate && <p className="mb-6"><Link href="/account/identity" className="underline">Identity assurance simulation / 身分驗證模擬（僅限開發測試）</Link></p>}
       <TrustProfile profile={profile} />
     </div>

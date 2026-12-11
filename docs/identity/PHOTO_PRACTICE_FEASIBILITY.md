@@ -1,0 +1,21 @@
+# Account photo practice and production feasibility
+
+In **Account → Trustworthiness & profile verification**, sign in with an ordinary account and choose **Start photo practice**. Write SAMPLE on a card. Photograph it, then take a fresh selfie holding the same card beside your face. Review the two images together and retake either one. **Complete practice** discards the photos. Exiting the activity or leaving the page discards them too.
+
+The app requests video only while a camera is open. Capture creates temporary JPEG object URLs in browser memory. On retake, the old image URL is revoked. The activity has no upload, analytics, local storage, public profile or booking evidence writer. The result records no biometric decision, identity badge or borrowing eligibility.
+
+## Existing face-match source
+
+The development simulation originated in `feature/identity-assurance-foundation-batch-13c` at `13b114330535c0ba8a9066230dba29d9a8f23666` and is already in this candidate. From the separate gated **Identity assurance simulation** link, `IdentityWorkspace` sends a closed `ADVANCE` command to `/api/dev/identity`. The handler checks the owned development database and current session, then calls `SyntheticIdentityStore.apply`. At its `MATCH` step, the fixture scenario determines success or retry. A successful synthetic state has `realEligibility: false`. No photo bytes take this path. The existing unit tests exercise both scripted outcomes.
+
+The published branch heads and their commit histories yielded this simulator. If a separate face matcher belongs to Eugene’s unpublished work or another repository, its repository URL and branch or commit are needed to review that implementation.
+
+## Feasibility of genuine verification
+
+| Question | Trained human review | Verification provider |
+| --- | --- | --- |
+| One-to-one portrait comparison | A reviewer compares the submitted face against the portrait on the presented document. Lighting, age differences and bias affect reliability. A second review can handle ambiguous cases. | A service could compare two portraits and return a calibrated score or decision. Taiwan-specific validation would need to measure false accepts and false rejects on representative captures, with an appeal path. |
+| Document authenticity | A reviewer can examine the correct document version, layout and visible security features. A single photograph cannot establish features that require motion, special lighting or authoritative issuer data. | A provider could apply version-specific checks and, where authorized and available, corroborate issuance. Confirm supported Taiwan National ID and ARC versions and what each check actually establishes. |
+| Liveness | A trained reviewer could observe a fresh session with a challenge. Two still photographs alone cannot establish liveness. | A provider could offer tested anti-spoofing and challenge mechanisms with replay protection. Require evidence of performance against relevant presentation attacks, including accessibility limitations. |
+
+A production decision would also need a lawful basis, participant notice, approved access and retention controls, independent review of provider handling, and a documented human escalation path. No provider was selected or integrated for this exercise.
