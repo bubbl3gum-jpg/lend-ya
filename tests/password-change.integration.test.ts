@@ -416,27 +416,23 @@ test(
           .locator(".heritage-preferences select")
           .first()
           .selectOption(locale);
+        await expect(page.locator(".heritage").first()).toHaveAttribute("data-locale", locale);
         for (const theme of ["light", "dark"]) {
           await page
             .locator(".heritage-preferences select")
             .nth(1)
             .selectOption(theme);
+          await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
           assert.ok(
             await page.evaluate(
               () => document.documentElement.scrollWidth <= innerWidth,
             ),
           );
-          for (const control of await page
-            .locator(
-              '.password-fields input,.password-fields button[type="submit"]',
-            )
-            .all()) {
-            const box = await control.boundingBox();
-            assert.ok(
-              box && box.width >= 44 && box.height >= 44,
-              "Credential controls need 44px touch targets",
-            );
-          }
+          const credentialControls = page.locator('.password-fields input,.password-fields button[type="submit"]');
+          await expect.poll(() => credentialControls.evaluateAll(controls => controls.map(control => {
+            const box = control.getBoundingClientRect();
+            return box.width >= 44 && box.height >= 44;
+          })), { message: "All three password fields and the submit button need visible 44px touch targets" }).toEqual([true, true, true, true]);
           await page.screenshot({
             path: path.join(
               artifact,
@@ -621,8 +617,18 @@ test(
     await expect(page).toHaveURL(base + "/login");
     await page.getByLabel("Email address", { exact: true }).fill(user.email);
     await page.getByLabel("Password", { exact: true }).fill(nextPassword);
+    const loginResponse = page.waitForResponse(response =>
+      response.request().method() === "POST" && response.url() === base + "/api/auth/login",
+    );
     await page.getByRole("button", { name: "Log in", exact: true }).click();
-    await expect(page).toHaveURL(base + "/dashboard");
+    assert.equal((await loginResponse).status(), 200);
+    // A successful login still waits for a fresh dashboard document. Its first
+    // dev compilation can exceed a five-second UI assertion. Avoid dumping a
+    // password form's accessibility snapshot if navigation fails.
+    await page.waitForURL(base + "/dashboard", { waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => {
+      throw new Error("Successful sign-in did not load the participant dashboard.");
+    });
+    assert.equal(page.url(), base + "/dashboard");
     await page.goto(base + "/account");
     await page.locator("#currentPassword").fill(nextPassword);
     await page.locator("#newPassword").fill("Another-owned-password!");
