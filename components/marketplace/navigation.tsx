@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useLocale } from "@/components/i18n/locale";
 import { usePathname } from "next/navigation";
 import { marketplaceLinks } from "@/lib/marketplace/navigation";
+import { HeaderPreferences } from "@/components/heritage/experience";
 import { HeritageAccountMenu } from "@/components/heritage/account-menu";
 export function MarketplaceNavigation() {
   const pathname = usePathname();
@@ -64,6 +65,7 @@ export function MarketplaceHeaderFrame({
           </span>
         </Link>
         {children}
+        <HeaderPreferences />
       </nav>
       {suspended ? (
         <p

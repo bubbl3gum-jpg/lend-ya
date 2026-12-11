@@ -30,9 +30,9 @@ test(
       await expect(
         page.getByText("No active item listings yet."),
       ).toBeVisible();
-      await expect(
-        page.getByText("No eligible categories yet.", { exact: false }),
-      ).toBeVisible();
+      const categoryNavigation = page.getByRole("navigation", { name: "Category", exact: true });
+      await expect(categoryNavigation.getByRole("link")).toHaveCount(1);
+      await expect(categoryNavigation.getByRole("link", { name: "All categories" })).toHaveAttribute("href", "/listings");
       await expect(
         page.getByRole("button", { name: /Account center/ }),
       ).toHaveCount(0);
@@ -178,8 +178,8 @@ test(
           })
           .getByRole("link", { name: "Home", exact: true }),
       ).toHaveAttribute("aria-current", "page");
-      await expect(page.locator(".heritage-listings article")).toHaveCount(4);
-      await expect(page.locator(".heritage-category")).toHaveCount(4);
+      await expect(page.locator(".market-grid article")).toHaveCount(4);
+      await expect(page.locator('#discovery a[href*="category="]')).toHaveCount(4);
       await expect(page.getByText(/Design fixture — Hidden/)).toHaveCount(0);
       await expect(
         page.getByText(
@@ -187,7 +187,7 @@ test(
         ),
       ).toHaveCount(0);
       await page
-        .locator(".heritage-category")
+        .locator('#discovery a[href*="category="]')
         .filter({ hasText: "Cameras" })
         .click();
       await expect(page).toHaveURL(
@@ -210,7 +210,7 @@ test(
       ).toBeVisible();
       await page.goto(base + "/");
       await page
-        .getByRole("link", { name: "Browse by MRT pickup station" })
+        .getByRole("link", { name: "MRT pickup stations" })
         .click();
       await expect(
         page.getByRole("combobox", { name: "Pickup station", exact: true }),
@@ -406,7 +406,7 @@ test(
         nativePage.getByRole("combobox", { name: "Language", exact: true }),
       ).toBeDisabled();
       await nativePage
-        .locator(".heritage-category")
+        .locator('#discovery a[href*="category="]')
         .filter({ hasText: "Cameras" })
         .click();
       await expect(nativePage).toHaveURL(/category=Cameras/);

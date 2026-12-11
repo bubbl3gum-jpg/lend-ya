@@ -130,15 +130,15 @@ test(
           exact: true,
         }),
       ).toBeVisible();
-      assert.equal(await page.locator(".heritage-listings h3 b").count(), 0);
+      assert.equal(await page.locator(".market-grid h3 b").count(), 0);
       assert.ok(
-        (await page.locator(".heritage-listings article").innerText()).includes(
+        (await page.locator(".market-grid article").innerText()).includes(
           "US$1,234.50",
         ),
       );
       const html = await (await context.request.get(base + "/")).text();
       assert.ok(html.includes('data-locale="zh-TW"'));
-      assert.ok(html.includes("探索物品"));
+      assert.ok(html.includes("今天想借什麼？"));
       assert.ok(!html.includes(owner.token));
       const noScript = await browser.newContext({ javaScriptEnabled: false });
       await noScript.addCookies([
@@ -149,7 +149,7 @@ test(
       const ssr = await noScript.newPage();
       await ssr.goto(base + "/");
       await expect(
-        ssr.getByRole("heading", { name: "探索物品分類", exact: true }),
+        ssr.getByRole("heading", { name: "今天想借什麼？", exact: true }),
       ).toBeVisible();
       await expect(ssr.getByLabel("介面語言", { exact: true })).toBeDisabled();
       await noScript.close();
@@ -406,7 +406,7 @@ test(
       await bp.goto(base + "/");
       await bp.getByLabel("Language", { exact: true }).selectOption("zh-TW");
       await expect(
-        bp.getByRole("heading", { name: "探索物品分類", exact: true }),
+        bp.getByRole("heading", { name: "今天想借什麼？", exact: true }),
       ).toBeVisible();
       await blocked.close();
       assert.deepEqual(errors, []);
