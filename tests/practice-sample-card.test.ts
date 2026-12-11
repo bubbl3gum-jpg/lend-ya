@@ -13,7 +13,7 @@ test("separately photographed sample artwork must have this attempt's QR and pri
   });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const result = await page.evaluate(async () => {
-    const card = (window as Window & { SampleCard: typeof import("../lib/practice-sample-card") }).SampleCard;
+    const card = Reflect.get(window, "SampleCard") as typeof import("../lib/practice-sample-card");
     const sheet = document.createElement("canvas"), other = document.createElement("canvas");
     const marker = "398AD12FBACD25E8", second = "01606CF93B72DE50";
     const drawn = Array.from({ length: 8 }, () => card.newPracticeCardMarker());
