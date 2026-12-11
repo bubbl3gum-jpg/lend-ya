@@ -136,6 +136,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test:postgres-utc": "tsx tests/run-isolated.ts --postgres-utc",
     "test:baseline": "tsx tests/run-isolated.ts --baseline",
+    "demo:professor": "tsx scripts/professor-demo.ts",
     "demo:testing": "tsx scripts/manual-testing.ts"
   },
   "dependencies": {

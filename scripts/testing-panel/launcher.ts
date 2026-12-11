@@ -1,10 +1,9 @@
 import "dotenv/config";
-import { spawn, type ChildProcess, execFileSync } from "node:child_process";
-import { readFile, unlink, writeFile } from "node:fs/promises";
-import net from "node:net";
+import { spawn, type ChildProcess } from "node:child_process";
+import { unlink } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { parse } from "dotenv";
+import { freePort, childEnvironment, stopApp, writeTestTsConfig } from "../local-app-process";
 import { nextDevBundlerArgs } from "../../tests/support/next-bundler";
 import { controller } from "./controller";
 import {
@@ -15,71 +14,6 @@ import {
   DemoError,
   type Role,
 } from "./workspace";
-
-async function freePort() {
-  const socket = net.createServer();
-  await new Promise<void>((resolve, reject) => {
-    socket.once("error", reject);
-    socket.listen(0, "127.0.0.1", resolve);
-  });
-  const port = (socket.address() as net.AddressInfo).port;
-  await new Promise<void>((resolve, reject) =>
-    socket.close((e) => (e ? reject(e) : resolve())),
-  );
-  return port;
-}
-async function childEnvironment() {
-  const env: NodeJS.ProcessEnv = { NODE_ENV: "development" };
-  for (const key of [
-    "PATH",
-    "Path",
-    "HOME",
-    "USERPROFILE",
-    "SystemRoot",
-    "SYSTEMROOT",
-    "WINDIR",
-    "ComSpec",
-    "TEMP",
-    "TMP",
-    "TMPDIR",
-    "LOCALAPPDATA",
-    "APPDATA",
-    "LANG",
-  ])
-    if (process.env[key]) env[key] = process.env[key];
-  // Next loads project dotenv files itself. Suppress unrelated bindings in this child.
-  for (const file of [
-    ".env",
-    ".env.local",
-    ".env.development",
-    ".env.development.local",
-  ]) {
-    try {
-      for (const key of Object.keys(parse(await readFile(file))))
-        env[key] ??= "";
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-  }
-  return env;
-}
-async function stopApp(child: ChildProcess) {
-  if (!child.pid || child.exitCode !== null || child.signalCode !== null)
-    return;
-  const exited = new Promise<void>((resolve) =>
-    child.once("exit", () => resolve()),
-  );
-  try {
-    if (process.platform === "win32")
-      execFileSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
-        stdio: "ignore",
-      });
-    else process.kill(-child.pid, "SIGTERM");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
-  }
-  await exited;
-}
 
 export async function start(requested?: string, headless = false) {
   const w = await openWorkspace(requested);
@@ -117,30 +51,8 @@ export async function start(requested?: string, headless = false) {
   try {
     const build = source();
     await deploy(w);
-    // The hash helper imports the regular Prisma module. Bind it only to the synthetic runtime.
-    const previous = process.env.DATABASE_URL;
-    process.env.DATABASE_URL = w.appUrl.toString();
-    let fixture;
-    try {
-      fixture = await fixtures(w);
-    } finally {
-      if (previous === undefined) delete process.env.DATABASE_URL;
-      else process.env.DATABASE_URL = previous;
-    }
-    await writeFile(
-      path.join(w.dir, "tsconfig.json"),
-      JSON.stringify({
-        extends: "../../tsconfig.json",
-        include: [
-          "../../next-env.d.ts",
-          "../../app/**/*.ts",
-          "../../app/**/*.tsx",
-          "../../components/**/*.tsx",
-          "../../lib/**/*.ts",
-        ],
-        exclude: ["../../node_modules"],
-      }),
-    );
+    const fixture = await fixtures(w);
+    await writeTestTsConfig(w.dir);
     const port = await freePort(),
       origin = "http://127.0.0.1:" + port;
     const participants = [fixture.ids.OWNER, fixture.ids.RENTER].join(",");

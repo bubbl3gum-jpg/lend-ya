@@ -20,7 +20,9 @@ export type Keys = {
   passwords: Record<Role, string>;
 };
 const secret = () => randomBytes(32).toString("hex");
-export function workspaceUrl(id: string) {
+type WorkspaceKind = "panel" | "professor";
+
+export function workspaceUrl(id: string, kind: WorkspaceKind = "panel") {
   if (process.env.NODE_ENV === "production" || !/^[a-f0-9]{24}$/.test(id))
     throw new DemoError("Invalid development workspace.");
   const url = testDatabaseUrl(
@@ -28,17 +30,17 @@ export function workspaceUrl(id: string) {
       "postgres://p2p_user:p2p_password@127.0.0.1:55433/hustlen_test_template",
     process.env.DATABASE_URL,
   );
-  url.pathname = "/hustlen_test_panel_" + id;
+  url.pathname = "/hustlen_test_" + kind + "_" + id;
   return testDatabaseUrl(url.toString(), process.env.DATABASE_URL);
 }
 
-export async function openWorkspace(requested?: string) {
+export async function openWorkspace(requested?: string, kind: WorkspaceKind = "panel") {
   const id = requested ?? testRunId();
-  const url = workspaceUrl(id);
+  const url = workspaceUrl(id, kind);
   const dir = path.resolve(".test-artifacts", id);
   const database = url.pathname.slice(1);
-  const runtime = "panel_app_" + id;
-  const marker = "manual-panel-" + id;
+  const runtime = kind + "_app_" + id;
+  const marker = "manual-" + kind + "-" + id;
   const admin = await connectTestDatabaseTarget(url, true);
   let db: Client | undefined;
   try {
@@ -85,8 +87,9 @@ export async function openWorkspace(requested?: string) {
     const appUrl = new URL(url);
     appUrl.username = runtime;
     appUrl.password = keys.runtime;
-    const email = (role: Role) =>
-      role.toLowerCase() + "-" + id + "@fixture.test";
+    const email = (role: Role) => kind === "professor"
+      ? { OWNER: "alice@example.test", RENTER: "bob@example.test", ADMIN: "admin@example.test" }[role]
+      : role.toLowerCase() + "-" + id + "@fixture.test";
     async function cleanup() {
       await verify();
       const existing = await admin.query(
@@ -101,6 +104,7 @@ export async function openWorkspace(requested?: string) {
     }
     return {
       id,
+      kind,
       dir,
       db: client,
       admin,
@@ -184,10 +188,12 @@ export async function newListing(w: Workspace, owner: number) {
   await w.verify();
   await w.db.query("BEGIN");
   try {
+    const tent = w.kind === "professor";
     const result = await w.db.query(
-      `INSERT INTO "Listing"("ownerId",title,description,category,price,condition,"updatedAt")
-      VALUES($1,'Synthetic cordless drill','Manual testing fixture with a charged battery and carrying case.','Tools',120,'Good',now()) RETURNING id`,
-      [owner],
+      `INSERT INTO "Listing"("ownerId",title,description,category,price,deposit,condition,"updatedAt")
+       VALUES($1,$2,$3,$4,$5,$6,'Good',now()) RETURNING id`,
+      tent ? [owner, "Three-Person Camping Tent", "Synthetic demonstration tent with poles, stakes and carry bag.", "Camping & Outdoors", 300, 500]
+           : [owner, "Synthetic cordless drill", "Manual testing fixture with a charged battery and carrying case.", "Tools", 120, null],
     );
     const id: number = result.rows[0].id;
     const station = await w.db.query(
@@ -201,8 +207,8 @@ export async function newListing(w: Workspace, owner: number) {
       );
     await w.db.query(
       `INSERT INTO "ListingMedia"("listingId",url,"mimeType",kind)
-      VALUES($1,'/heritage/plate-tool.webp','image/webp','PHOTO')`,
-      [id],
+      VALUES($1,$2,'image/webp','PHOTO')`,
+      [id, tent ? '/heritage/plate-tent.webp' : '/heritage/plate-tool.webp'],
     );
     await w.db.query("INSERT INTO manual_panel.listing(id) VALUES($1)", [id]);
     await w.db.query("COMMIT");
@@ -220,7 +226,7 @@ export async function fixtures(w: Workspace) {
       await w.db.query("SELECT to_regclass('manual_panel.listing') AS existing")
     ).rows[0].existing
   ) {
-    const { hashPassword } = await import("../../lib/auth");
+    const { hashPassword } = await import("../../lib/password");
     await w.db.query("BEGIN");
     try {
       await w.db.query(
@@ -251,11 +257,24 @@ export async function fixtures(w: Workspace) {
           r,
       );
       await w.db.query("GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO " + r);
+      if (w.kind === "professor") {
+        // Registration and password recovery in the ordinary app. The private
+        // runtime may register only ordinary accounts, even through direct SQL.
+        await w.db.query('ALTER TABLE "User" ENABLE ROW LEVEL SECURITY');
+        await w.db.query('CREATE POLICY demo_read_accounts ON "User" FOR SELECT TO ' + r + ' USING (true)');
+        await w.db.query('CREATE POLICY demo_update_credentials ON "User" FOR UPDATE TO ' + r + ' USING (true) WITH CHECK (true)');
+        await w.db.query('CREATE POLICY demo_register_ordinary ON "User" FOR INSERT TO ' + r +
+          ` WITH CHECK (role = 'USER' AND "verificationStatus" = 'UNVERIFIED' AND "accountStatus" = 'ACTIVE')`);
+        await w.db.query('GRANT INSERT, UPDATE("passwordHash","updatedAt") ON "User" TO ' + r);
+        await w.db.query('GRANT SELECT, INSERT, UPDATE, DELETE ON "PasswordRecovery" TO ' + r);
+        await w.db.query('GRANT SELECT, INSERT, DELETE ON "PasswordRecoveryRequest" TO ' + r);
+        await w.db.query('GRANT SELECT, INSERT, UPDATE ON "EmailOutbox", "EmailDeliveryHealth" TO ' + r);
+      }
       for (const role of roles)
         await w.db.query(
           `INSERT INTO "User"(name,email,"passwordHash",role,"updatedAt") VALUES($1,$2,$3,$4,now())`,
           [
-            "Test " + role,
+            w.kind === "professor" ? { OWNER: "Alice", RENTER: "Bob", ADMIN: "Demo Admin" }[role] : "Test " + role,
             w.email(role),
             await hashPassword(w.keys.passwords[role]),
             role === "ADMIN" ? "ADMIN" : "USER",
