@@ -10,21 +10,23 @@ import { configureStagingOnboarding } from "../scripts/staging-verify";
 import { cameraAssetsReady, photoOnboardingOrigin } from "../lib/identity/portrait-workspace";
 
 test("camera readiness checks both worker modules, both models and their browser runtime", async t => {
-  const root = await mkdtemp(join(tmpdir(), "staging-camera-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  await mkdir(join(root, "assets"));
+  const fixture = await mkdtemp(join(tmpdir(), "staging-camera-"));
+  t.after(() => rm(fixture, { recursive: true, force: true }));
+  const root = join(fixture, "public/practice-face");
+  await mkdir(join(root, "assets"), { recursive: true });
+  t.mock.method(process, "cwd", () => fixture);
   const files = ["worker.mjs", "model.mjs", "assets/detector.onnx", "assets/recognizer.onnx",
     "assets/ort.wasm.min.mjs", "assets/ort-wasm-simd-threaded.mjs", "assets/ort-wasm-simd-threaded.wasm"];
   // Digest verification of the actual models is performed by face:prepare.
   for (const file of files) await writeFile(join(root, file), "fixture");
-  assert.equal(await cameraAssetsReady(root), true);
+  assert.equal(await cameraAssetsReady(), true);
   for (const file of files) {
     await rm(join(root, file));
-    assert.equal(await cameraAssetsReady(root), false, file);
+    assert.equal(await cameraAssetsReady(), false, file);
     await writeFile(join(root, file), "fixture");
   }
   await writeFile(join(root, "worker.mjs"), "");
-  assert.equal(await cameraAssetsReady(root), false);
+  assert.equal(await cameraAssetsReady(), false);
 });
 
 test("private Railway web enables first sign-in at its own HTTPS origin without a second setting", () => {

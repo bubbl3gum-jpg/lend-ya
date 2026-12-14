@@ -43,12 +43,12 @@ export function photoRequestAllowed(request: Request, origin: string) {
 
 // Preparation checks model digests. Avoid trapping people on a
 // camera screen when the model or WASM bundle wasn't installed on this server.
-export async function cameraAssetsReady(root = join(process.cwd(), "public/practice-face")) {
+export async function cameraAssetsReady() {
   const assets = ["worker.mjs", "model.mjs", "assets/detector.onnx", "assets/recognizer.onnx",
     "assets/ort.wasm.min.mjs", "assets/ort-wasm-simd-threaded.mjs", "assets/ort-wasm-simd-threaded.wasm"];
   try {
     const files = await Promise.all(assets.map(async name => {
-      const path = join(root, name);
+      const path = join(process.cwd(), "public/practice-face", name);
       await access(path, constants.R_OK);
       return stat(path);
     }));
