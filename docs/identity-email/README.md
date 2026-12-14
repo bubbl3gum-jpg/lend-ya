@@ -51,11 +51,11 @@ When the arrow becomes a tick, hold the pose for one second. The movement frame 
 
 ### 4. Review the photos
 
-Check your face and both views of the printed portrait. Retake either shot or press **Compare faces**. After a successful first sign-in comparison select **Continue**.
+Check your face and both views of the printed portrait. Retake either shot or press **Compare faces**. If the consent notice mentions private storage, a browser match sends the ID photo and centered selfie to the server for a second check. Both pictures are encrypted and saved to your account only if it passes. After a successful first sign-in comparison select **Continue**.
 
 ![Review and retake either capture](photo-review.png)
 
-If the camera is busy, close other camera tabs and try again. If access was denied, allow Camera in site settings and macOS Privacy & Security. Use HTTPS or loopback. Exit to clear the photos. Real webcam focus, lighting, document versions with secondary portraits and phone-camera performance still need device testing.
+If the camera is busy, close other camera tabs and try again. If access was denied, allow Camera in site settings and macOS Privacy & Security. Use HTTPS or loopback. Exit before submission to clear the photos on this device. Real webcam focus, lighting, document versions with secondary portraits and phone-camera performance still need device testing.
 
 ### What a match means
 

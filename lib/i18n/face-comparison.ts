@@ -1,5 +1,14 @@
 import type { Locale } from "./core";
 
+export function photoConsent(locale: Locale, days: number | null) {
+  if (locale === "zh-TW") {
+    const period = days === null ? "直到帳號刪除" : `${days} 天`;
+    return `我同意使用相機，在對準 1 秒後自動拍照，並在此裝置上比對人臉。若相符，Hustlen’ 會上傳我的證件照和手持證件自拍照，在伺服器上再次比對。通過後，兩張照片會加密存入我的帳號私人身分紀錄，保留${period}。動作檢查的影像不會上傳。此步驟無法驗證身分。`;
+  }
+  const period = days === null ? "until my account is deleted" : `for ${days} ${days === 1 ? "day" : "days"}`;
+  return `I agree to automatic camera capture after 1 second in position and face comparison on this device. If the faces match, Hustlen’ will upload my ID photo and selfie with ID for a second comparison on its server. If both checks pass, Hustlen’ will keep both photos encrypted in my private account record ${period}. The movement image stays on this device. This check cannot verify my identity.`;
+}
+
 const en = {
   title: "Compare your ID and selfie", open: "Start face comparison",
   intro: "Show your ID, hold it next to your face, then follow the arrow. Hold each position for 1 second when the guides turn green. The camera takes each photo automatically.",
@@ -10,6 +19,14 @@ const en = {
   vertical: "My student ID is vertical",
   consent: "I agree to camera guidance, automatic photos after 1 second in position and face comparison on this device. Photos and face data stay in this tab and are cleared when I finish or exit.",
   recorded: "When you finish, we save the time you completed this step.",
+  uploadReminder: "If the faces match here, we’ll send these two photos to Hustlen’ for a second check and save them if it passes.",
+  savingPhotos: "Checking both photos on the server and saving them to your account…",
+  photosSaved: "Your ID photo and selfie with ID are encrypted and saved to your private account record. Account verification is unchanged.",
+  photoRetry: "We couldn’t confirm the save. Wait a moment, then press Compare faces again. You can use these photos.",
+  photoMismatch: "The server couldn’t match these photos. Retake your ID photo or selfie in even lighting and try again.",
+  photoSize: "We couldn’t prepare these photos for upload. Retake them against a plain background.",
+  photoSession: "Your session may have changed. We cleared the photos from this tab. Reload the page and sign in again if asked.",
+  reload: "Reload page",
   card: "Photo ID", person: "Your face", held: "Same ID", selfie: "Selfie with ID",
   steps: "Comparison steps", stepId: "ID", stepSelfie: "Selfie", stepMove: "Move", stepReview: "Review",
   cardTitle: "Show just your ID", selfieTitle: "Hold your ID beside your face",
@@ -69,6 +86,14 @@ const zh: Record<keyof typeof en, string> = {
   vertical: "我的學生證是直式的",
   consent: "我同意開啟相機，在此裝置上使用即時提示、對準 1 秒後自動拍攝及人臉比對。照片和人臉資料只會保留在此分頁，完成或離開時即清除。",
   recorded: "完成後，系統會紀錄您完成這個步驟的時間。",
+  uploadReminder: "若此裝置比對相符，這兩張照片會上傳至 Hustlen’ 再次比對，通過後才會儲存。",
+  savingPhotos: "正在伺服器上比對兩張照片並儲存至您的帳號…",
+  photosSaved: "您的證件照和手持證件自拍照已加密存入帳號的私人身分紀錄。帳號的驗證狀態維持不變。",
+  photoRetry: "目前無法確認是否已儲存。請稍候，再按「比對人臉」，無須重新拍照。",
+  photoMismatch: "伺服器無法確認兩張照片相符。請在光線均勻的地方重拍證件照或自拍照後再試一次。",
+  photoSize: "無法上傳這兩張照片。請在背景單純的地方重新拍攝。",
+  photoSession: "您的登入狀態可能已變更。此分頁的照片已清除。請重新載入頁面，並依提示重新登入。",
+  reload: "重新載入頁面",
   card: "附照片的證件", person: "您的臉部", held: "同一份證件", selfie: "手持證件自拍照",
   steps: "比對步驟", stepId: "證件", stepSelfie: "自拍", stepMove: "移動", stepReview: "確認",
   cardTitle: "先單獨拍攝證件", selfieTitle: "將證件拿在臉旁",

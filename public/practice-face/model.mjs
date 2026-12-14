@@ -1,4 +1,4 @@
-// Image-only helpers used inside a disposable, same-origin worker. Coordinates here
+// Shared by the disposable browser worker and the isolated upload check. Coordinates here
 // use the unmirrored image (x grows rightward), including the camera challenge.
 const detectorSize = 640;
 const template = [
@@ -78,7 +78,7 @@ function decode(output) {
 
 // Fit a non-reflecting similarity transform to all five corresponding landmarks.
 // Canvas applies [a, b, -b, a, e, f] as the source-to-target transform.
-function align(face, canvas) {
+function alignment(face) {
   const points = face.points;
   const mean = (p) => [
     p.reduce((s, v) => s + v[0], 0) / p.length,
@@ -101,8 +101,11 @@ function align(face, canvas) {
   if (!Number.isFinite(norm) || norm < 1) return null;
   const a = dot / norm,
     b = cross / norm;
+  return [a, b, -b, a, tx - a * sx + b * sy, ty - b * sx - a * sy];
+}
+function align(canvas, matrix) {
   const context = squareCanvas(112);
-  context.setTransform(a, b, -b, a, tx - a * sx + b * sy, ty - b * sx - a * sy);
+  context.setTransform(...matrix);
   context.drawImage(canvas, 0, 0);
   return context.getImageData(0, 0, 112, 112);
 }
@@ -186,28 +189,42 @@ export async function guide({ step, images, direction }, detector, ort, anchor =
   return current.center > 0.5 ? "center-left" : "center-right";
 }
 
-export async function extract(image, detector, recognizer, ort) {
-  const canvas = squareCanvas(detectorSize);
-  canvas.drawImage(inputCanvas(image), 0, 0, detectorSize, detectorSize);
-  const pixels = canvas.getImageData(0, 0, detectorSize, detectorSize);
+export async function extract(image, detector, recognizer, ort, alignPixels) {
+  // The upload worker supplies an already letterboxed RGBA crop and a pixel
+  // sampler in place of the browser's OffscreenCanvas. All model checks are shared.
+  let pixels = image, canvas;
+  if (!alignPixels) {
+    canvas = squareCanvas(detectorSize);
+    canvas.drawImage(inputCanvas(image), 0, 0, detectorSize, detectorSize);
+    pixels = canvas.getImageData(0, 0, detectorSize, detectorSize);
+  }
   const { issue, face, width, height, center } = await detect(pixels, detector, ort);
   if (issue) return { issue };
-  const normalized = align(face, canvas.canvas);
+  const matrix = alignment(face);
+  if (!matrix) return { issue: "retake" };
+  const normalized = alignPixels ? alignPixels(pixels, matrix) : align(canvas.canvas, matrix);
   if (!normalized) return { issue: "retake" };
   const sample = new ort.Tensor("float32", planar(normalized, false), [1, 3, 112, 112]);
-  const { fc1 } = await recognizer.run({ data: sample });
-  const feature = Float32Array.from(fc1.data);
-  fc1.dispose();
-  sample.dispose();
+  let fc1, feature;
+  try {
+    ({ fc1 } = await recognizer.run({ data: sample }));
+    feature = Float32Array.from(fc1.data);
+  } finally {
+    normalized.data.fill(0);
+    fc1?.data.fill(0);
+    fc1?.dispose();
+    sample.data.fill(0);
+    sample.dispose();
+  }
   if (!feature.length || feature.some((v) => !Number.isFinite(v)) || !feature.some((v) => v !== 0))
     return { issue: "retake" };
   return { feature, width, height, center };
 }
-export async function evaluate(request, detector, recognizer, ort) {
+export async function evaluate(request, detector, recognizer, ort, alignPixels) {
   const features = [];
   try {
     for (const [index, image] of request.images.entries()) {
-      const result = await extract(image, detector, recognizer, ort);
+      const result = await extract(image, detector, recognizer, ort, alignPixels);
       if (result.issue)
         return request.mode === "challenge"
           ? "retry"
@@ -223,6 +240,7 @@ export async function evaluate(request, detector, recognizer, ort) {
         ? "moved"
         : "retry";
     }
+    if (request.mode === "recheck" && (oversizedPortrait(a) || !centered(b))) return "retry";
     if (!similar(a.feature, b.feature)) return "different";
     if (!similar(a.feature, held.feature) || !similar(b.feature, held.feature))
       return "different-held";

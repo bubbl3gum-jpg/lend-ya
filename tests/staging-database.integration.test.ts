@@ -1,3 +1,4 @@
+import { exercisePhotoStorage } from "./support/staging-photos";
 import { exerciseTrustBilling } from "./support/trust-billing";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -119,6 +120,7 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     await exerciseMarketplaceGrants(runtime, appUrl);
     await exerciseStagingWallet(runtime);
     await exerciseStagingOnboarding(runtime);
+    await exercisePhotoStorage(runtime, owner);
     await exerciseAnnouncementDrafts(runtime);
     // A subsequent staging release must preserve all grants and their audit history.
     await installStagingAccess(owner);

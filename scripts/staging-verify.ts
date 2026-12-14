@@ -1,3 +1,4 @@
+import { photoKey, purgeExpiredPhotos } from "../lib/identity/account-photos";
 import { globalChatEnabled } from "../lib/chat/config";
 import { secret, ttlSeconds, checkInTtlSeconds, confirmationTtlSeconds } from "../lib/meetup/config";
 import { stagingDatabaseBinding, verifiedStagingWorkspace } from "../lib/staging-workspace";
@@ -38,6 +39,17 @@ export async function verificationReady() {
       `;
       if (!grants?.ready) throw new Error("Staging chat permissions incomplete.");
     }
+    if (photoKey()) {
+      const [access] = await prisma.$queryRaw<{ allowed: boolean }[]>`
+        SELECT has_table_privilege('"AccountPhotoPair"', 'INSERT')
+          AND has_column_privilege('"AccountPhotoPair"', 'receipt', 'SELECT')
+          AND NOT has_column_privilege('"AccountPhotoPair"', 'card', 'SELECT')
+          AND NOT has_column_privilege('"AccountPhotoPair"', 'selfie', 'SELECT')
+          AND NOT has_any_column_privilege('"AccountPhotoPair"', 'UPDATE')
+          AND row_security_active('"AccountPhotoPair"') AS allowed`;
+      if (!access?.allowed) throw Error("Private photo permissions are unavailable.");
+    }
+    await purgeExpiredPhotos(prisma);
     configureStagingOnboarding(process.env);
     if (!await cameraAssetsReady()) throw new Error("Staging camera assets unavailable.");
   } finally {

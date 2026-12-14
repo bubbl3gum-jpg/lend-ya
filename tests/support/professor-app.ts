@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { open, unlink, type FileHandle } from "node:fs/promises";
 import path from "node:path";
@@ -8,7 +9,9 @@ import { deploy, fixtures, openWorkspace } from "../../scripts/testing-panel/wor
 import { professorEnvironment } from "../../scripts/professor-environment";
 import { nextDevBundlerArgs } from "./next-bundler";
 
-export async function professorApp(t: TestContext, mail: Parameters<typeof professorEnvironment>[2] = null) {
+export async function professorApp(
+  t: TestContext, mail: Parameters<typeof professorEnvironment>[2] = null, options: { retention?: boolean } = {},
+) {
   const workspace = await openWorkspace(undefined, "professor");
   t.diagnostic("Owned synthetic workspace " + workspace.id);
   const handles: { app?: ChildProcess; log?: FileHandle } = {};
@@ -26,6 +29,13 @@ export async function professorApp(t: TestContext, mail: Parameters<typeof profe
   const log = await open(path.join(workspace.dir, "browser-server.log"), "w", 0o600);
   handles.log = log;
   const env = await professorEnvironment(workspace, base, mail);
+  if (options.retention) {
+    // Disposable test only. Never change normal demo credentials or grants.
+    await workspace.verify();
+    env.ACCOUNT_PHOTO_KEY = randomBytes(32).toString("hex");
+    await workspace.db.query(`GRANT INSERT, SELECT("receipt","userId","expiresAt")
+      ON "AccountPhotoPair" TO "${workspace.runtime}"`);
+  }
   const app = spawn(process.execPath, [
     "node_modules/next/dist/bin/next", "dev", ...nextDevBundlerArgs(), "--hostname", "127.0.0.1", "--port", String(port),
   ], {

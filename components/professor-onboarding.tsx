@@ -1,3 +1,4 @@
+import { photoPermission } from "@/lib/identity/account-photos";
 import { LocaleProvider } from "@/components/i18n/locale";
 import { readLocale } from "@/lib/i18n/server";
 import { LogoutButton } from "./logout-button";
@@ -14,7 +15,7 @@ export async function ProfessorOnboarding({ step }: { step: string }) {
           <LogoutButton />
         </div>
         <h1 className="text-3xl font-semibold">{zh ? "完成一次人臉比對" : "Complete your one-time face comparison"}</h1>
-        <FaceComparison onboardingStep={step} />
+        <FaceComparison onboardingStep={step} photoSave={photoPermission(step)} />
       </main>
     </LocaleProvider>
   );

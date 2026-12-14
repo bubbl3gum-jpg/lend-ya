@@ -52,6 +52,7 @@ enum DisputeStatus {
 
 model User {
   photoOnboarding PhotoOnboarding?
+  accountPhotoPair AccountPhotoPair?
   passwordRecovery PasswordRecovery?
   emailOutbox EmailOutbox[]
   recoveryProposals DevRecoveryProposal[]
@@ -126,6 +127,20 @@ model PhotoOnboarding {
   userId      Int       @id
   completedAt DateTime?
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Only sealed JPEGs and a consent receipt. No verification authority.
+model AccountPhotoPair {
+  userId         Int      @id
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  card           Bytes
+  selfie         Bytes
+  receipt        String
+  consentVersion String
+  savedAt        DateTime @db.Timestamptz(3)
+  expiresAt      DateTime @db.Timestamptz(3)
+
+  @@index([expiresAt])
 }
 
 model AuthSession {

@@ -3,11 +3,15 @@
 const side = 24;
 const cells = side * side;
 
-function describe(frame: HTMLCanvasElement, light: Float32Array, detail: Float32Array) {
+// The isolated upload check hands over a disposable RGBA crop directly.
+type DocumentFrame = HTMLCanvasElement | { width: number; height: number; data: Uint8Array };
+
+function describe(frame: DocumentFrame, light: Float32Array, detail: Float32Array) {
   const { width, height } = frame;
-  const ctx = frame.getContext("2d", { willReadFrequently: true });
-  if (!ctx || Math.min(width, height) < 96) return false;
-  const { data } = ctx.getImageData(0, 0, width, height);
+  if (Math.min(width, height) < 96) return false;
+  const data = "data" in frame ? frame.data :
+    frame.getContext("2d", { willReadFrequently: true })?.getImageData(0, 0, width, height).data;
+  if (!data || data.length !== width * height * 4) return false;
   try {
     // Area averages make the close-up and smaller held image comparable. Local
     // contrast also preserves detail from text too small to read at this scale.
@@ -111,7 +115,7 @@ function correlation(a: Float32Array, b: Float32Array, dx: number, dy: number,
 const offsets = [0, -1, 1, -2, 2, -3, 3];
 
 /** Inputs are upright, tightly cropped guide regions. Retains neither frame. */
-export function documentInFrame(first: HTMLCanvasElement, held?: HTMLCanvasElement): boolean {
+export function documentInFrame(first: DocumentFrame, held?: DocumentFrame): boolean {
   const light = new Float32Array(cells), detail = new Float32Array(cells);
   const heldLight = new Float32Array(cells), heldDetail = new Float32Array(cells);
   try {

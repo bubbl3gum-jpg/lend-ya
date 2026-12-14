@@ -1,6 +1,6 @@
 import { T } from "@/components/i18n/locale";
 import { FaceComparison } from "@/components/face-comparison";
-import { photoComparisonEnabled, professorStep } from "@/lib/identity/professor-onboarding";
+import { accountPhotoState, photoComparisonEnabled, professorStep } from "@/lib/identity/professor-onboarding";
 import { readLocale } from "@/lib/i18n/server";
 import { identityActor } from "@/lib/identity/service";
 import Link from "next/link";
@@ -76,6 +76,10 @@ export default async function VerificationPage() {
   const participant = user.role === "USER" && user.accountStatus === "ACTIVE";
   const enabled = participant && await photoComparisonEnabled(user);
   const zh = await readLocale() === "zh-TW";
+  const photos = enabled ? await accountPhotoState(user.id) : undefined;
+  const expiry = photos?.expiresAt?.toLocaleString(zh ? "zh-TW" : "en-US", {
+    timeZone: "Asia/Taipei", dateStyle: "medium", timeStyle: "short",
+  });
   let identityCandidate = false;
   try { await identityActor(); identityCandidate = true; } catch { /* Optional owned-development entry only. */ }
   return (
@@ -83,7 +87,12 @@ export default async function VerificationPage() {
       <h1 className="mb-4 text-3xl font-semibold">
         <T id="account.trust" />
       </h1>
-      {enabled && <FaceComparison onboardingStep={await professorStep(user) ?? undefined} />}
+      {expiry && <p className="context-panel mb-6">
+        {zh
+          ? `已加密儲存您的證件照與手持證件自拍照，將於台北時間 ${expiry} 到期。再次比對只會在此裝置進行，不會替換已儲存的照片。`
+          : `Your ID photo and selfie are encrypted and saved to your account. They expire on ${expiry} (Taipei time). Another comparison runs on this device and keeps the saved photos unchanged.`}
+      </p>}
+      {enabled && <FaceComparison onboardingStep={await professorStep(user) ?? undefined} photoSave={photos?.permission} />}
       {participant && !enabled && <p className="context-panel mb-6" role="status">
         {zh ? "目前無法使用人臉比對，請稍後再試。" : "Face comparison is currently unavailable. Please try again later."}
       </p>}

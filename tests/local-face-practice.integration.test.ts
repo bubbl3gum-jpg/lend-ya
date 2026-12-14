@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { paintCameraFrame, presentFrame, retainedCaptures, installSyntheticCamera } from "./support/document-camera";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { expect, type Page } from "playwright/test";
@@ -23,10 +24,14 @@ async function login(page: Page, base: string, email: string, password: string) 
   await expect(page.getByRole("heading", { name: "Face comparison & trust" })).toBeVisible();
 }
 
-for (const onboarding of [false, true]) test(onboarding
-    ? "a new account completes the face comparison once without gaining verification"
-    : "ordinary active account compares fictional portraits locally and remains unverified", { timeout: 240000 }, async t => {
-  const { workspace, ids, base } = await professorApp(t);
+const journeys = [
+  { onboarding: false, retention: false, name: "ordinary active account compares fictional portraits locally and remains unverified" },
+  { onboarding: true, retention: false, name: "a new account completes the face comparison once without gaining verification" },
+  { onboarding: true, retention: true, name: "retention stores only a matched ID and selfie for the registered account" },
+];
+
+for (const { onboarding, retention, name } of journeys) test(name, { timeout: 240000 }, async t => {
+  const { workspace, ids, base, env } = await professorApp(t, null, { retention });
   const browser = await launchBrowser();
   t.after(() => browser.close());
   const admin = await browser.newPage();
@@ -67,6 +72,12 @@ for (const onboarding of [false, true]) test(onboarding
     'SELECT "completedAt" IS NOT NULL AS done FROM "PhotoOnboarding" WHERE "userId"=$1', [userId],
   )).rows[0]?.done;
   assert.equal(await finished(), onboarding ? false : undefined);
+  // Compare only encrypted byte lengths, signatures and hashes. Never print the captures.
+  const pairs = async () => (await workspace.db.query(`SELECT "userId", "savedAt",
+    octet_length(card) > 28 AND octet_length(selfie) > 28 AND card <> selfie
+      AND left(encode(card,'hex'),6) <> 'ffd8ff' AND left(encode(selfie,'hex'),6) <> 'ffd8ff' AS opaque,
+    md5(card) || md5(selfie) AS fingerprint FROM "AccountPhotoPair"`)).rows;
+  assert.equal((await pairs()).length, 0);
   const before = await account();
   assert.deepEqual(before, { role: "USER", accountStatus: "ACTIVE", identityVerified: false, verificationStatus: "UNVERIFIED" });
   const panel = page.getByTestId("face-comparison");
@@ -83,16 +94,38 @@ for (const onboarding of [false, true]) test(onboarding
   const storage = await browserStorage(page);
   const rejectedRequests: string[] = [];
   let acknowledgements = 0;
+  // Only the synthetic test keeps a copy to check the exact reviewed pair,
+  // exercise idempotent retries and reject replays after the session changes.
+  let reviewed: string[] = [];
+  let mismatched: string[] = [];
+  let submitted = "";
+  const submit = async (data: object) => (await page.request.post(base + "/api/account/photo-onboarding",
+    { headers: { Origin: base }, data })).status();
   let modelUnavailable = false;
   let failedModelLoads = 0;
   await page.context().route(/^https?:/, async route => {
     const req = route.request();
     const url = new URL(req.url());
-    if (onboarding && req.method() === "POST" && req.url() === base + "/api/account/photo-onboarding"
-        && /^\{"step":"[a-f0-9]{64}"\}$/.test(req.postData() ?? "")) {
-      acknowledgements++;
-      await route.continue();
-      return;
+    if (onboarding && req.method() === "POST" && req.url() === base + "/api/account/photo-onboarding") {
+      const body = req.postData() ?? "";
+      if (!retention && /^\{"step":"[a-f0-9]{64}"\}$/.test(body)) {
+        acknowledgements++;
+        await route.continue();
+        return;
+      }
+      if (retention && reviewed.length === 2) {
+        const data = JSON.parse(body);
+        if (Object.keys(data).sort().join() === "card,consent,layout,selfie,step" &&
+            /^[a-f0-9]{64}$/.test(data.step) && data.consent === "account-photos-v1" &&
+            data.layout === "standard" && data.card === reviewed[0] && data.selfie === reviewed[1] &&
+            (!submitted || body === submitted)) {
+          submitted = body;
+          // The first attempt fails in transit. Retry must reuse the review.
+          if (++acknowledgements === 1) await route.fulfill({ status: 503 });
+          else await route.continue();
+          return;
+        }
+      }
     }
     const asset = url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/practice-face/");
     const localFont = req.resourceType() === "font" && /^\/(?:__nextjs_font|_next\/static\/media)\/[a-zA-Z0-9_.-]+\.woff2?$/.test(url.pathname);
@@ -158,7 +191,15 @@ for (const onboarding of [false, true]) test(onboarding
       else await vertical.check();
     }
     await expect(button("Open camera")).toBeDisabled();
-    await panel.getByLabel(/I agree/).check();
+    const consent = panel.getByLabel(/I agree/);
+    await expect(consent).not.toBeChecked();
+    if (retention) {
+      await expect(panel).toContainText(/upload my ID photo and selfie/i);
+      await expect(panel).toContainText(/encrypted in my private account record/i);
+      await expect(panel).toContainText(/movement image stays on this device/i);
+      await expect(panel).not.toContainText(/stay in this tab/i);
+    }
+    await consent.check();
     return kind;
   };
 
@@ -172,7 +213,7 @@ for (const onboarding of [false, true]) test(onboarding
   await button("Exit comparison").click();
   await noCaptures();
 
-  const outcomes = onboarding ? ["interrupted", "unavailable", "different", "same"] :
+  const outcomes = retention ? ["different", "same"] : onboarding ? ["interrupted", "unavailable", "different", "same"] :
     ["interrupted", "unavailable", "different", "passport", "handheld-student", "same"];
   for (const outcome of outcomes) {
     t.diagnostic("Camera case " + outcome);
@@ -182,7 +223,7 @@ for (const onboarding of [false, true]) test(onboarding
     const automatic = outcome === "same" || horizontalStudent;
     const card = await begin(outcome === "interrupted" ? "national" : outcome === "unavailable" ? "arc" :
       outcome === "different" || outcome === "passport" ? "passport" :
-      onboarding || horizontalStudent ? "student" : "national", horizontalStudent);
+      retention ? "national" : onboarding || horizontalStudent ? "student" : "national", horizontalStudent);
     const portrait = outcome === "different" ? "b-front" : "a-front";
     const paint = (person?: "a-selfie" | "a-left" | "a-right") =>
       paintCameraFrame(page, card, portrait, person, horizontalStudent);
@@ -368,7 +409,30 @@ for (const onboarding of [false, true]) test(onboarding
       await modelResult("Compare faces", card);
       await expect(panel.getByRole("img")).toHaveCount(2);
     }
+    if (retention) {
+      const photos = await panel.locator('canvas[role="img"]').evaluateAll(nodes =>
+        nodes.map(node => (node as HTMLCanvasElement).toDataURL("image/jpeg", 0.94).split(",")[1]));
+      assert.equal(photos.length, 2);
+      if (outcome === "different") mismatched = photos;
+      else reviewed = photos;
+      assert.equal((await pairs()).length, 0);
+      assert.equal(acknowledgements, 0);
+    }
     await button("Compare faces").click();
+    if (retention && outcome === "same") {
+      await expect(panel.getByRole("alert")).toContainText(/couldn’t confirm the save/i, { timeout: 60000 });
+      await expect(panel.getByRole("img")).toHaveCount(2);
+      assert.equal(acknowledgements, 1);
+      const data = JSON.parse(submitted);
+      assert.equal(await submit({ step: data.step }), 403);
+      assert.equal(await submit({ ...data, consent: false }), 403);
+      assert.equal(await submit({ ...data, userId: ids.RENTER }), 403);
+      // The server must independently decline an incorrect client verdict.
+      assert.equal(await submit({ ...data, layout: "passport", card: mismatched[0], selfie: mismatched[1] }), 422);
+      assert.equal((await pairs()).length, 0);
+      assert.equal(await finished(), false);
+      await button("Compare faces").click();
+    }
     if (outcome === "different") {
       await expect(panel.getByRole("alert")).toContainText(/faces didn’t match/i, { timeout: 60000 });
       await expect(panel.getByRole("heading", { name: "Faces matched" })).toHaveCount(0);
@@ -382,13 +446,35 @@ for (const onboarding of [false, true]) test(onboarding
   }
   if (onboarding) {
     await expect(button("Continue")).toBeVisible();
-    assert.equal(acknowledgements, 1);
+    assert.equal(acknowledgements, retention ? 2 : 1);
     assert.equal(await finished(), true);
+    const saved = await pairs();
+    assert.equal(saved.length, retention ? 1 : 0);
+    if (retention) {
+      await expect(panel.getByRole("status")).toContainText(/encrypted and saved/i);
+      assert.equal(saved[0].userId, userId);
+      assert.equal(saved[0].opaque, true);
+      assert.equal(await submit(JSON.parse(submitted)), 204);
+      assert.deepEqual(await pairs(), saved);
+    }
     await page.context().unrouteAll({ behavior: "wait" });
     await button("Continue").click();
     await expect(panel).toHaveCount(0);
     await page.request.post(base + "/api/auth/logout", { headers: { Origin: base } });
     assert.equal((await page.request.post(base + "/api/auth/login", { headers: { Origin: base }, data: signup })).status(), 200);
+    if (retention) {
+      assert.equal(await submit(JSON.parse(submitted)), 403);
+      assert.deepEqual(await pairs(), saved);
+      await page.goto(base + "/account/verification");
+      await expect(page.getByText(/Your ID photo and selfie are encrypted and saved/)).toBeVisible();
+      await start.click();
+      await expect(panel.getByLabel(/I agree/)).toBeVisible();
+      await expect(panel).toContainText(/stay in this tab/i);
+      await expect(panel).not.toContainText(/upload my ID photo/i);
+      const logs = await readFile(path.join(workspace.dir, "browser-server.log"), "utf8");
+      const sensitive = [env.ACCOUNT_PHOTO_KEY!, JSON.parse(submitted).step, ...reviewed, ...mismatched];
+      assert(!sensitive.some(value => logs.includes(value.slice(0, 64))), "sensitive data leaked to logs");
+    }
     await page.goto(base + "/dashboard");
     await expect(page.locator("h1")).toBeVisible();
     await expect(panel).toHaveCount(0);

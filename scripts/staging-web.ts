@@ -2,6 +2,7 @@ import { createServer, request } from "node:http";
 import { access, constants } from "node:fs/promises";
 import { join } from "node:path";
 import next from "next";
+import { photoKey, purgeExpiredPhotos } from "../lib/identity/account-photos";
 import { verificationReady } from "./staging-verify";
 import { globalChatEnabled } from "../lib/chat/config";
 import { stagingIngress } from "./staging-ingress";
@@ -35,6 +36,14 @@ async function start() {
   await access("storage/listings", constants.W_OK | constants.R_OK);
   await verificationReady();
   console.log("Staging database, restricted role, private media volume, meetup settings and first sign-in face comparison ready.");
+  if (photoKey()) console.log("Private matched photo storage ready.");
+  // The startup pass catches up after sleep. No additional worker service.
+  setInterval(async () => {
+    try {
+      const { prisma } = await import("../lib/prisma");
+      await purgeExpiredPhotos(prisma);
+    } catch { console.error("Private photo cleanup will retry."); }
+  }, 3600_000).unref();
   const app = next({ dev: false, hostname: "0.0.0.0", port });
   const handle = app.getRequestHandler();
   const serve = stagingIngress(async (req, res) => { await handle(req, res); });

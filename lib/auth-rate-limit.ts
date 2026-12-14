@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 const windowMs = 15 * 60 * 1000;
 export async function authenticationLimit(
-  action: "login" | "register",
+  action: "login" | "register" | "photo",
   email: string,
 ): Promise<Response | null> {
   const now = new Date(),
@@ -14,7 +14,7 @@ export async function authenticationLimit(
   const permitted = await prisma.$transaction(async (tx) => {
     await tx.authRateLimit.deleteMany({ where: { expiresAt: { lte: now } } });
     const rows = await tx.$queryRaw<Array<{ attempts: number }>>`INSERT INTO "AuthRateLimit" (key,attempts,"expiresAt") VALUES (${key},1,${expiresAt}) ON CONFLICT (key) DO UPDATE SET attempts="AuthRateLimit".attempts+1 RETURNING attempts`;
-    return rows[0].attempts <= (action === "login" ? 10 : 5);
+    return rows[0].attempts <= (action === "register" ? 5 : 10);
   });
   return permitted
     ? null

@@ -149,6 +149,22 @@ export async function installStagingAccess(client: Client) {
         "PasswordRecoveryRequest" TO ${stagingRole};
       GRANT SELECT,INSERT,UPDATE,DELETE ON "AuthRateLimit","ChatRateLimit","PasswordRecovery" TO ${stagingRole};
       GRANT SELECT,INSERT("userId"),UPDATE("completedAt") ON "PhotoOnboarding" TO ${stagingRole};
+      -- The web process may confirm a receipt but never fetch either photo.
+      REVOKE ALL ON "AccountPhotoPair" FROM ${stagingRole};
+      GRANT INSERT, SELECT("userId","receipt","expiresAt"), DELETE ON "AccountPhotoPair" TO ${stagingRole};
+      ALTER TABLE "AccountPhotoPair" ENABLE ROW LEVEL SECURITY;
+      DROP POLICY IF EXISTS photo_receipt ON "AccountPhotoPair";
+      DROP POLICY IF EXISTS photo_store ON "AccountPhotoPair";
+      DROP POLICY IF EXISTS photo_expire ON "AccountPhotoPair";
+      CREATE POLICY photo_receipt ON "AccountPhotoPair" FOR SELECT TO ${stagingRole} USING (true);
+      CREATE POLICY photo_store ON "AccountPhotoPair" FOR INSERT TO ${stagingRole}
+        WITH CHECK ("savedAt" BETWEEN now() - interval '1 minute' AND now() + interval '1 minute'
+          AND EXISTS (SELECT FROM "User" u WHERE u.id="AccountPhotoPair"."userId"
+            AND u.role='USER' AND u."accountStatus"='ACTIVE'
+            AND NOT EXISTS (SELECT FROM "StaffAccountAssociation" s WHERE s."userId"=u.id)
+            AND NOT EXISTS (SELECT FROM "ChatReviewer" r WHERE r."userId"=u.id)));
+      CREATE POLICY photo_expire ON "AccountPhotoPair" FOR DELETE TO ${stagingRole}
+        USING ("expiresAt" <= now());
       GRANT SELECT,INSERT(name,email,"passwordHash",role,"accountStatus","verificationStatus","createdAt","updatedAt","identityVerified"),
         UPDATE(name,"passwordHash","accountStatus","updatedAt") ON "User" TO ${stagingRole};
       GRANT SELECT,DELETE,INSERT("ownerId",title,description,category,"categoryDetails",price,deposit,condition,status,"adminRestricted","createdAt","updatedAt"),
