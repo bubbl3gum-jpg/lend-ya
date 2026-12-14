@@ -8,7 +8,7 @@ export async function ProfessorOnboarding({ step }: { step: string }) {
   const zh = locale === "zh-TW";
   return (
     <LocaleProvider initialLocale={locale}>
-      <main className="mx-auto grid max-w-3xl gap-5 px-5 py-10">
+      <main className="mx-auto grid max-w-5xl gap-4 px-4 py-6 sm:px-6">
         <div className="flex items-center justify-between gap-4">
           <p className="text-sm font-semibold text-brand">{zh ? "首次登入" : "First sign-in"}</p>
           <LogoutButton />

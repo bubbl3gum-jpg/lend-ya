@@ -40,15 +40,7 @@ export function captureReferenceFrame(video: HTMLVideoElement) {
 export function cropFrame(source: HTMLCanvasElement | HTMLVideoElement, rect: FrameRect) {
   const { canvas, context } = makeCanvas(rect.w, rect.h);
   try {
-    if ("videoWidth" in source) {
-      // Live feedback needs only the ID region of the object-cover preview.
-      const scale = Math.min(source.videoWidth / 800, source.videoHeight / 600);
-      const x = (source.videoWidth - 800 * scale) / 2 + rect.x * scale;
-      const y = (source.videoHeight - 600 * scale) / 2 + rect.y * scale;
-      context.drawImage(source, x, y, rect.w * scale, rect.h * scale, 0, 0, rect.w, rect.h);
-    } else {
-      drawCrop(context, source, rect, 0, 0, rect.w, rect.h);
-    }
+    drawCrop(context, source, rect, 0, 0, rect.w, rect.h);
     return canvas;
   } catch (error) {
     clearFrame(canvas);
@@ -56,14 +48,22 @@ export function cropFrame(source: HTMLCanvasElement | HTMLVideoElement, rect: Fr
   }
 }
 
-function drawCrop(context: CanvasRenderingContext2D, source: HTMLCanvasElement, rect: FrameRect,
+function drawCrop(context: CanvasRenderingContext2D, source: HTMLCanvasElement | HTMLVideoElement, rect: FrameRect,
   x: number, y: number, w: number, h: number) {
+  if ("videoWidth" in source) {
+    // Match the unmirrored object-cover preview without copying the full frame.
+    const scale = Math.min(source.videoWidth / 800, source.videoHeight / 600);
+    const sx = (source.videoWidth - 800 * scale) / 2 + rect.x * scale;
+    const sy = (source.videoHeight - 600 * scale) / 2 + rect.y * scale;
+    context.drawImage(source, sx, sy, rect.w * scale, rect.h * scale, x, y, w, h);
+    return;
+  }
   const sx = source.width / 800, sy = source.height / 600;
   context.drawImage(source, rect.x * sx, rect.y * sy, rect.w * sx, rect.h * sy, x, y, w, h);
 }
 
 // Search the entire document for the portrait. Letterbox it to preserve face geometry.
-export function portraitPixels(source: HTMLCanvasElement, rect: FrameRect) {
+export function portraitPixels(source: HTMLCanvasElement | HTMLVideoElement, rect: FrameRect) {
   const side = 640;
   const { canvas, context } = makeCanvas(side, side);
   try {

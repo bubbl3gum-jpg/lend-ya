@@ -20,16 +20,37 @@ Use your saved **professor** resume command to keep your existing accounts and b
 
 New owners and renters see this step at first sign-in on the configured app. An existing participant can open **Account → Face comparison & trust → Start face comparison**. The screens below are from Chromium using fictional camera inputs. You do not need to make or print a card.
 
-1. Select Taiwan National ID, Alien Resident Certificate (ARC), passport or student ID. Choose vertical for a portrait-format student ID. Review the privacy notice, give consent and open the camera.
-2. Fit the entire front or passport photo page in the first guide. A small margin is fine. Keep the portrait upright. Remove glare and retry if the camera cannot find a single clear portrait.
-3. Open the selfie camera. Put your face in the left guide and hold the same ID in the right one. When you see **ID lined up. Hold it steady.**, select **Start movement challenge**. Move your head in the arrow’s direction, keep the ID still and select **Capture movement**.
-4. Check both shots. Retake either or choose **Compare faces**. After a successful first sign-in comparison select **Continue**. Try signing in again to confirm the one-time prompt is gone.
+A green check means the position looks right. You still press each button yourself. Keep an eye on the message beside the camera or just below it on a narrow screen.
 
-![Choose an existing identity document](choose-id.png)
+Select your document type, choose vertical for a portrait-format student ID, review the privacy notice and open the camera.
 
-![Live positioning hint below the preview with a slightly tilted fictional student ID](movement.png)
+![Choose an existing photo ID](choose-id.png)
 
-If the ID looks too large, move just the ID a little farther from the camera. Keep the portrait visible and tilt the card slightly to avoid glare. You can adjust it with the selfie camera still open. The hint checks the position of the ID. The app checks each photo again when you click, then compares faces only after you review both shots.
+### 1. Photograph your ID
+
+Hold up just the front of the card or the photo page of your passport. Keep all four corners visible and tilt the document slightly if there’s glare. When you see **Portrait in view**, check the text is clear and press **Take ID photo**. If the preview is blurry, retake it before continuing.
+
+![The camera finds a fictional student ID portrait](card-guide.png)
+
+### 2. Take the selfie
+
+Open the selfie camera. Look straight ahead in the left box and hold the same ID in the right box, photo facing the camera. If its edges are cut off, move just the ID a little farther away. Wait for **ID lined up · Face centered**. Press **Start movement challenge** to take the selfie.
+
+![Separate green ticks on the face and ID guides](selfie-guide.png)
+
+### 3. Follow the arrow
+
+Keep the ID still. Lean sideways a little while looking straight ahead. Watch which way your face moves **on screen**. If it moves away from the arrow, lean the other way.
+
+![Direction to move in the preview](move-guide.png)
+
+When the arrow becomes a tick, hold still and press **Capture movement**. If you started too far off center, choose **Restart selfie** to try again with the same ID photo.
+
+![The hold prompt when the movement is far enough](movement.png)
+
+### 4. Review the photos
+
+Check your face and both views of the printed portrait. Retake either shot or press **Compare faces**. After a successful first sign-in comparison select **Continue**.
 
 ![Review and retake either capture](photo-review.png)
 

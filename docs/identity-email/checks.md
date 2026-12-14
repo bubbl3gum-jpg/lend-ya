@@ -45,3 +45,19 @@ A synthetic horizontal student ID filled 86% of the first guide, then 122% of th
 | `npm run typecheck`, `npm run lint`, `npm run test:unit` | Type check and lint passed. 245 unit tests passed. |
 
 All camera inputs were fictional. The [live guidance screenshot](movement.png) comes from the handheld case. Real webcam focus, glare, image quality and document variations remain hardware checks. No identity images or data were used from a tester. The first preview crop test used an inline helper transformed by the TypeScript runner into a missing browser symbol (`__name`). Reading each pixel directly fixed the test before the passing rerun.
+
+## Live guidance follow-up
+
+Starting from `ebe654fc96fd43cf4abceabfc4fdbe3aed855e0b`, the live guide now separates ID positioning, face centering and movement distance. Screen direction follows the unmirrored preview. Users choose when to capture each frame. Restarting the selfie discards the starting pose and arrow, keeps the earlier ID photo and requires a new movement challenge. No new dependency, account permission, persistent data or schema change.
+
+| Command | Result |
+| --- | --- |
+| `CHROMIUM_PATH=/usr/bin/chromium npm run test:practice-model` | 29 passed including the enclosing test. The 19 new cases exercise position messages, off-center starts, both movement directions, missing and multiple faces, invalid requests and a single detector load without SFace in the preview session. |
+| `npm run test:local-face-practice` | 2 passed. Existing and new account flows checked the separate ID and face cues, missing face with an aligned ID, missing ID, restart, interruption, detector failure, comparison mismatch, stationary movement and successful completion. Assertions check no unexpected requests, stored photos or change to verification. |
+| `npm run test:identity` and `npm run test:identity-production` | 3 passed in each. Includes the production build on an isolated database, camera retry and disposal, plus Traditional Chinese position and capture instructions on a 390 × 844 viewport. |
+| `node_modules/.bin/tsx --test --test-concurrency=1 tests/document-continuity.test.ts tests/practice-camera-frames.test.ts` | 2 passed. |
+| `npm run typecheck`, `npm run lint`, `npm run test:unit` | Type checking and lint passed. 245 unit tests passed. |
+
+During model test development the 150% crop of a synthetic portrait no longer had detectable landmarks. The test now checks both that missing-face result and the oversized but detectable 135% crop. No model threshold changed. Visual review caught a movement instruction that could persist after reaching the target. The final screen asks the user to hold still, with a regression assertion for the transition.
+
+The [walkthrough](README.md) uses screenshots from the running app with fictional documents and synthetic webcam inputs. Local inference was exercised in Linux Chromium. This does not test a physical Mac camera, real-world lighting, actual ID validity or spoof resistance.

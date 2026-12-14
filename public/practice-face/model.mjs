@@ -118,15 +118,23 @@ export function similar(a, b) {
   const cosine = dot / Math.sqrt(aa * bb);
   return Number.isFinite(cosine) && cosine >= cosineCutoff;
 }
-export async function extract(image, detector, recognizer, ort) {
-  const canvas = squareCanvas(detectorSize);
-  canvas.drawImage(inputCanvas(image), 0, 0, detectorSize, detectorSize);
-  const data = planar(canvas.getImageData(0, 0, detectorSize, detectorSize), true);
+// Share the exact same YuNet decoding and evidence bounds with camera hints.
+// A preview never aligns the face or extracts an SFace embedding.
+async function detect(image, detector, ort) {
+  const data = planar(image, true);
   const input = new ort.Tensor("float32", data, [1, 3, detectorSize, detectorSize]);
-  const output = await detector.run({ input });
-  const faces = decode(output);
-  input.dispose();
-  Object.values(output).forEach((tensor) => tensor.dispose());
+  let output, faces;
+  try {
+    output = await detector.run({ input });
+    faces = decode(output);
+  } finally {
+    data.fill(0);
+    input.dispose();
+    for (const tensor of Object.values(output ?? {})) {
+      tensor.data.fill(0);
+      tensor.dispose();
+    }
+  }
   if (faces.length !== 1) return { issue: faces.length ? "multiple" : "retake" };
   const face = faces[0];
   // A tiny portrait or landmarks cut off at the crop edge are unsuitable evidence.
@@ -136,6 +144,46 @@ export async function extract(image, detector, recognizer, ort) {
   ) {
     return { issue: "retake" };
   }
+  return {
+    face,
+    width: face.w / detectorSize,
+    height: face.h / detectorSize,
+    center: (face.x + face.w / 2) / detectorSize,
+  };
+}
+
+function oversizedPortrait(result) {
+  return result.width > 0.59 || result.height > 0.73;
+}
+function centered(result) {
+  return Math.abs(result.center - 0.5) <= 0.15;
+}
+function moved(a, b, direction) {
+  return (b.center - a.center) * (direction === "left" ? -1 : 1) >= 0.12;
+}
+
+// Only position feedback. A well-framed face may still fail the actual comparison.
+export async function guide({ step, images, direction }, detector, ort) {
+  for (const image of images) {
+    if (!(image instanceof ImageData) || image.width !== detectorSize || image.height !== detectorSize)
+      return "unavailable";
+  }
+  const initial = await detect(images[0], detector, ort);
+  if (step === "movement" && (initial.issue || !centered(initial))) return "recenter";
+  const current = step === "movement" ? await detect(images[1], detector, ort) : initial;
+  if (current.issue) return current.issue === "multiple" ? "multiple" : "missing";
+  if (step === "card") return oversizedPortrait(current) ? "too-close" : "ready";
+  if (step === "movement") return moved(initial, current, direction) ? "ready" : "move";
+  if (centered(current)) return "ready";
+  return current.center > 0.5 ? "center-left" : "center-right";
+}
+
+export async function extract(image, detector, recognizer, ort) {
+  const canvas = squareCanvas(detectorSize);
+  canvas.drawImage(inputCanvas(image), 0, 0, detectorSize, detectorSize);
+  const pixels = canvas.getImageData(0, 0, detectorSize, detectorSize);
+  const { issue, face, width, height, center } = await detect(pixels, detector, ort);
+  if (issue) return { issue };
   const normalized = align(face, canvas.canvas);
   if (!normalized) return { issue: "retake" };
   const sample = new ort.Tensor("float32", planar(normalized, false), [1, 3, 112, 112]);
@@ -145,7 +193,7 @@ export async function extract(image, detector, recognizer, ort) {
   sample.dispose();
   if (!feature.length || feature.some((v) => !Number.isFinite(v)) || !feature.some((v) => v !== 0))
     return { issue: "retake" };
-  return { feature, width: face.w / detectorSize, height: face.h / detectorSize, center: (face.x + face.w / 2) / detectorSize };
+  return { feature, width, height, center };
 }
 export async function evaluate(request, detector, recognizer, ort) {
   const features = [];
@@ -159,13 +207,11 @@ export async function evaluate(request, detector, recognizer, ort) {
       features.push(result);
       // A close-up of a person's face filling the page is not a framed ID.
       if (request.mode === "document")
-        return result.width > 0.59 || result.height > 0.73 ? "retake-card" : "portrait";
-
+        return oversizedPortrait(result) ? "retake-card" : "portrait";
     }
     const [a, b, held] = features;
     if (request.mode === "challenge") {
-      const movement = (b.center - a.center) * (request.direction === "left" ? -1 : 1);
-      return Math.abs(a.center - 0.5) <= 0.15 && movement >= 0.12 && similar(a.feature, b.feature)
+      return centered(a) && moved(a, b, request.direction) && similar(a.feature, b.feature)
         ? "moved"
         : "retry";
     }

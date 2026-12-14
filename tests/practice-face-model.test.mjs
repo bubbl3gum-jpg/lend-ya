@@ -24,6 +24,7 @@ test("local WASM models compare original synthetic avatars and evaluate directio
     ]),
   ]);
   const unexpected = [];
+  const modelRequests = [];
   const server = createServer(async (req, res) => {
     if (req.method === "GET" && req.url === "/") {
       res.writeHead(200, { "content-type": "text/html" });
@@ -36,6 +37,7 @@ test("local WASM models compare original synthetic avatars and evaluate directio
       res.writeHead(404).end();
       return;
     }
+    if (req.url.endsWith(".onnx")) modelRequests.push(req.url);
     const type = {
       ".wasm": "application/wasm",
       ".mjs": "application/javascript",
@@ -69,25 +71,30 @@ test("local WASM models compare original synthetic avatars and evaluate directio
     await route.abort();
   });
   await page.goto(origin);
-  const run = (mode, names, direction) =>
+  const run = (mode, names, direction, step, preview) =>
     page.evaluate(
-      async ({ mode, names, direction }) => {
+      async ({ mode, names, direction, step, preview }) => {
+        const side = preview ? 640 : 320;
         const images = [];
         for (const name of names) {
-          const ctx = new OffscreenCanvas(320, 320).getContext("2d");
+          const ctx = new OffscreenCanvas(side, side).getContext("2d");
           if (name !== "empty") {
-            const img = await createImageBitmap(
-              await (await fetch("/fixtures/" + (name === "two" ? "a-front" : name))).blob(),
-            );
+            const file = ["two", "close", "cropped"].includes(name) ? "a-front" : name;
+            const img = await createImageBitmap(await (await fetch("/fixtures/" + file)).blob());
             if (name === "two") {
-              ctx.drawImage(img, 0, 70, 160, 160);
-              ctx.drawImage(img, 160, 70, 160, 160);
-            } else ctx.drawImage(img, 0, 0, 320, 320);
+              ctx.drawImage(img, 0, side * 70 / 320, side / 2, side / 2);
+              ctx.drawImage(img, side / 2, side * 70 / 320, side / 2, side / 2);
+            } else if (name === "close" || name === "cropped") {
+              // Keep all landmarks for the close-up. A larger crop loses the face.
+              const width = side * (name === "close" ? 1.35 : 1.5);
+              const margin = (side - width) / 2;
+              ctx.drawImage(img, margin, margin, width, width);
+            } else ctx.drawImage(img, 0, 0, side, side);
             img.close();
           }
-          images.push(ctx.getImageData(0, 0, 320, 320));
+          images.push(ctx.getImageData(0, 0, side, side));
         }
-        const w = new Worker("/practice-face/worker.mjs", { type: "module" });
+        const w = preview ?? new Worker("/practice-face/worker.mjs", { type: "module" });
         try {
           return await new Promise((resolve, reject) => {
             const timeout = setTimeout(() => reject(Error("Worker timed out")), 60_000);
@@ -99,14 +106,48 @@ test("local WASM models compare original synthetic avatars and evaluate directio
               clearTimeout(timeout);
               resolve(e.data);
             };
-            w.postMessage({ mode, images, direction });
+            w.postMessage({ mode, images, direction, step });
           });
         } finally {
-          w.terminate();
+          if (!preview) w.terminate();
         }
       },
-      { mode, names, direction },
+      { mode, names, direction, step, preview },
     );
+  // One long-lived session serving consecutive previews, with no SFace model.
+  const preview = await page.evaluateHandle(
+    () => new Worker("/practice-face/worker.mjs", { type: "module" }),
+  );
+  const hints = [
+    ["card portrait", "card", ["a-front"], undefined, "ready"],
+    ["oversized portrait", "card", ["close"], undefined, "too-close"],
+    ["cropped card", "card", ["cropped"], undefined, "missing"],
+    ["missing portrait", "card", ["empty"], undefined, "missing"],
+    ["single centered face", "selfie", ["a-selfie"], undefined, "ready"],
+    ["face too far left", "selfie", ["a-left"], undefined, "center-right"],
+    ["face too far right", "selfie", ["a-right"], undefined, "center-left"],
+    ["no face", "selfie", ["empty"], undefined, "missing"],
+    ["two faces", "selfie", ["two"], undefined, "multiple"],
+    ["move left", "movement", ["a-front", "a-left"], "left", "ready"],
+    ["move right", "movement", ["a-front", "a-right"], "right", "ready"],
+    ["stationary", "movement", ["a-front", "a-front"], "left", "move"],
+    ["opposite direction", "movement", ["a-front", "a-left"], "right", "move"],
+    ["face left frame", "movement", ["a-front", "empty"], "right", "missing"],
+    ["bad starting position", "movement", ["a-left", "a-right"], "right", "recenter"],
+    ["missing starting face", "movement", ["empty", "a-right"], "right", "recenter"],
+    ["missing direction", "movement", ["a-front", "a-right"], undefined, "unavailable"],
+    ["incomplete movement", "movement", ["a-front"], "left", "unavailable"],
+    ["unknown step", "other", ["a-front"], undefined, "unavailable"],
+  ];
+  for (const [name, step, images, direction, expected] of hints) {
+    await t.test("preview: " + name, async () => {
+      assert.equal(await run("guide", images, direction, step, preview), expected);
+    });
+  }
+  await preview.evaluate((worker) => worker.terminate());
+  await preview.dispose();
+  assert.deepEqual(modelRequests, ["/practice-face/assets/detector.onnx"]);
+
   const cases = [
     [
       "same rendered character across independent pose and light",

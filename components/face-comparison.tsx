@@ -7,19 +7,13 @@ import { documentInFrame } from "@/lib/identity/document-continuity";
 import { comparisonText } from "@/lib/i18n/face-comparison";
 import {
   captureReferenceFrame, clearFrame, cropFrame, faceRect, guides, photoDocuments,
-  portraitPixels, type FrameRect, type PhotoDocument,
+  portraitPixels, type PhotoDocument,
 } from "@/lib/identity/practice-camera-frames";
 
 type Stage = "idle" | "consent" | "card" | "selfie-ready" | "selfie" | "review" | "complete";
 type Direction = "left" | "right";
 type Feedback = keyof ReturnType<typeof comparisonText>;
 
-function CameraGuide({ rect, label }: { rect: FrameRect; label?: string }) {
-  return <span aria-hidden="true" className="pointer-events-none absolute rounded border-2 border-white outline outline-1 outline-black"
-    style={{ left: `${rect.x / 8}%`, top: `${rect.y / 6}%`, width: `${rect.w / 8}%`, height: `${rect.h / 6}%` }}>
-    {label && <span className="absolute bottom-full left-0 whitespace-nowrap rounded-sm bg-black px-1 text-xs text-white">{label}</span>}
-  </span>;
-}
 function PhotoPreview({ frame, label }: { frame: RefObject<HTMLCanvasElement | null>; label: string }) {
   const dest = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -109,10 +103,25 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
 
   // The hint never authorizes a capture. Recheck the actual frames on every click.
   const checkFraming = useCallback((video: HTMLVideoElement) => {
-    const aligned = !!card.current && !!kind && inFrame(card.current, video, guides(kind, vertical));
+    if (!kind) return false;
+    const rects = guides(kind, vertical);
+    if (stage === "card") {
+      const crop = cropFrame(video, rects.card);
+      try { return documentInFrame(crop); }
+      finally { clearFrame(crop); }
+    }
+    const aligned = !!card.current && inFrame(card.current, video, rects);
     if (aligned) setFeedback(previous => previous === "sameCardRetry" ? null : previous);
     return aligned;
-  }, [kind, vertical]);
+  }, [kind, vertical, stage]);
+
+  const previewPixels = useCallback((video: HTMLVideoElement) => {
+    if (stage === "card" && kind) return [portraitPixels(video, guides(kind, vertical).card)];
+    if (!direction || !center.current) return [portraitPixels(video, faceRect)];
+    const before = portraitPixels(center.current, faceRect);
+    try { return [before, portraitPixels(video, faceRect)]; }
+    catch (error) { releasePixels(before); throw error; }
+  }, [stage, kind, vertical, direction]);
 
   function beginCapture(next: "card" | "selfie") {
     interrupt();
@@ -170,11 +179,13 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
         return;
       }
       setBusy("motionBusy");
-      const before = portraitPixels(center.current, faceRect);
-      const after = portraitPixels(frame, faceRect);
+      const inputs: ImageData[] = [];
       let observed;
-      try { observed = await evaluatePracticeChallenge(before, after, direction, controller.signal); }
-      finally { releasePixels(before); releasePixels(after); }
+      try {
+        inputs.push(portraitPixels(center.current, faceRect));
+        inputs.push(portraitPixels(frame, faceRect));
+        observed = await evaluatePracticeChallenge(inputs[0], inputs[1], direction, controller.signal);
+      } finally { inputs.forEach(releasePixels); }
       if (!current()) return;
       if (observed !== "moved") { interrupt(); setFeedback("motionRetry"); return; }
       // Compare and display the front-facing selfie. The movement frame is discarded.
@@ -219,13 +230,22 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
     }
   }
 
-  const step = stage === "review" ? 3 : stage === "selfie" || stage === "selfie-ready" ? 2 : 1;
+  const step = stage === "review" ? 4 : direction ? 3 : stage === "selfie" || stage === "selfie-ready" ? 2 : 1;
+  const title = stage === "complete" ? t.done : stage === "card" ? t.cardTitle : stage === "selfie-ready" ? t.cardCaptured :
+    stage === "selfie" ? direction ? t.moveTitle : t.selfieTitle : stage === "review" ? t.reviewTitle : t.title;
+  const usingCamera = stage === "card" || stage === "selfie";
   return <section data-testid="face-comparison" lang={locale} aria-labelledby="face-check-title"
-    className="context-panel mb-6 grid min-w-0 gap-4">
-    {stage !== "idle" && stage !== "complete" && <p className="kicker" aria-live="polite">
-      {step} / 3 · {step === 3 ? t.compare : step === 2 ? t.selfie : kind ? t[kind] : t.card}
-    </p>}
-    <h2 id="face-check-title" className="section-title">{stage === "complete" ? t.done : t.title}</h2>
+    className="context-panel @container mb-6 grid min-w-0 gap-4">
+    {stage !== "idle" && stage !== "complete" &&
+      <ol className="grid grid-cols-4 gap-2" aria-label={t.steps}>
+        {[t.stepId, t.stepSelfie, t.stepMove, t.stepReview].map((label, index) =>
+          <li key={label} aria-current={index + 1 === step ? "step" : undefined}
+            className={"border-t-[3px] pt-1.5 text-xs @min-[28rem]:text-sm " +
+              (index + 1 === step ? "border-brand font-bold text-brand" : index < step ? "border-brand text-brand" : "border-line text-muted")}>
+            <span aria-hidden="true">{index + 1 < step ? "✓" : index + 1} </span>{label}
+          </li>)}
+      </ol>}
+    <h2 id="face-check-title" className="section-title" aria-live="polite">{title}</h2>
     {stage === "idle" && <>
       <p>{t.intro}</p>
       <p className="text-sm text-[var(--muted-ink)]">{t.limits}</p>
@@ -263,25 +283,20 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
         disabled={!kind || !consent} onClick={() => beginCapture("card")}>{t.cardOpen}</button>
     </>}
     {stage === "selfie-ready" && <>
+      <p>{t.nextSelfie}</p>
       <div className="max-w-sm"><PhotoPreview frame={card} label={t.card} /></div>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="action-primary" onClick={() => beginCapture("selfie")}>{t.selfieOpen}</button>
         <button type="button" className="action-secondary" onClick={() => beginCapture("card")}>{t.retakeCard}</button>
       </div>
     </>}
-    {(stage === "card" || stage === "selfie") && <div data-direction={direction ?? undefined}>
+    {usingCamera && <div data-direction={direction ?? undefined}>
       <LivePracticeCamera key={stage} shot={stage} onInterrupt={interrupt} cancel={cancelCapture} onCapture={capture}
-        checkFraming={stage === "selfie" ? checkFraming : undefined}
-        showHint={!feedback && !busy}
-        guide={stage === "card" ? (kind === "passport" ? t.passportGuide : t.cardGuide) : direction ? t[direction] : t.selfieGuide}
-        action={stage === "card" ? t.cardTake : direction ? t.move : t.neutral}>
-        {stage === "card" ? <CameraGuide rect={boxes.card} label={t.card} /> :
-          <><CameraGuide rect={faceRect} label={t.person} /><CameraGuide rect={boxes.held} label={t.held} />
-            {direction && <span aria-hidden="true" className="absolute bottom-3 left-1/4 -translate-x-1/2 rounded-full bg-black/80 px-4 text-3xl text-white">
-              {direction === "left" ? "←" : "→"}
-            </span>}
-          </>}
-      </LivePracticeCamera>
+        direction={direction} idBox={stage === "card" ? boxes.card : boxes.held}
+        checkFraming={checkFraming} pixels={previewPixels} restart={() => beginCapture("selfie")}
+        busy={busy && t[busy]} feedback={feedback && t[feedback]}
+        guide={stage === "card" ? (kind === "passport" ? t.passportGuide : t.cardGuide) : direction ? t.moveGuide : t.selfieGuide}
+        action={stage === "card" ? t.cardTake : direction ? t.move : t.neutral} />
     </div>}
     {stage === "review" && <>
       <p>{t.review}</p>
@@ -294,8 +309,8 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
         <button type="button" className="action-secondary" disabled={!!busy} onClick={() => beginCapture("selfie")}>{t.retakeSelfie}</button>
       </div>
     </>}
-    {busy && <p role="status">{t[busy]}</p>}
-    {feedback && <p className="font-medium text-danger" role="alert">{t[feedback]}</p>}
+    {!usingCamera && busy && <p role="status">{t[busy]}</p>}
+    {!usingCamera && feedback && <p className="font-medium text-danger" role="alert">{t[feedback]}</p>}
     {stage !== "idle" && stage !== "complete" && <button type="button" className="min-h-10 justify-self-start text-sm underline" onClick={() => leave("idle")}>{t.exit}</button>}
   </section>;
 }

@@ -246,3 +246,50 @@ test("ordinary account compares fresh camera portraits, can retry and loses all 
   assert.deepEqual(outboundWrites, []);
   assert.deepEqual(await authority(), before);
 });
+
+test("Traditional Chinese camera instructions follow the preview on a narrow screen", { timeout: 90000 }, async t => {
+  const base = process.env.TEST_BASE_URL!;
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const registration = await page.request.post(base + "/api/auth/register", {
+    headers: { Origin: base },
+    data: { name: "Camera guidance", email: randomUUID() + "@fixture.test", password: randomUUID() },
+  });
+  assert.equal(registration.status(), 201);
+  await page.context().addCookies([{ name: "hustlen_locale", value: "zh-TW", url: base }]);
+  await page.goto(base + "/account/verification");
+  await installSyntheticCamera(page);
+  const panel = page.getByTestId("face-comparison");
+  const hint = panel.getByTestId("camera-coach");
+  const btn = (name: string) => panel.getByRole("button", { name, exact: true });
+  const guidance = async (step: string, action: string, image: string) => {
+    await expect(panel.locator('li[aria-current="step"]')).toContainText(step);
+    await expect(hint).toHaveAttribute("data-state", "ready", { timeout: 15000 });
+    await expect(hint).toContainText(action);
+    await expect(btn(action)).toBeEnabled();
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await panel.screenshot({ path: path.join(process.env.MRT_TEST_ARTIFACT_DIR!, image + "-zh.png") });
+  };
+  await btn("開始人臉比對").click();
+  await panel.locator('input[value="arc"]').check();
+  await panel.getByLabel(/我同意/).check();
+  await paintCameraFrame(page, "arc", "a-front");
+  await btn("開啟相機").click();
+  await guidance("證件", "拍攝證件", "guide-id");
+  await btn("拍攝證件").click();
+  await expect(btn("開啟自拍相機").or(panel.getByRole("alert"))).toBeVisible({ timeout: 60000 });
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await paintCameraFrame(page, "arc", "a-front", "a-selfie");
+  await btn("開啟自拍相機").click();
+  await guidance("自拍", "開始動作檢查", "guide-selfie");
+  await btn("開始動作檢查").click();
+  await expect(hint).toHaveAttribute("data-state", "move", { timeout: 15000 });
+  const side = await panel.locator("[data-direction]").getAttribute("data-direction");
+  assert(side === "left" || side === "right");
+  await expect(hint).toContainText(side === "left" ? "左" : "右");
+  await paintCameraFrame(page, "arc", "a-front", side === "left" ? "a-left" : "a-right");
+  await guidance("移動", "拍下動作", "guide-move");
+  await btn("離開比對").click();
+  await expect.poll(() => retainedCaptures(page)).toEqual({ liveTracks: 0, imageUrls: 0 });
+});

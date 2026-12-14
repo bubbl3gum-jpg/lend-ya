@@ -1,21 +1,56 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocale } from "@/components/i18n/locale";
 import { comparisonText } from "@/lib/i18n/face-comparison";
 import { practiceText } from "@/lib/i18n/identity-practice";
 import { cameraFailureKind } from "@/lib/still-camera";
+import { faceRect, type FrameRect } from "@/lib/identity/practice-camera-frames";
+import { useCameraGuidance, type GuideSource } from "./use-camera-guidance";
 
-export function LivePracticeCamera({ shot, guide, action, children, onCapture, cancel, onInterrupt, checkFraming, showHint }: {
+type Words = ReturnType<typeof comparisonText>;
+type Hint = ReturnType<typeof useCameraGuidance>;
+
+function instruction(t: Words, { step, position, aligned }: Hint) {
+  const card = step === "card";
+  if (position === "multiple") return card ? t["multiple-card"] : t["multiple-selfie"];
+  if (position === "too-close") return t.tooClose;
+  if (position === "recenter") return t.recenter;
+  if (aligned === false) return card ? t.alignCard : t.adjust;
+  if (position === "unavailable") return t.manual;
+  if (position === "missing") return card ? t.missingCard : t.missingFace;
+  if (position === "center-left") return t.centerLeft;
+  if (position === "center-right") return t.centerRight;
+  if (position === "move" && (step === "left" || step === "right")) return t[step];
+  if (!aligned || position === "checking") return t.looking;
+  return card ? t.takeCard : step === "selfie" ? t.takeSelfie : t.takeMove;
+}
+
+function CameraGuide({ rect, label, good }: { rect: FrameRect; label: string; good: boolean }) {
+  return <span aria-hidden="true"
+    className={"pointer-events-none absolute rounded-lg border-2 outline outline-1 outline-black/80 " +
+      (good ? "border-emerald-300" : "border-white")}
+    style={{ left: rect.x / 8 + "%", top: rect.y / 6 + "%", width: rect.w / 8 + "%", height: rect.h / 6 + "%" }}>
+    <span className={"absolute -left-0.5 bottom-full whitespace-nowrap rounded-t px-1.5 text-xs font-semibold text-white " +
+      (good ? "bg-emerald-900" : "bg-black/90")}>{good && "✓ "}{label}</span>
+  </span>;
+}
+
+export function LivePracticeCamera({ shot, guide, action, onCapture, cancel, onInterrupt, checkFraming, pixels,
+  direction, idBox, busy, feedback, restart }: {
   shot: "card" | "selfie";
   guide: string;
   action: string;
-  children?: ReactNode;
+  direction: "left" | "right" | null;
+  idBox: FrameRect;
+  busy: string | null;
+  feedback: string | null;
+  restart: () => void;
   onCapture: (video: HTMLVideoElement, active: () => boolean) => void | Promise<void>;
   cancel: () => void;
-  onInterrupt?: () => void;
-  checkFraming?: (video: HTMLVideoElement) => boolean;
-  showHint: boolean;
+  onInterrupt: () => void;
+  checkFraming: GuideSource["aligned"];
+  pixels: GuideSource["pixels"];
 }) {
   const { locale } = useLocale();
   const t = practiceText(locale);
@@ -25,7 +60,18 @@ export function LivePracticeCamera({ shot, guide, action, children, onCapture, c
   const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [aligned, setAligned] = useState<boolean | null>(null);
+  const hint = useCameraGuidance(preview, ready && !saving, direction ?? shot, checkFraming, pixels);
+  const positioned = hint.position === "ready";
+  // Further movement cannot repair a missing or off-center starting selfie.
+  const needsRestart = !!direction && hint.position === "recenter";
+  const linedUp = positioned && hint.aligned;
+  const checking = hint.position === "checking" && hint.aligned !== false;
+  let title = hints.adjustTitle;
+  if (needsRestart) title = hints.restart;
+  else if (checking) title = hints.looking;
+  else if (hint.aligned && hint.position === "unavailable") title = hints.manualTitle;
+  else if (hint.aligned && hint.position === "move") title = direction === "left" ? hints.moveLeft : hints.moveRight;
+  else if (linedUp) title = shot === "card" ? hints.readyCard : direction ? hints.readyMove : hints.readySelfie;
   const [error, setError] = useState<ReturnType<typeof cameraFailureKind> | "captureFailed" | null>(null);
 
   useEffect(() => {
@@ -37,7 +83,7 @@ export function LivePracticeCamera({ shot, guide, action, children, onCapture, c
         stop();
         setReady(false);
         setError("unavailable");
-        onInterrupt?.();
+        onInterrupt();
       }
     };
     function stop() {
@@ -82,22 +128,6 @@ export function LivePracticeCamera({ shot, guide, action, children, onCapture, c
     };
   }, [shot, attempt, onInterrupt]);
 
-  useEffect(() => {
-    if (!ready || saving || !checkFraming) return;
-    const video = preview.current!;
-    const current = generation.current;
-    const timer = window.setInterval(() => {
-      if (document.hidden || generation.current !== current || video.readyState < video.HAVE_CURRENT_DATA) return;
-      try {
-        setAligned(checkFraming(video));
-      } catch {
-        // A frame can become unavailable during a camera interruption.
-        setAligned(null);
-      }
-    }, 350);
-    return () => window.clearInterval(timer);
-  }, [ready, saving, checkFraming]);
-
   async function capture() {
     if (!ready || saving || !preview.current) return;
     const current = generation.current;
@@ -112,29 +142,45 @@ export function LivePracticeCamera({ shot, guide, action, children, onCapture, c
     }
   }
 
-  return <div className="grid min-w-0 gap-3">
-    <p>{guide}</p>
-    <div className={error && !ready ? "hidden" : children ? "relative mx-auto aspect-[4/3] w-full max-w-[min(100%,68vh)] overflow-hidden rounded-xl bg-black" : ""}>
-      <video ref={preview} muted playsInline aria-label={t.camera}
-        className={children ? "block size-full object-cover" : "max-h-80 w-full rounded-xl bg-black object-contain"} />
-      {children}
+  return <div className="grid min-w-0 items-start gap-4 @min-[42rem]:grid-cols-[minmax(0,1.85fr)_minmax(15rem,1fr)] @min-[42rem]:gap-6">
+    <div className={error && !ready ? "hidden" : "relative mx-auto aspect-[4/3] w-full max-w-[min(100%,70vh)] overflow-hidden rounded-xl bg-black"}>
+      <video ref={preview} muted playsInline aria-label={t.camera} className="block size-full object-cover" />
+      <CameraGuide rect={idBox} label={shot === "card" ? hints.card : hints.held}
+        good={!!hint.aligned && (shot !== "card" || positioned)} />
+      {shot === "selfie" && <CameraGuide rect={faceRect} label={hints.person} good={positioned} />}
+      {direction && !busy && !needsRestart && <span aria-hidden="true"
+        className="absolute bottom-[3%] left-[27%] -translate-x-1/2 rounded-full bg-black/85 px-5 text-2xl font-bold text-white">
+        {positioned ? "✓" : direction === "left" ? "←" : "→"}
+      </span>}
     </div>
-    {checkFraming && ready && showHint && !error &&
-      <p role="status" className={aligned ? "font-semibold text-brand" : "text-[var(--muted-ink)]"}>
-        {aligned === null ? hints.aligning : aligned ? hints.aligned : hints.adjust}
-      </p>}
-    {error && <p role="alert" className="text-danger">{t[error]}</p>}
-    {!ready && !error && <p role="status">{t.opening}</p>}
-    <div className="flex flex-wrap gap-2">
+    <div className={"grid min-w-0 gap-3 " + (error && !ready ? "col-span-full" : "")}>
+      {!busy && !needsRestart && <p className="@min-[42rem]:min-h-[4.65em]">{direction && positioned ? hints.holdGuide : guide}</p>}
+      {error && <p role="alert" className="text-danger">{t[error]}</p>}
+      {!ready && !error && <p role="status">{t.opening}</p>}
+      {ready && !error && (busy
+        ? <p role="status" className="rounded-xl bg-surface p-4 font-semibold text-brand">{busy}</p>
+        : <div role="status" aria-atomic="true" data-testid="camera-coach"
+            data-state={!needsRestart && hint.aligned === false ? "adjust" : hint.position}
+            className="grid content-start gap-1 rounded-xl border border-line bg-surface p-3 text-sm @min-[42rem]:min-h-32">
+            <p className={"font-semibold " + (linedUp ? "text-brand" : "text-[var(--clay)]")}>
+              {shot === "selfie" && hint.aligned && <span className="text-brand">{hints.aligned} · </span>}
+              {title}
+            </p>
+            {!checking && <p>{instruction(hints, hint)}</p>}
+          </div>)}
+      {feedback && <p className="text-sm font-medium text-danger" role="alert">{feedback}</p>}
+      {ready && needsRestart && <button type="button" className="action-primary" onClick={restart}>{hints.restart}</button>}
       {ready
-        ? <button type="button" className="action-primary" onClick={capture} disabled={saving}>{action}</button>
+        ? !needsRestart && <button type="button" className="action-primary disabled:opacity-60" onClick={capture} disabled={saving}>{action}</button>
         : error && <button type="button" className="action-primary" onClick={() => {
           setError(null);
-          setAligned(null);
           setSaving(false);
           setAttempt(value => value + 1);
         }}>{t.retry}</button>}
-      <button type="button" className="action-secondary" onClick={cancel}>{t.cancelCamera}</button>
+      <div className="flex flex-wrap items-center justify-center gap-x-5 text-sm">
+        {direction && !saving && !needsRestart && <button type="button" className="min-h-10 underline" onClick={restart}>{hints.restart}</button>}
+        <button type="button" className="min-h-10 underline" onClick={cancel}>{t.cancelCamera}</button>
+      </div>
     </div>
   </div>;
 }

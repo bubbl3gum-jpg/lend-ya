@@ -1,31 +1,60 @@
-import { evaluate } from "./model.mjs";
+import { evaluate, guide } from "./model.mjs";
 
-// Models and WASM are static, same-origin assets. The only outbound worker message
-// is a categorical result. Per-attempt termination discards the entire WASM heap.
+// Models and WASM are static, same-origin assets. The preview worker keeps one
+// detector for its camera session. The client terminates each evaluation worker.
+async function initialize() {
+  const base = new URL("./assets/", import.meta.url);
+  const ort = await import(new URL("ort.wasm.min.mjs", base).href);
+  ort.env.logLevel = "fatal";
+  ort.env.wasm.numThreads = 1;
+  ort.env.wasm.proxy = false;
+  ort.env.wasm.wasmPaths = base.href;
+  const load = (name) =>
+    ort.InferenceSession.create(new URL(name, base).href, {
+      executionProviders: ["wasm"],
+      logSeverityLevel: 4,
+    });
+  return { ort, detector: await load("detector.onnx"), load };
+}
+
+function validRequest({ mode, step, direction, images }) {
+  if (!Array.isArray(images)) return false;
+  if (mode === "guide") {
+    if (step === "card" || step === "selfie") return images.length === 1;
+    if (step !== "movement") return false;
+  } else if (mode === "document") return images.length === 1;
+  else if (mode === "compare") return images.length === 3;
+  else if (mode !== "challenge") return false;
+  return ["left", "right"].includes(direction) && images.length === 2;
+}
+
+let session;
+let busy = false;
 self.onmessage = async ({ data }) => {
+  let result = "unavailable";
   try {
-    if (!self.isSecureContext) throw Error("Secure context required");
-    if (data.mode === "document") {
-      if (data.images.length !== 1) throw Error("Invalid document");
-    } else if (data.mode === "challenge") {
-      if (!["left", "right"].includes(data.direction) || data.images.length !== 2)
-        throw Error("Invalid input");
-    } else if (data.mode !== "compare" || data.images.length !== 3) throw Error("Invalid input");
-    const base = new URL("./assets/", import.meta.url);
-    const ort = await import(new URL("ort.wasm.min.mjs", base).href);
-    ort.env.logLevel = "fatal";
-    ort.env.wasm.numThreads = 1;
-    ort.env.wasm.proxy = false;
-    ort.env.wasm.wasmPaths = base.href;
-    const load = (name) =>
-      ort.InferenceSession.create(new URL(name, base).href, {
-        executionProviders: ["wasm"],
-        logSeverityLevel: 4,
-      });
-    const detector = await load("detector.onnx");
-    const recognizer = await load("recognizer.onnx");
-    self.postMessage(await evaluate(data, detector, recognizer, ort));
+    if (!self.isSecureContext || busy || !validRequest(data)) return;
+    busy = true;
+    try {
+      session ??= await initialize();
+      const { ort, detector, load } = session;
+      if (data.mode === "guide") {
+        result = await guide(data, detector, ort);
+      } else {
+        const recognizer = await load("recognizer.onnx");
+        result = await evaluate(data, detector, recognizer, ort);
+      }
+    } finally {
+      busy = false;
+    }
   } catch {
-    self.postMessage("unavailable");
+    result = "unavailable";
+  } finally {
+    if (Array.isArray(data?.images)) {
+      for (const image of data.images) {
+        if (image instanceof ImageData) image.data.fill(0);
+      }
+    }
+    self.postMessage(result);
   }
 };

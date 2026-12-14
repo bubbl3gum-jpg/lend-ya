@@ -118,6 +118,13 @@ for (const onboarding of [false, true]) test(onboarding
     assert.deepEqual(await panel.getByRole("alert").allTextContents(), [], kind + " camera result");
     await expect(button(next)).toBeVisible();
   };
+  const expectCoach = async (state: "ready" | "move" | "missing" | "recenter" | "center-right", instruction: string | RegExp, screenshot?: string) => {
+    const coach = panel.getByTestId("camera-coach");
+    await expect(coach).toBeVisible();
+    await expect(coach).toHaveAttribute("data-state", state, { timeout: 60000 });
+    await expect(coach).toContainText(instruction);
+    if (screenshot) await panel.screenshot({ path: path.join(workspace.dir, screenshot) });
+  };
   const begin = async (kind: PhotoDocument, horizontalStudent = false) => {
     await start.click();
     await expect(panel.getByRole("radio")).toHaveCount(4);
@@ -161,6 +168,7 @@ for (const onboarding of [false, true]) test(onboarding
     await button("Open camera").click();
     await expect(button("Take ID photo")).toBeEnabled();
     await presentFrame(page);
+    if (horizontalStudent) await expectCoach("ready", "Take ID photo", "card-guide.png");
     await button("Take ID photo").click();
     await modelResult("Open selfie camera", card);
     await paint("a-selfie");
@@ -168,16 +176,34 @@ for (const onboarding of [false, true]) test(onboarding
     await button("Open selfie camera").click();
     await expect(button("Start movement challenge")).toBeEnabled();
     await presentFrame(page);
-    const aligned = panel.getByRole("status").filter({ hasText: /ID lined up/ });
+    const aligned = panel.getByRole("status").filter({ hasText: /ID lined up/i });
     await expect(aligned).toBeVisible();
+    if (horizontalStudent) await expectCoach("ready", "Start movement challenge", "selfie-guide.png");
+    if (outcome === "unavailable") {
+      await expect(panel.getByTestId("camera-coach")).toContainText(/live hints unavailable/i, { timeout: 20000 });
+      await expect(button("Start movement challenge")).toBeEnabled();
+    }
     if (outcome === "interrupted") {
+      // The printed portrait is still visible when the participant leaves the frame.
+      await expectCoach("ready", "Start movement challenge");
+      await page.evaluate(() => {
+        const ctx = window.portraitTestCamera.canvas.getContext("2d")!;
+        ctx.fillStyle = "#363533";
+        ctx.fillRect(24, 80, 390, 390);
+      });
+      await presentFrame(page);
+      await expectCoach("missing", /face/i);
+      await expect(aligned).toBeVisible();
+      await expect(button("Start movement challenge")).toBeEnabled();
+      await paint("a-selfie");
+      await expectCoach("ready", "Start movement challenge");
       await page.evaluate(() => {
         const ctx = window.portraitTestCamera.canvas.getContext("2d")!;
         ctx.fillStyle = "#363533";
         ctx.fillRect(429, 190, 350, 220);
       });
       await presentFrame(page);
-      await expect(panel.getByRole("status")).toContainText(/move it back/i);
+      await expect(panel.getByRole("status").filter({ hasText: /move it back/i })).toBeVisible();
       await button("Start movement challenge").click();
       await expect(panel.getByRole("alert")).toContainText(/match the held ID/i);
       await expect(button("Capture movement")).toHaveCount(0);
@@ -185,9 +211,22 @@ for (const onboarding of [false, true]) test(onboarding
       await paint("a-selfie");
       await expect(aligned).toBeVisible();
       await expect(panel.getByRole("alert")).toHaveCount(0);
+      // Deliberately click too soon. An off-center starting image cannot
+      // be repaired by following the arrow from the wrong starting pose.
+      await paint("a-left");
+      await expectCoach("center-right", /right on screen/i);
     }
     await button("Start movement challenge").click();
     if (outcome === "interrupted") {
+      await expectCoach("recenter", /restart selfie/i);
+      await expect(button("Capture movement")).toHaveCount(0);
+      await expect(panel.getByText(/lean sideways/i)).toHaveCount(0);
+      await button("Restart selfie").click();
+      await paint("a-selfie");
+      await expect(button("Capture movement")).toHaveCount(0);
+      await expect(panel.locator("[data-direction]")).toHaveCount(0);
+      await expectCoach("ready", "Start movement challenge");
+      await button("Start movement challenge").click();
       await expect(button("Capture movement")).toBeVisible();
       await page.evaluate(() => {
         // A user-agent device disconnect fires ended. Calling stop() alone does not.
@@ -213,8 +252,13 @@ for (const onboarding of [false, true]) test(onboarding
     await expect(challenge).toBeVisible();
     const direction = await challenge.getAttribute("data-direction");
     assert(["left", "right"].includes(direction ?? ""), "visible movement challenge has a supported direction");
+    if (horizontalStudent) await expectCoach("move", direction === "left" ? /\bleft\b/i : /\bright\b/i, "move-guide.png");
     await paint(direction === "left" ? "a-left" : "a-right");
-    if (horizontalStudent) await panel.screenshot({ path: path.join(workspace.dir, "handheld-student.png") });
+    if (horizontalStudent) {
+      await expectCoach("ready", "Capture movement", "handheld-student.png");
+      await expect(panel.getByText(/Hold still. Keep facing the camera/)).toBeVisible();
+      await expect(panel.getByText(/lean sideways/i)).toHaveCount(0);
+    }
     if (outcome === "same") {
       // Only the generated character and fictional document appear here.
       await panel.screenshot({ path: path.join(workspace.dir, "movement.png") });
