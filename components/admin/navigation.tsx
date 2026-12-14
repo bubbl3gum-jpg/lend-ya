@@ -33,7 +33,15 @@ export const adminNavigationGroups = [
   },
 ];
 export const adminLinks = adminNavigationGroups.flatMap((group) => group.links);
-export function AdminNavigation({ passkeyPilot = false, syntheticBrief = false }: { passkeyPilot?: boolean; syntheticBrief?: boolean }) {
+export function AdminNavigation({
+  passkeyPilot = false,
+  syntheticBrief = false,
+  wallet = false,
+}: {
+  passkeyPilot?: boolean;
+  syntheticBrief?: boolean;
+  wallet?: boolean;
+}) {
   const pathname = usePathname();
   return (
     <nav aria-label="Administration" className="space-y-6">
@@ -43,8 +51,15 @@ export function AdminNavigation({ passkeyPilot = false, syntheticBrief = false }
             {group.label}
           </p>
           <ul className="space-y-1">
-            {(group.label === "System" && passkeyPilot
-              ? [{ href: "/admin/security", label: "Passkey pilot" }, ...group.links] : group.links).concat(group.label === "Community" && syntheticBrief ? [{ href: "/admin/ai-case-brief", label: "Case Brief · synthetic" }] : []).map((link) => {
+            {[
+              ...(group.label === "System" && passkeyPilot
+                ? [{ href: "/admin/security", label: "Passkey pilot" }] : []),
+              ...group.links,
+              ...(group.label === "Operations" && wallet
+                ? [{ href: "/admin/wallet", label: "Wallet" }] : []),
+              ...(group.label === "Community" && syntheticBrief
+                ? [{ href: "/admin/ai-case-brief", label: "Case Brief · synthetic" }] : []),
+            ].map((link) => {
               const active =
                 pathname === link.href ||
                 (link.href !== "/admin" &&

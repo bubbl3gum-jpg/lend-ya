@@ -39,7 +39,9 @@ The test environment used Linux, Node 24.19.0, npm 11.9.0, local PostgreSQL 17 a
 
 The final combined source used for type checking, lint, 239 unit checks and the production build was `77957303c7e32a04eb2a0f7e5f5c71f7e50ed142`. Evidence run IDs include populated upgrade `f5ead1ff313e7d6d79f63e8e`, local recovery `e99dc2e62f92b8635ca11756`, identity `83ac20f2d3aab3698a0bf52e`, rental browser `7eda15c93aca9e9f3d11b035`, full meetup `b3ccc880c80f0eb5cb33b54b` and focused camera `d0aeb5628f1122697b58143c`. Each run wrote evidence beneath its test checkout’s Git-ignored `.test-artifacts` directory.
 
-## Demo-credit status
+## Demo-credit status at the original handoff
+
+For the later Admin grant feature, see the [simulated wallet](simulated-wallet.md). The following describes the original demo.
 
 The booking system records the quoted fee and deposit. This candidate has no spendable demo-credit balance or escrow. Automatic approval review rejected creating the proposed ledger and granting the restricted app login access in a professor workspace. A separate wallet view was retained locally pending that decision. Neither a grant nor a booking debit, payout or refund is presented as implemented. The 1,000 → 200 → 700/300 fixture remains unverified. The existing Q111 boundary also calls for a distinct settlement decision for disputed funds. Neither a QR receipt nor an Admin case closure specifies that allocation.
 

@@ -14,11 +14,13 @@ const sections = [
 ] as const;
 
 export function AccountShell({
+  showWallet,
   header,
   children,
   initialTheme,
   initialLocale,
 }: {
+  showWallet: boolean;
   initialTheme: Appearance;
   initialLocale: Locale;
   header: React.ReactNode;
@@ -26,19 +28,24 @@ export function AccountShell({
 }) {
   return (
     <HeritageSurface initialTheme={initialTheme} initialLocale={initialLocale}>
-      <AccountShellContent header={header}>{children}</AccountShellContent>
+      <AccountShellContent header={header} showWallet={showWallet}>
+        {children}
+      </AccountShellContent>
     </HeritageSurface>
   );
 }
 function AccountShellContent({
+  showWallet,
   header,
   children,
 }: {
+  showWallet: boolean;
   header: React.ReactNode;
   children: React.ReactNode;
 }) {
   const { t } = useLocale();
   const pathname = usePathname();
+  const localized = ["/account", "/account/identity", "/account/wallet"].includes(pathname);
   return (
     <>
       <a className="catalogue-skip" href="#account-content">
@@ -58,26 +65,27 @@ function AccountShellContent({
                 {t(label)}
               </Link>
             ))}
+            {showWallet && (
+              <Link
+                href="/account/wallet"
+                prefetch={false}
+                aria-current={pathname === "/account/wallet" ? "page" : undefined}
+              >
+                {t("wallet.title")}
+              </Link>
+            )}
             <Link href="/dashboard">
               <span aria-hidden="true">↗</span>
               {t("account.back")}
             </Link>
           </nav>
           <div id="account-content" tabIndex={-1} className="catalogue-content">
-            {pathname !== "/account" && pathname !== "/account/identity" && (
+            {!localized && (
               <p className="catalogue-scope-note">
                 {t("account.recordsEnglish")}
               </p>
             )}
-            <div
-              lang={
-                pathname === "/account" || pathname === "/account/identity"
-                  ? undefined
-                  : "en"
-              }
-            >
-              {children}
-            </div>
+            <div lang={localized ? undefined : "en"}>{children}</div>
           </div>
         </div>
       </main>

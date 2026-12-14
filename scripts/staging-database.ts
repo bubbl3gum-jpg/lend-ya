@@ -6,6 +6,7 @@ import { Client } from "pg";
 import { stagingDatabase, stagingDatabaseBinding, stagingRole } from "../lib/staging-workspace";
 import { provisionStagingAdmin } from "./staging-admin";
 import { installLocationEvents } from "./staging-location-schema";
+import { installSimulatedWallet } from "./staging-wallet";
 
 export function setupBinding(env: NodeJS.ProcessEnv = process.env) {
   const binding = stagingDatabaseBinding(env);
@@ -166,6 +167,7 @@ export async function installStagingAccess(client: Client) {
         AND has_any_column_privilege($1,d.refobjid,'INSERT')`, [stagingRole]);
     for (const { name } of sequences.rows) await client.query(`GRANT USAGE ON SEQUENCE ${name} TO ${stagingRole}`);
     await installLocationEvents(client, stagingRole);
+    await installSimulatedWallet(client, stagingRole);
     await provisionStagingAdmin(client);
   });
 }
