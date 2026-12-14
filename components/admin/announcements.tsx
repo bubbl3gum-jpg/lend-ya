@@ -7,6 +7,7 @@ type Row = {
   title: string;
   body: string;
   state: string;
+  audience: string;
   displayState: string;
   version: number;
   createdAt: string;
@@ -33,6 +34,7 @@ export function AnnouncementWorkspace({
   mode: "development" | "staging" | "read-only";
 }) {
   const candidate = mode === "development";
+  const staging = mode === "staging";
   const editable = mode !== "read-only";
   const historyRequest = useRef(0);
   const editor = useRef<HTMLInputElement>(null);
@@ -42,6 +44,7 @@ export function AnnouncementWorkspace({
     [body, setBody] = useState(""),
     [start, setStart] = useState(""),
     [end, setEnd] = useState(""),
+    [durationDays, setDurationDays] = useState(7),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
     [history, setHistory] = useState<Event[]>([]),
@@ -56,6 +59,7 @@ export function AnnouncementWorkspace({
   } | null>(null);
   const changed =
     title !== (selected?.title ?? "") || body !== (selected?.body ?? "");
+  const memberNotice = staging && selected?.audience === "STAGING_MEMBERS";
   const filtered = rows.filter(
     (row) => filter === "ALL" || row.displayState === filter,
   );
@@ -69,6 +73,7 @@ export function AnnouncementWorkspace({
     setPreview(false);
     setStart("");
     setEnd("");
+    if (!saved) setDurationDays(7);
     setMessage("");
     setHistory([]);
     setHistoryMessage(row ? "Loading history…" : "");
@@ -95,6 +100,15 @@ export function AnnouncementWorkspace({
   }
   async function command(action: string) {
     if (busy || refreshRequired) return;
+    if (staging && action === "PUBLISH") {
+      if (selected?.state !== "DRAFT" || changed) return;
+      const duration = durationDays === 1 ? "1 day" : `${durationDays} days`;
+      if (
+        !window.confirm(
+          `Publish this announcement to all signed-in staging members for ${duration}? It will appear in the app only. No email will be sent.`,
+        )
+      ) return;
+    }
     const base = {
       action,
       ...(action === "CREATE"
@@ -102,10 +116,12 @@ export function AnnouncementWorkspace({
         : { id: selected?.id, version: selected?.version }),
       ...(["CREATE", "EDIT"].includes(action) ? { title, body } : {}),
       ...(action === "PUBLISH"
-        ? {
-            startsAt: taipeiInputInstant(start),
-            expiresAt: taipeiInputInstant(end),
-          }
+        ? staging
+          ? { audience: "STAGING_MEMBERS", durationDays }
+          : {
+              startsAt: taipeiInputInstant(start),
+              expiresAt: taipeiInputInstant(end),
+            }
         : {}),
     };
     const signature = JSON.stringify(base),
@@ -137,13 +153,17 @@ export function AnnouncementWorkspace({
       setRows(data.announcements);
       setFilter("ALL");
       await select(row, true);
-      setMessage(
-        candidate
-          ? `Recorded version ${j.version}. No notifications sent.`
-          : action === "ARCHIVE"
-            ? "Draft archived."
-            : "Draft saved. Only Admins can see it.",
-      );
+      if (candidate) {
+        setMessage(`Recorded version ${j.version}. No notifications sent.`);
+      } else if (action === "PUBLISH") {
+        setMessage("Published to members. No email was sent.");
+      } else if (action === "WITHDRAW") {
+        setMessage("Notice withdrawn. Open pages will update on reload.");
+      } else if (action === "ARCHIVE") {
+        setMessage("Draft archived.");
+      } else {
+        setMessage("Draft saved. Only Admins can see it.");
+      }
     } catch (e) {
       if (saved) {
         setRefreshRequired(true);
@@ -168,8 +188,8 @@ export function AnnouncementWorkspace({
         </p>
         <h1 className="text-3xl font-semibold">Announcements</h1>
         <p className="mt-2 text-muted">
-          {mode === "staging"
-            ? "Write, preview and save a private draft. Only Admins can see it."
+          {staging
+            ? "Save a private draft first. Publish it when you’re ready to share it with all signed-in staging members."
             : "Review notices and their change history."}
         </p>
       </header>
@@ -216,8 +236,8 @@ export function AnnouncementWorkspace({
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             >
-              {(mode === "staging"
-                ? ["ALL", "DRAFT", "ARCHIVED"]
+              {(staging
+                ? ["ALL", "DRAFT", "ACTIVE", "EXPIRED", "ARCHIVED"]
                 : ["ALL", "DRAFT", "SCHEDULED", "ACTIVE", "EXPIRED", "ARCHIVED"]
               ).map((v) => (
                 <option key={v}>{v}</option>
@@ -305,6 +325,16 @@ export function AnnouncementWorkspace({
             </fieldset>
           ) : selected ? (
             <article className="space-y-2 break-words">
+              {memberNotice && selected.state === "PUBLISHED" ? (
+                <p className="text-sm text-muted">
+                  {selected.displayState === "EXPIRED"
+                    ? "Expired on "
+                    : "Visible to all signed-in staging members until "}
+                  {formatRentalTime(selected.expiresAt)}.
+                </p>
+              ) : staging && selected.state === "ARCHIVED" ? (
+                <p className="text-sm text-muted">Archived · Admins only</p>
+              ) : null}
               <h3 className="font-semibold">{selected.title}</h3>
               <p className="whitespace-pre-wrap">{selected.body}</p>
             </article>
@@ -337,7 +367,7 @@ export function AnnouncementWorkspace({
                     className="rounded-lg bg-canvas p-4"
                   >
                     <p className="text-xs">
-                      Preview only · not reader delivery
+                      Preview only. Nothing has been sent.
                     </p>
                     <h3 className="break-words text-xl font-semibold">
                       {title}
@@ -347,6 +377,38 @@ export function AnnouncementWorkspace({
                 ) : null}
               </>
             )}
+          {staging && selected?.state === "DRAFT" ? (
+            <fieldset
+              disabled={locked || changed}
+              className="min-w-0 space-y-3 rounded-lg bg-canvas p-4"
+            >
+              <legend className="sr-only">Publish announcement</legend>
+              <p className="text-sm">
+                {changed
+                  ? "Save your changes before publishing."
+                  : "All signed-in staging members will see this in the app. No email will be sent. Once published, you can withdraw the notice at any time."}
+              </p>
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="grid gap-1 text-sm">
+                  Show for
+                  <select
+                    className={box}
+                    value={durationDays}
+                    onChange={(e) => setDurationDays(Number(e.target.value))}
+                  >
+                    {[1, 7, 14, 30].map((days) => (
+                      <option key={days} value={days}>
+                        {days === 1 ? "1 day" : `${days} days`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button className={button} onClick={() => command("PUBLISH")}>
+                  Publish to members
+                </button>
+              </div>
+            </fieldset>
+          ) : null}
           {candidate && selected?.state === "DRAFT" ? (
             <fieldset
               disabled={locked}
@@ -389,16 +451,19 @@ export function AnnouncementWorkspace({
           {editable &&
           selected &&
           (selected.state === "DRAFT" ||
-            (candidate && selected.state === "PUBLISHED")) ? (
+            (selected.state === "PUBLISHED" &&
+              (candidate || (memberNotice && selected.displayState === "ACTIVE")))) ? (
             <button
               className="rounded-lg border border-red-300 px-4 py-2 text-danger"
               disabled={locked || changed}
               onClick={() => {
                 if (
                   window.confirm(
-                    selected.state === "PUBLISHED"
-                      ? "Withdraw this notice from the test audience?"
-                      : "Archive this draft?",
+                    selected.state === "DRAFT"
+                      ? "Archive this draft?"
+                      : staging
+                        ? "Withdraw this notice from all signed-in staging members? It will be archived for Admins."
+                        : "Withdraw this notice from the test audience?",
                   )
                 )
                   command(

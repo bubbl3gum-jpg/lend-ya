@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { T } from "@/components/i18n/locale";
 import { HeritageAccountMenu } from "@/components/heritage/account-menu";
@@ -9,6 +10,15 @@ import { readAppearance } from "@/lib/heritage/appearance";
 import { chatAvailable } from "@/lib/chat/config";
 import { getCurrentUser } from "@/lib/auth";
 import { LogoutButton } from "@/components/logout-button";
+import { MemberAnnouncements } from "@/components/member-announcements";
+import { stagingMemberNotices } from "@/lib/announcements/service";
+import { stagingOrigin } from "@/lib/staging-config";
+
+async function PublishedAnnouncements() {
+  const notices = await stagingMemberNotices().catch(() => null);
+  if (notices?.length === 0) return null;
+  return <MemberAnnouncements notices={notices} />;
+}
 
 // `catalogue` means an existing HeritageSurface owns this header; standalone callers get only themed chrome.
 export async function SiteHeader({
@@ -71,15 +81,23 @@ export async function SiteHeader({
       </div>
     </MarketplaceHeaderFrame>
   );
-  return catalogue ? (
-    header
-  ) : (
+  const content = (
+    <>
+      {header}
+      {currentUser && stagingOrigin() ? (
+        <Suspense fallback={null}>
+          <PublishedAnnouncements />
+        </Suspense>
+      ) : null}
+    </>
+  );
+  return catalogue ? content : (
     <HeritageSurface
       chromeOnly
       initialTheme={await readAppearance()}
       initialLocale={await readLocale()}
     >
-      {header}
+      {content}
     </HeritageSurface>
   );
 }

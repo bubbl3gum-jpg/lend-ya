@@ -2,10 +2,10 @@ import "server-only";
 import { cookies } from "next/headers";
 import { createHash } from "node:crypto";
 import { prisma } from "../prisma";
-import { getCurrentUser } from "../auth";
+import { currentSessionToken, getCurrentUser } from "../auth";
 import { AdminInputError } from "../admin/auth";
 import { announcementConfig } from "./config";
-import { appendAnnouncementEvent, insertDraft } from "./draft";
+import { activeMemberPublications, appendAnnouncementEvent, insertDraft, publishToMembers } from "./draft";
 import { stagingOrigin } from "../staging-config";
 import { verifiedStagingWorkspace } from "../staging-workspace";
 import { parseCommand, uuid, displayState } from "./input";
@@ -78,7 +78,25 @@ export async function announcementDirectory() {
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 100,
   });
-  return rows.map((row) => ({ ...row, displayState: displayState(row, now) }));
+  const memberIds = new Set(
+    stagingOrigin() && (await verifiedStagingWorkspace(prisma))
+      ? (await prisma.$queryRaw<{id: string}[]>`
+          SELECT announcement_id AS id FROM manual_panel.member_publication`).map(p => p.id)
+      : [],
+  );
+  return rows.map((row) => ({
+    ...row,
+    audience: memberIds.has(row.id) ? "STAGING_MEMBERS" : row.audience,
+    displayState: displayState(row, now),
+  }));
+}
+
+export async function stagingMemberNotices() {
+  if (!stagingOrigin()) return [];
+  const token = await currentSessionToken();
+  if (!token) return [];
+  if (!(await verifiedStagingWorkspace(prisma))) throw Error("Announcements unavailable.");
+  return activeMemberPublications(prisma, createHash("sha256").update(token).digest("hex"));
 }
 export async function announcementHistory(id: string) {
   await announcementAdmin();
@@ -115,12 +133,10 @@ export async function mutateAnnouncement(input: Record<string, unknown>) {
   const { user, mode } = await announcementAuthor();
   let cmd;
   try {
-    cmd = parseCommand(input);
+    cmd = parseCommand(input, mode);
   } catch (e) {
     throw new AdminInputError((e as Error).message);
   }
-  if (mode === "staging" && !["CREATE", "EDIT", "ARCHIVE"].includes(cmd.action))
-    throw new AdminInputError("Only private drafts are available here.", 403);
   const token = (await cookies()).get("p2p_session")?.value;
   const tokenHash = createHash("sha256")
     .update(token ?? "")
@@ -199,6 +215,20 @@ export async function mutateAnnouncement(input: Record<string, unknown>) {
               ? old.state === "PUBLISHED"
               : old.state === "DRAFT";
       if (!valid) throw new AdminInputError("Transition unavailable.", 409);
+      if (mode === "staging" && cmd.action === "PUBLISH") {
+        const version = await publishToMembers(
+          tx, token!, user.id, old.id, old.version, cmd.durationDays!, cmd.requestId, requestHash,
+        );
+        if (!version) throw new AdminInputError("Couldn’t publish. Reload and try again.", 409);
+        return { id: old.id, version, replayed: false };
+      }
+      if (mode === "staging" && cmd.action === "WITHDRAW") {
+        const grants = await tx.$queryRaw`
+          SELECT 1 FROM manual_panel.member_publication
+          WHERE announcement_id=${old.id}::uuid AND version=${old.version}`;
+        if (!Array.isArray(grants) || !grants.length)
+          throw new AdminInputError("Member publication unavailable.", 409);
+      }
       row = await tx.announcement.update({
         where: { id: old.id },
         data: {

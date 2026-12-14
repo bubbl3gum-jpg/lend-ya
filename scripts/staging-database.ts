@@ -7,6 +7,7 @@ import { stagingDatabase, stagingDatabaseBinding, stagingRole } from "../lib/sta
 import { provisionStagingAdmin } from "./staging-admin";
 import { installLocationEvents } from "./staging-location-schema";
 import { installSimulatedWallet } from "./staging-wallet";
+import { installMemberPublishing } from "./staging-announcements";
 
 export function setupBinding(env: NodeJS.ProcessEnv = process.env) {
   const binding = stagingDatabaseBinding(env);
@@ -113,8 +114,8 @@ export async function installStagingAccess(client: Client) {
       GRANT SELECT ON "MrtStation","RentalCustody","ChatReviewer","StaffAccountAssociation",
         "DevDocSelection","DevDocReviewContext","DevItemVersion","DevDisplaySetting",
         "Announcement","AnnouncementEvent","ChatAnalysisJob" TO ${stagingRole};
-      -- Isolated staging drafts only. Publication windows, audience, audit
-      -- timestamps and event history are never editable by the runtime.
+      -- Only the guarded publishing function can create a member publication.
+      -- The runtime can write drafts and withdraw immutable notices.
       GRANT INSERT(title,body,"creatorId"),UPDATE(title,body,version,state)
         ON "Announcement" TO ${stagingRole};
       GRANT INSERT("announcementId","actorId",action,"previousVersion","resultingVersion","requestId","requestHash")
@@ -131,10 +132,10 @@ export async function installStagingAccess(client: Client) {
         WITH CHECK (state='DRAFT' AND EXISTS (SELECT FROM "User" WHERE id="creatorId"
           AND role='ADMIN' AND "accountStatus"='ACTIVE'));
       CREATE POLICY staging_edit ON "Announcement" FOR UPDATE TO ${stagingRole}
-        USING (state='DRAFT') WITH CHECK (state IN ('DRAFT','ARCHIVED'));
+        USING (state IN ('DRAFT','PUBLISHED')) WITH CHECK (state IN ('DRAFT','ARCHIVED'));
       CREATE POLICY staging_read ON "AnnouncementEvent" FOR SELECT TO ${stagingRole} USING (true);
       CREATE POLICY staging_event ON "AnnouncementEvent" FOR INSERT TO ${stagingRole}
-        WITH CHECK (action IN ('CREATE','EDIT','ARCHIVE') AND EXISTS (SELECT FROM "User"
+        WITH CHECK (action IN ('CREATE','EDIT','ARCHIVE','WITHDRAW') AND EXISTS (SELECT FROM "User"
           WHERE id="actorId" AND role='ADMIN' AND "accountStatus"='ACTIVE'));
       GRANT SELECT,INSERT ON "AdminAuditLog","BookingEvidencePhoto","MeetupCheckIn","MeetupEvent",
         "Dispute","VerifiedReview","ChatWarning","ChatOutboxEvent","MessageReport" TO ${stagingRole};
@@ -190,6 +191,7 @@ export async function installStagingAccess(client: Client) {
         AND has_any_column_privilege($1,d.refobjid,'INSERT')`, [stagingRole]);
     for (const { name } of sequences.rows) await client.query(`GRANT USAGE ON SEQUENCE ${name} TO ${stagingRole}`);
     await installLocationEvents(client, stagingRole);
+    await installMemberPublishing(client, stagingRole);
     await installSimulatedWallet(client, stagingRole);
     await provisionStagingAdmin(client);
   });

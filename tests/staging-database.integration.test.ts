@@ -16,7 +16,7 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { claimStagingDatabase, installStagingAccess } from "../scripts/staging-database";
 import { stagingRole, verifiedStagingWorkspace } from "../lib/staging-workspace";
-import { appendAnnouncementEvent, insertDraft } from "../lib/announcements/draft";
+import { activeMemberPublications, appendAnnouncementEvent, insertDraft, publishToMembers } from "../lib/announcements/draft";
 
 async function freePort() {
   const server = createServer();
@@ -122,8 +122,9 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     assert.deepEqual(totals, [{ grants: 52, balance: "123.96" }]);
     assert.equal(await runtime.adminAuditLog.count({ where: { action: "SIMULATED_CREDIT_GRANT" } }), 52);
     assert.equal(await runtime.photoOnboarding.count({ where: { completedAt: { not: null } } }), 1);
-    assert.equal(await runtime.announcementEvent.count(), 3);
-    assert.equal(await runtime.announcement.count({ where: { state: "ARCHIVED" } }), 1);
+    assert.equal(await runtime.announcementEvent.count(), 6);
+    assert.equal(await runtime.announcement.count({ where: { state: "ARCHIVED" } }), 2);
+    assert.equal((await runtime.$queryRaw<unknown[]>`SELECT FROM manual_panel.member_publication`).length, 1);
     const app = new Client({ connectionString: appUrl });
     await app.connect();
     try {
@@ -138,6 +139,9 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
         'UPDATE "Announcement" SET "startsAt"=now()', 'DELETE FROM "Announcement"',
         'DELETE FROM "AnnouncementEvent"', 'UPDATE "AnnouncementEvent" SET action=\'PUBLISH\'',
         'TRUNCATE "Announcement" CASCADE',
+        'DELETE FROM manual_panel.member_publication',
+        'INSERT INTO manual_panel.member_publication DEFAULT VALUES',
+        'UPDATE manual_panel.member_publication SET version=1',
         'INSERT INTO manual_panel.wallet_grant DEFAULT VALUES', 'UPDATE manual_panel.wallet_grant SET amount = 10',
         'DELETE FROM manual_panel.wallet_grant', 'TRUNCATE manual_panel.wallet_grant',
         'INSERT INTO manual_panel.location_event(enabled) VALUES(false)', 'CREATE TABLE public.shadow(id int)',
@@ -184,6 +188,43 @@ async function exerciseAnnouncementDrafts(db: PrismaClient) {
   const events = await db.announcementEvent.findMany({ orderBy: { resultingVersion: "asc" } });
   assert.deepEqual(events.map(e => e.action), ["CREATE", "EDIT", "ARCHIVE"]);
   assert.equal((await db.announcement.findUniqueOrThrow({ where: { id } })).body, "Edited text");
+
+  const token = randomUUID(), memberToken = randomUUID();
+  const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+  const expiresAt = new Date(Date.now() + 3600_000);
+  await db.authSession.createMany({ data: [
+    { userId: actorId, tokenHash: hash(token), expiresAt },
+    { userId: memberId, tokenHash: hash(memberToken), expiresAt },
+  ] });
+  const notice = await db.$transaction(async tx => {
+    const draft = await insertDraft(tx, actorId, "Public fixture", "Visible only after publishing");
+    await appendAnnouncementEvent(tx, event(draft.id, 1, "CREATE"));
+    return draft.id;
+  });
+  const read = () => activeMemberPublications(db, hash(memberToken));
+  assert.deepEqual(await read(), []);
+  const publish = (session = token, actor = actorId, days = 7) =>
+    publishToMembers(db, session, actor, notice, 1, days, randomUUID(), hash("fixture"));
+  assert.equal(await publish(memberToken, memberId), null);
+  assert.equal(await publish(memberToken), null);
+  assert.equal(await publish(token, actorId, 32), null);
+  assert.equal(await publish(randomUUID()), null);
+  assert.deepEqual(await read(), []);
+  const attempts = await Promise.all([publish(), publish()]);
+  assert.deepEqual(attempts.sort(), [2, null]);
+  assert.deepEqual(await activeMemberPublications(db, hash(randomUUID())), []);
+  const visible = await read();
+  assert.deepEqual(visible.map(row => row.id), [notice]);
+  assert.equal(+visible[0].expiresAt - +visible[0].startsAt, 7 * 86400000);
+  await db.$transaction(async tx => {
+    await tx.announcement.update({ where: { id: notice }, data: { state: "ARCHIVED", version: 3 } });
+    await appendAnnouncementEvent(tx, event(notice, 3, "WITHDRAW"));
+  });
+  assert.deepEqual(await read(), []);
+  assert.deepEqual((await db.announcementEvent.findMany({
+    where: { announcementId: notice }, orderBy: { resultingVersion: "asc" },
+  })).map(e => e.action), ["CREATE","PUBLISH","WITHDRAW"]);
+  await db.authSession.deleteMany({ where: { tokenHash: { in: [hash(token), hash(memberToken)] } } });
 }
 
 async function exerciseStagingOnboarding(db: PrismaClient) {

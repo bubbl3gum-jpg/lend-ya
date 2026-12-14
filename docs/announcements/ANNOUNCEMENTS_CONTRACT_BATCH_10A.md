@@ -2,11 +2,13 @@
 
 ## Private Railway staging amendment
 
-On the private Railway test workspace, an active Admin can write, preview, save, reopen, edit and archive a plain-text draft under **Community → Announcements**. Drafts stay in the Admin directory. The staging service rejects publication, scheduling and withdrawal. It sends no messages. Outside the verified staging workspace the original development and read-only rules below still apply.
+On the private Railway test workspace, an active Admin can write, preview, save, reopen, edit and archive a plain-text draft under **Community → Announcements**. Drafts stay in the Admin directory. To share a saved draft, choose 1, 7, 14 or 30 days, select **Publish to members** and confirm. The seven-day default can be changed before publishing. Published text is immutable. Withdraw a notice and write a new draft to correct it.
+
+The approved audience is all signed-in staging members inside the app. A notice appears below the marketplace header on the next page load. Open **Announcements** to read it. Expiration uses the server clock. Withdrawal removes the notice from subsequent reads. A tab already displaying it may retain that copy until refresh or expiry. There is no email, push, SMS, read tracking or automatic publishing. Outside the verified workspace the original development and read-only rules below still apply.
 
 The updated Admin route inventory reflects a change to the POST author check. It retains the Admin session check, pinned origin and host, request format, selector and cross-site checks. The staging path requires the dedicated database and restricted role bound to the Railway project and environment. The service rechecks ownership, Admin status and session in the write transaction. The development audience still requires the separate local test configuration.
 
-Provisioning grants the restricted role access to read history and to insert only draft content, creator and audit fields. Row policies restrict edits to drafts and permit archive. The role cannot set publication windows, alter attribution or edit history. Existing database triggers and request IDs keep each revision and its event together. No production schema migration is required.
+The original development audience constraint is unchanged. A staging-only database function checks the Admin session and draft version under locks, sets the publication period and records its event and a separate member audience grant in one transaction. Only a matching revision in `manual_panel.member_publication` can appear to members. Earlier drafts and development fixtures cannot become visible merely because of a deployment. The runtime has no direct control over publication timestamps, grant rows or event history. The staging provisioning script installs these objects only on a verified database. No shared production migration is required.
 
 ## Original development contract
 

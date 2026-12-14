@@ -297,7 +297,7 @@ export async function settingsInventory(): Promise<SettingRow[]> {
   add(
     "announcement.candidate",
     "Announcement mutation configuration",
-    staging ? "Admins can create, edit and archive private drafts." : safe(() => {
+    staging ? "Admins can save drafts, publish to members and withdraw notices." : safe(() => {
       announcementConfig();
       return "Owned-development candidate configured; current tester/DB marker still checked on each operation";
     }),
@@ -309,7 +309,7 @@ export async function settingsInventory(): Promise<SettingRow[]> {
   add(
     "announcement.policy",
     "Announcement publication policy",
-    staging ? "Drafts only. No member publication or delivery."
+    staging ? "Signed-in staging members only. Choose 1, 7, 14 or 30 days."
       : "OWNED_TEST_ADMIN; plain text 120 / 4000 characters; 31-day maximum window; no external delivery",
     "lib/announcements/input.ts; service.ts",
     "fixed candidate policy",
@@ -318,7 +318,7 @@ export async function settingsInventory(): Promise<SettingRow[]> {
   add(
     "notifications.delivery",
     "Announcement notification delivery",
-    staging ? "Off. No notifications are sent." : "Not implemented; in-app test page only",
+    staging ? "In-app only. Email, SMS and push are off." : "Not implemented; in-app test page only",
     "app/dev/announcements/page.tsx; lib/announcements/service.ts",
     "no provider / outbox",
     "No fabricated delivery counts",

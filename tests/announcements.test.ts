@@ -43,6 +43,22 @@ test("announcement command contract rejects markup, forged authority, invalid se
   ])
     assert.throws(() => parseCommand({ ...p, ...patch }));
 });
+test("member publication requires an explicit audience and a bounded server-timed window", () => {
+  const command = {
+    action: "PUBLISH", id: randomUUID(), version: 2, requestId: randomUUID(),
+    audience: "STAGING_MEMBERS", durationDays: 7,
+  };
+  assert.throws(() => parseCommand(command));
+  for (const durationDays of [1,7,14,30]) {
+    assert.deepEqual(parseCommand({ ...command, durationDays }, "staging"), { ...command, durationDays });
+  }
+  for (const patch of [
+    { audience: undefined }, { audience: "PUBLIC" }, { durationDays: "7" },
+    { durationDays: 0 }, { durationDays: 31 }, { durationDays: undefined },
+    { startsAt: new Date().toISOString() }, { expiresAt: new Date().toISOString() },
+    { action: "WITHDRAW" }, { role: "ADMIN" }, { sendEmail: true },
+  ]) assert.throws(() => parseCommand({ ...command, ...patch }, "staging"));
+});
 test("half-open schedule boundary states", () => {
   const startsAt = new Date(1000),
     expiresAt = new Date(2000),

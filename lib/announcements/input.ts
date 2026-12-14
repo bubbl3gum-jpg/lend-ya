@@ -12,8 +12,13 @@ export type Command = {
   body?: string;
   startsAt?: string;
   expiresAt?: string;
+  durationDays?: number;
+  audience?: "STAGING_MEMBERS";
 };
-export function parseCommand(input: Record<string, unknown>): Command {
+export function parseCommand(
+  input: Record<string, unknown>,
+  mode: "development" | "staging" = "development",
+): Command {
   const action = input.action;
   if (
     typeof action !== "string" ||
@@ -24,13 +29,15 @@ export function parseCommand(input: Record<string, unknown>): Command {
   )
     throw Error("Invalid action or request identifier.");
   const content = action === "CREATE" || action === "EDIT",
-    window = action === "PUBLISH";
+    immediate = action === "PUBLISH" && mode === "staging",
+    window = action === "PUBLISH" && !immediate;
   const allowed = [
     "action",
     "requestId",
     ...(action === "CREATE" ? [] : ["id", "version"]),
     ...(content ? ["title", "body"] : []),
     ...(window ? ["startsAt", "expiresAt"] : []),
+    ...(immediate ? ["audience", "durationDays"] : []),
   ];
   if (Object.keys(input).some((k) => !allowed.includes(k)))
     throw Error("Unknown announcement field.");
@@ -57,6 +64,11 @@ export function parseCommand(input: Record<string, unknown>): Command {
           "Use bounded plain text without markup or control characters.",
         );
     }
+  if (immediate && (
+    input.audience !== "STAGING_MEMBERS" ||
+    typeof input.durationDays !== "number" ||
+    ![1, 7, 14, 30].includes(input.durationDays)
+  )) throw Error("Confirm the staging audience and choose a display duration.");
   if (window) {
     for (const k of ["startsAt", "expiresAt"])
       if (
