@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -11,6 +11,7 @@ import { activateNewBooking } from "../lib/meetup/enrollment";
 import { requireActiveAccounts } from "../lib/marketplace-permissions";
 import { exerciseStagingMail } from "./support/staging-mail";
 import { exerciseStagingWallet } from "./support/staging-wallet";
+import { recordPhotoAcknowledgement } from "../lib/identity/portrait-workspace";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { claimStagingDatabase, installStagingAccess } from "../scripts/staging-database";
@@ -111,17 +112,21 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     await exerciseStagingMail(runtime);
     await exerciseMarketplaceGrants(runtime);
     await exerciseStagingWallet(runtime);
+    await exerciseStagingOnboarding(runtime);
     // A subsequent staging release must preserve all grants and their audit history.
     await installStagingAccess(owner);
     const totals = await runtime.$queryRaw<{ grants: number; balance: string }[]>`
       SELECT count(*)::int AS grants, sum(amount)::text AS balance FROM manual_panel.wallet_grant`;
     assert.deepEqual(totals, [{ grants: 52, balance: "123.96" }]);
     assert.equal(await runtime.adminAuditLog.count({ where: { action: "SIMULATED_CREDIT_GRANT" } }), 52);
+    assert.equal(await runtime.photoOnboarding.count({ where: { completedAt: { not: null } } }), 1);
     const app = new Client({ connectionString: appUrl });
     await app.connect();
     try {
       for (const statement of [
         'UPDATE "User" SET role=\'ADMIN\'',
+        'UPDATE "User" SET "identityVerified"=true',
+        'UPDATE "PhotoOnboarding" SET "userId"=1', 'DELETE FROM "PhotoOnboarding"',
         'UPDATE "User" SET "passwordHash"=\'blocked\' WHERE role=\'ADMIN\'',
         'INSERT INTO "User"(name,email,role,"passwordHash","updatedAt") VALUES(\'x\',\'x@test.invalid\',\'ADMIN\',\'blocked\',now())',
         'UPDATE "Dispute" SET status=\'RESOLVED\'',
@@ -141,6 +146,35 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     await owner.end();
   }
 });
+
+async function exerciseStagingOnboarding(db: PrismaClient) {
+  // Provisioning never enrolls existing accounts. The runtime can insert only
+  // the new member ID and update only the private completion timestamp.
+  assert.equal(await db.photoOnboarding.count(), 0);
+  const token = randomUUID();
+  const userId = await db.$transaction(async tx => {
+    const user = await tx.user.create({ data: {
+      email: "onboarding@example.test", name: "Synthetic member", passwordHash: randomUUID(),
+    } });
+    await tx.photoOnboarding.create({ data: { userId: user.id } });
+    await tx.authSession.create({ data: {
+      userId: user.id, tokenHash: createHash("sha256").update(token).digest("hex"),
+      expiresAt: new Date(Date.now() + 3600_000),
+    } });
+    return user.id;
+  });
+  const receipt = async () => (await db.photoOnboarding.findUniqueOrThrow({ where: { userId } })).completedAt;
+  assert.equal(await recordPhotoAcknowledgement(db, userId, randomUUID()), false);
+  assert.equal(await receipt(), null);
+  assert.equal(await recordPhotoAcknowledgement(db, userId, token), true);
+  const first = await receipt();
+  assert.ok(first);
+  assert.equal(await recordPhotoAcknowledgement(db, userId, token), true);
+  assert.deepEqual(await receipt(), first);
+  assert.deepEqual(await db.user.findUniqueOrThrow({
+    where: { id: userId }, select: { identityVerified: true, verificationStatus: true },
+  }), { identityVerified: false, verificationStatus: "UNVERIFIED" });
+}
 
 // Check real generated-client statements and database triggers under the web
 // login. HTTP authorization and scanner acceptance have separate suites.

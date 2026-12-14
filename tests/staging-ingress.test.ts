@@ -1,8 +1,45 @@
 import { createServer, request } from "node:http";
 import { randomBytes } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { stagingIngress } from "../scripts/staging-ingress";
+import { configureStagingOnboarding } from "../scripts/staging-verify";
+import { cameraAssetsReady, photoOnboardingOrigin } from "../lib/identity/portrait-workspace";
+
+test("camera readiness checks both worker modules, both models and their browser runtime", async t => {
+  const root = await mkdtemp(join(tmpdir(), "staging-camera-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, "assets"));
+  const files = ["worker.mjs", "model.mjs", "assets/detector.onnx", "assets/recognizer.onnx",
+    "assets/ort.wasm.min.mjs", "assets/ort-wasm-simd-threaded.mjs", "assets/ort-wasm-simd-threaded.wasm"];
+  // Digest verification of the actual models is performed by face:prepare.
+  for (const file of files) await writeFile(join(root, file), "fixture");
+  assert.equal(await cameraAssetsReady(root), true);
+  for (const file of files) {
+    await rm(join(root, file));
+    assert.equal(await cameraAssetsReady(root), false, file);
+    await writeFile(join(root, file), "fixture");
+  }
+  await writeFile(join(root, "worker.mjs"), "");
+  assert.equal(await cameraAssetsReady(root), false);
+});
+
+test("private Railway web enables first sign-in at its own HTTPS origin without a second setting", () => {
+  const origin = "https://fixture.up.railway.app";
+  const env: NodeJS.ProcessEnv = { NODE_ENV: "production", STAGING_ORIGIN: origin, LENDYA_STAGING: "1" };
+  assert.equal(photoOnboardingOrigin(env), null);
+  configureStagingOnboarding(env);
+  assert.equal(photoOnboardingOrigin(env), origin);
+  configureStagingOnboarding(env);
+  for (const change of [
+    { PHOTO_ONBOARDING_ORIGIN: "https://elsewhere.up.railway.app" }, { PHOTO_ONBOARDING_ORIGIN: "" },
+    { HUSTLEN_PROFESSOR_ONBOARDING: "once" }, { LENDYA_STAGING: "0" },
+    { STAGING_ORIGIN: "http://fixture.up.railway.app" }, { STAGING_ORIGIN: "https://other.example" },
+  ]) assert.throws(() => configureStagingOnboarding({ ...env, ...change }));
+});
 
 test("private Railway gate protects every page, media path, static file and mutation", async (t) => {
   const password = randomBytes(32).toString("hex");
@@ -32,6 +69,7 @@ test("private Railway gate protects every page, media path, static file and muta
         response.resume();
         try {
           assert.equal(response.statusCode, expected, path);
+          assert.equal(response.headers["permissions-policy"], "camera=(self), geolocation=(self), microphone=()");
           if (expected === 401) assert.match(response.headers["www-authenticate"] ?? "", /^Basic /);
           resolve();
         } catch (error) { reject(error); }
@@ -40,7 +78,8 @@ test("private Railway gate protects every page, media path, static file and muta
   }
   await check("/_staging/health", 200, { host: "healthcheck.railway.app" });
   await check("/", 403, { host: "healthcheck.railway.app" });
-  for (const path of ["/", "/login", "/api/auth/me", "/uploads/listings/example.jpg", "/_next/static/test.js"]) {
+  for (const path of ["/", "/login", "/api/auth/me", "/uploads/listings/example.jpg", "/_next/static/test.js",
+    "/practice-face/worker.mjs", "/practice-face/assets/recognizer.onnx"]) {
     await check(path, 401);
     await check(path, 401, { authorization: "Basic invalid" });
     await check(path, 204, { authorization });
@@ -51,4 +90,6 @@ test("private Railway gate protects every page, media path, static file and muta
   await check("/api/auth/register", 403, { authorization, origin: "https://foreign.test" }, "POST");
   await check("/api/auth/register", 403, { authorization, origin, "sec-fetch-site": "cross-site" }, "POST");
   await check("/api/auth/register", 204, { authorization, origin }, "POST");
+  await check("/api/account/photo-onboarding", 403, { authorization, origin: "https://foreign.test" }, "POST");
+  await check("/api/account/photo-onboarding", 204, { authorization, origin }, "POST");
 });

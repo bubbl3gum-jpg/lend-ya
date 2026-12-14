@@ -33,7 +33,7 @@ async function start() {
   }
   await access("storage/listings", constants.W_OK | constants.R_OK);
   await verificationReady();
-  console.log("Staging database, restricted role, private media volume and meetup settings ready.");
+  console.log("Staging database, restricted role, private media volume, meetup settings and first sign-in face comparison ready.");
   const app = next({ dev: false, hostname: "0.0.0.0", port });
   const handle = app.getRequestHandler();
   const serve = stagingIngress(async (req, res) => { await handle(req, res); });
@@ -61,6 +61,6 @@ async function start() {
   console.log("Staging startup passed. Invitation required, sign-in and marketplace available, anonymous session denied.");
 }
 void start().catch(() => {
-  console.error("Staging startup stopped. Check runtime role, station import, meetup settings, invitation, routes and mounted volume.");
+  console.error("Staging startup stopped. Check runtime role, station import, meetup settings, invitation, camera assets, origin, routes and mounted volume.");
   process.exit(1);
 });

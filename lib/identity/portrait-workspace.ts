@@ -1,5 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
-import { stat } from "node:fs/promises";
+import { access, constants, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Prisma } from "@prisma/client";
 import { ownsProfessorWorkspace } from "../professor-workspace";
@@ -43,11 +43,15 @@ export function photoRequestAllowed(request: Request, origin: string) {
 
 // Preparation checks model digests. Avoid trapping people on a
 // camera screen when the model or WASM bundle wasn't installed on this server.
-export async function cameraAssetsReady() {
-  const assets = ["detector.onnx", "recognizer.onnx", "ort.wasm.min.mjs",
-    "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"];
+export async function cameraAssetsReady(root = join(process.cwd(), "public/practice-face")) {
+  const assets = ["worker.mjs", "model.mjs", "assets/detector.onnx", "assets/recognizer.onnx",
+    "assets/ort.wasm.min.mjs", "assets/ort-wasm-simd-threaded.mjs", "assets/ort-wasm-simd-threaded.wasm"];
   try {
-    const files = await Promise.all(assets.map(name => stat(join(process.cwd(), "public/practice-face/assets", name))));
+    const files = await Promise.all(assets.map(async name => {
+      const path = join(root, name);
+      await access(path, constants.R_OK);
+      return stat(path);
+    }));
     return files.every(file => file.isFile() && file.size > 0);
   } catch {
     return false;

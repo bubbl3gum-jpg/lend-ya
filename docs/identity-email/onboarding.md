@@ -4,6 +4,14 @@ An ordinary account can open the camera from `/account/verification` when the ap
 
 ## Setup
 
+### Private Railway staging
+
+The web service uses the validated `STAGING_ORIGIN` automatically after the restricted database check. No extra variable is needed. A conflicting `PHOTO_ONBOARDING_ORIGIN` or missing camera assets stop startup before the health check succeeds. The deployment prepares the models at build time. Keep the invitation gate in place.
+
+Register a fresh member and choose **Start face comparison** on the dashboard. Consent to open the camera, photograph the document, take a selfie with the same document and follow the movement instruction. A cancelled or unsuccessful attempt remains pending. Once the comparison succeeds, choose **Continue** and sign in again to check that the prompt has cleared. Accounts created before this release can use **Account → Face comparison & trust** at `/account/verification`. They are not enrolled retroactively.
+
+### Other deployments
+
 1. Run `npm ci`, `npm run db:generate` and `npm run face:prepare`. Prepare the assets before the application starts and include `public/practice-face/` in the deployment. The preparation script checks the two model digests and installs the browser runtime.
 2. For a regular app environment, use the standard Prisma `npm run db:migrate` workflow on the intended database with the migration principal. Migration `20261214120000_photo_onboarding` adds one empty table. A restricted application role needs `SELECT`, `INSERT ("userId")` and `UPDATE ("completedAt")` on `"PhotoOnboarding"` plus the existing ordinary user, staff association, reviewer and session reads. Provision grants separately.
 3. To show the first sign-in step, set `PHOTO_ONBOARDING_ORIGIN` to the exact HTTPS origin, for example `https://app.example`, with no path or trailing slash. Preserve the original Host and Origin through the proxy. Development also accepts an HTTP loopback origin. Leave the setting unset to keep comparison voluntary. The isolated `npm run demo:professor` launcher takes care of its own migration, limited grants and origin and checks its workspace ownership.
