@@ -4,35 +4,42 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { formatRentalTime, taipeiInputInstant } from "@/lib/booking-time";
-import { GRACE_MINUTES, noShowPoints, type MemberHandoff } from "@/lib/trust/policy";
+import { GRACE_MINUTES, RETURN_GRACE_HOURS, RETURN_LIMIT_HOURS, noShowPoints, type MemberHandoff } from "@/lib/trust/policy";
+import { formatCredits } from "@/lib/wallet/types";
 import { Disclosure } from "./contextual-ui";
 
 type Timing = Omit<MemberHandoff, "note">;
+const returnLimitDays = RETURN_LIMIT_HOURS / 24;
 
-// Wake only at the two display boundaries. The server independently checks
+// Wake only at display boundaries. The server independently checks
 // eligibility on submission. A timer can never decide attendance.
-function useAttendance({ dueAt, asOf, decision, stage, disputeOpen, returnOutstanding }: Timing) {
+function useAttendance({ dueAt, asOf, decision, stage, disputeOpen, returnOutstanding,
+  returnMissedBy, graceEndsAt, returnLimitAt }: Timing) {
   const due = Date.parse(dueAt);
   const review = due + GRACE_MINUTES * 60_000;
   const snapshot = Date.parse(asOf);
+  const timedReturn = stage === "RETURN" && returnOutstanding && returnMissedBy === "RENTER";
+  const graceEnd = timedReturn && graceEndsAt ? Date.parse(graceEndsAt) : Infinity;
+  const limit = timedReturn && returnLimitAt ? Date.parse(returnLimitAt) : Infinity;
   const [clock, setClock] = useState(snapshot);
   const now = Math.max(snapshot, clock);
   useEffect(() => {
-    if (decision || snapshot >= review) return;
+    const boundaries = decision ? [graceEnd, limit] : [due, review];
     const offset = snapshot - Date.now();
     let timer: number;
     function schedule(current: number) {
-      const next = current < due ? due : review;
+      const next = boundaries.find(time => Number.isFinite(time) && time > current);
+      if (next === undefined) return;
       // Browser timers accept at most a signed 32-bit millisecond delay.
       timer = window.setTimeout(() => {
         const updated = Date.now() + offset;
         setClock(updated);
-        if (updated < review) schedule(updated);
+        schedule(updated);
       }, Math.min(next - current, 2_147_483_647));
     }
     schedule(snapshot);
     return () => window.clearTimeout(timer);
-  }, [snapshot, decision, due, review]);
+  }, [snapshot, decision, due, review, graceEnd, limit]);
 
   const label = stage === "PICKUP" ? "Pickup" : "Return";
   const title = disputeOpen && !decision ? (now >= due ? "Return overdue · Dispute open" : null)
@@ -40,14 +47,22 @@ function useAttendance({ dueAt, asOf, decision, stage, disputeOpen, returnOutsta
     : decision === "CLEARED" ? (returnOutstanding ? "Return still due · No penalty" : "No penalty")
     : decision === "REVERSED" ? "Points restored"
     : now >= due ? `${label} overdue` : null;
-  return { title, label, review, canSubmit: !decision && !disputeOpen && now >= review };
+  return { title, label, review, canSubmit: !decision && !disputeOpen && now >= review,
+    gracePassed: now >= graceEnd, windowClosed: now >= limit };
 }
 
 // Keep private statements out of the dashboard's client props.
 export function HandoffBadge(timing: Timing) {
-  const { title, canSubmit } = useAttendance(timing);
+  const { title, canSubmit, windowClosed } = useAttendance(timing);
   if (!title) return null;
   const caution = !timing.decision || timing.decision === "MISSED";
+  const arrange = timing.stage === "RETURN" && timing.returnOutstanding && timing.returnMissedBy === "RENTER";
+  let action = timing.decision ? "View decision" : canSubmit ? "Review options" : "Open handoff";
+  if (arrange) {
+    if (timing.disputeOpen) action = "View open dispute";
+    else if (windowClosed) action = "Get help with the return";
+    else action = timing.reschedule?.accepted ? "View return plan" : "Arrange return";
+  }
   return (
     <Link
       href={`/bookings/${timing.bookingId}#handoff-${timing.stage}`}
@@ -55,13 +70,14 @@ export function HandoffBadge(timing: Timing) {
       className={`mt-2 inline-flex min-h-11 max-w-full flex-wrap items-center gap-x-2 rounded-xl px-3 py-2 text-sm ${caution ? "bg-caution-surface text-caution" : "bg-wash text-brand"}`}
     >
       <strong>{title}</strong>
-      <span className="underline">{timing.decision ? "View decision" : canSubmit ? "Review options" : "Open handoff"}</span>
+      <span className="underline">{action}</span>
     </Link>
   );
 }
 
 type ReturnOptions = {
   owner: boolean;
+  deposit?: string;
   chat: { action: ReactNode; newThread: boolean } | null;
   dispute: "open" | "available" | null;
 };
@@ -85,9 +101,12 @@ function RescheduleReturn({ handoff, owner }: { handoff: MemberHandoff; owner: b
   const submitting = useRef(false);
   const busy = saving || refreshing;
   const plan = handoff.reschedule;
+  const limit = handoff.returnMissedBy === "RENTER" ? handoff.returnLimitAt : undefined;
+  // datetime-local uses Taipei wall time regardless of the device time zone.
+  const max = limit ? new Date(Date.parse(limit) + 8 * 3_600_000).toISOString().slice(0, 16) : undefined;
   const proposer = handoff.returnMissedBy === (owner ? "OWNER" : "RENTER");
   const other = owner ? "renter" : "owner";
-  const pending = plan && !plan.accepted && !plan.declined;
+  const pending = plan && !plan.accepted && !plan.declined && !plan.missed;
   const refresh = () => startRefresh(() => router.refresh());
 
   async function update(action: "PROPOSE" | "ACCEPT" | "DECLINE") {
@@ -95,6 +114,10 @@ function RescheduleReturn({ handoff, owner }: { handoff: MemberHandoff; owner: b
     const at = action === "PROPOSE" ? taipeiInputInstant(draft) : undefined;
     if (action === "PROPOSE" && (!at || Date.parse(at) <= Date.parse(handoff.asOf))) {
       setError("Choose a future date and time in Taipei.");
+      return;
+    }
+    if (at && limit && Date.parse(at) > Date.parse(limit)) {
+      setError(`Choose a time no later than ${formatRentalTime(limit)}.`);
       return;
     }
     submitting.current = true;
@@ -122,7 +145,7 @@ function RescheduleReturn({ handoff, owner }: { handoff: MemberHandoff; owner: b
       <h4 className="text-base font-semibold">{plan?.accepted ? "Return time confirmed" : "Reschedule the return"}</h4>
       {plan && (
         <p role="status">
-          {plan.accepted ? "Meet at " : plan.declined ? "Declined time · " : "Proposed time · "}
+          {plan.accepted ? "Meet at " : plan.missed ? "Missed return time · " : plan.declined ? "Declined time · " : "Proposed time · "}
           <time className="font-medium" dateTime={plan.at}>{formatRentalTime(plan.at)}</time>
         </p>
       )}
@@ -135,13 +158,14 @@ function RescheduleReturn({ handoff, owner }: { handoff: MemberHandoff; owner: b
             : `Choose a new time to meet at the agreed station. The ${other} must confirm it here.`}</p>
           <label className="grid min-w-0 gap-1 font-medium">
             New return time (Asia/Taipei)
-            <input type="datetime-local" required disabled={busy} value={draft}
+            <input type="datetime-local" required max={max} disabled={busy} value={draft}
               onChange={event => { setDraft(event.target.value); setError(""); }}
               onClick={event => {
                 try { event.currentTarget.showPicker?.(); } catch { /* Keep native keyboard entry available. */ }
               }}
               className="min-w-0 w-full rounded-xl border border-line bg-surface px-3 py-2 text-base" />
           </label>
+          {limit && <p className="text-muted">Latest return · <time dateTime={limit}>{formatRentalTime(limit)}</time></p>}
           <button type="submit" className="action-primary" disabled={busy}>
             {plan ? "Revise return time" : "Propose return time"}
           </button>
@@ -167,13 +191,61 @@ function RescheduleReturn({ handoff, owner }: { handoff: MemberHandoff; owner: b
   );
 }
 
-function ArrangeReturn({ options, bookingId, afterGrace, rescheduling }: {
+function LateEstimate({ handoff }: { handoff: MemberHandoff }) {
+  const router = useRouter();
+  const [refreshing, refresh] = useTransition();
+  const estimate = handoff.lateEstimate;
+  if (!estimate) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line p-4">
+      <div role="status" className="space-y-1">
+        <p className="font-semibold">Estimated late fee · {formatCredits(estimate.fee)} credits</p>
+        <p>{estimate.hours} started {estimate.hours === 1 ? "hour" : "hours"} as of {formatRentalTime(handoff.asOf)}
+          {estimate.capped && " · Deposit limit reached"}</p>
+        <p className="text-muted">Admin approves the final bill after the return and inspection.</p>
+      </div>
+      <button type="button" className="min-h-11 text-brand underline" disabled={refreshing}
+        onClick={() => refresh(() => router.refresh())}>
+        {refreshing ? "Updating…" : "Refresh estimate"}
+      </button>
+    </div>
+  );
+}
+
+function LateReturnFees({ handoff, deposit }: { handoff: MemberHandoff; deposit?: string }) {
+  return (
+    <Disclosure title="How late fees work">
+      <p>The first {RETURN_GRACE_HOURS} hours after Admin confirms the missed return are free of late fees. Each started hour after that costs the daily rate divided by 24.</p>
+      <p>Late fees stop at whichever comes first — the confirmed new return time, the verified return receipt or {returnLimitDays} days after Admin confirmation. A proposal alone doesn’t stop the clock. If Admin confirms the renter also missed the new time, late fees keep counting from the original grace deadline.</p>
+      {handoff.returnLimitAt && <p>{returnLimitDays}-day limit · <time dateTime={handoff.returnLimitAt}>{formatRentalTime(handoff.returnLimitAt)}</time></p>}
+      <p>Late fees can’t exceed this rental’s refundable deposit{deposit ? ` (${deposit} credits)` : ""}.</p>
+    </Disclosure>
+  );
+}
+
+function ArrangeReturn({ options, bookingId, afterGrace, rescheduling, windowClosed }: {
   options: ReturnOptions;
   bookingId: number;
   afterGrace: boolean;
   rescheduling: boolean;
+  windowClosed: boolean;
 }) {
   const { owner, chat, dispute } = options;
+  if (windowClosed) {
+    return (
+      <div className="space-y-2 rounded-xl border border-line p-4">
+        <h4 className="text-base font-semibold">The {returnLimitDays}-day return window has ended</h4>
+        <p>Contact support {dispute === "open" ? "through the open dispute" : "to resolve the outstanding return"}. You still need to complete the normal handoff and receipt.</p>
+        {dispute ? (
+          <a className="action-primary" href={dispute === "open" ? "#active-booking-dispute" : "#booking-dispute"}>
+            {dispute === "open" ? "View open dispute" : "Go to dispute options"}
+          </a>
+        ) : (
+          <Link href="/customer-service" prefetch={false} className="action-primary">Contact support</Link>
+        )}
+      </div>
+    );
+  }
   const waiting = chat?.newThread && !afterGrace;
   return (
     <div className="space-y-2 rounded-xl border border-line p-4">
@@ -200,8 +272,12 @@ function ArrangeReturn({ options, bookingId, afterGrace, rescheduling }: {
   );
 }
 
-export function TrustHandoff({ handoff, returnOptions }: { handoff: MemberHandoff; returnOptions?: ReturnOptions }) {
-  const { title, label, review, canSubmit } = useAttendance(handoff);
+export function TrustHandoff({ handoff, returnOptions, children }: {
+  handoff: MemberHandoff;
+  returnOptions?: ReturnOptions;
+  children?: ReactNode;
+}) {
+  const { title, label, review, canSubmit, gracePassed, windowClosed } = useAttendance(handoff);
   const router = useRouter();
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
@@ -246,6 +322,14 @@ export function TrustHandoff({ handoff, returnOptions }: { handoff: MemberHandof
     ? handoff.returnMissedBy : null;
   const points = noShowPoints(handoff.stage, missedBy ?? (returnOptions?.owner ? "OWNER" : "RENTER"));
   const disputeOpen = handoff.disputeOpen || returnOptions?.dispute === "open";
+  const awaitingPlan = !handoff.reschedule || handoff.reschedule.declined || handoff.reschedule.missed;
+  const responsePrompt = returnOptions?.owner
+    ? gracePassed
+      ? `The renter’s ${RETURN_GRACE_HOURS}-hour response period has passed. Use the dispute options if you need help.`
+      : `The renter has ${RETURN_GRACE_HOURS} hours from Admin confirmation to respond with a new return plan.`
+    : gracePassed
+      ? `The ${RETURN_GRACE_HOURS}-hour response period has passed. Send the owner a new return plan now.`
+      : `Respond to the owner with a new return plan within ${RETURN_GRACE_HOURS} hours of Admin confirmation.`;
   return (
     <section id={`handoff-${handoff.stage}`} aria-label="Handoff attendance"
       className="min-w-0 scroll-mt-6 space-y-3 text-sm [overflow-wrap:anywhere]">
@@ -273,22 +357,34 @@ export function TrustHandoff({ handoff, returnOptions }: { handoff: MemberHandof
         {missedBy === "OWNER" ? (
           <p>Hourly billing stopped at the original return time because the owner missed the return. The renter pays no extra hours for this delay.</p>
         ) : missedBy === "RENTER" ? (
-          <p>Because the renter missed the return, hourly billing {handoff.returnOutstanding ? "continues until the verified return receipt" : "runs up to the verified return receipt"}.</p>
+          <>
+            {handoff.reschedule?.missed && (
+              <p>Admin confirmed the renter missed the new return time. The original fee limits still apply.</p>
+            )}
+            {handoff.returnOutstanding && awaitingPlan && !disputeOpen && !windowClosed && (
+              <p className="font-medium">{responsePrompt}</p>
+            )}
+            {handoff.graceEndsAt && <p>Late fees start after <time dateTime={handoff.graceEndsAt}>{formatRentalTime(handoff.graceEndsAt)}</time></p>}
+          </>
         ) : decision && <p>Any remaining handoff steps still apply.</p>}
-        {missedBy && disputeOpen && handoff.returnOutstanding && <p>Rescheduling is paused while the dispute is open.</p>}
+        {missedBy && disputeOpen && handoff.returnOutstanding && !windowClosed && <p>Rescheduling is paused while the dispute is open.</p>}
       </div>
+      {missedBy === "RENTER" && !disputeOpen && <LateEstimate handoff={handoff} />}
+      {missedBy === "RENTER" && <LateReturnFees handoff={handoff} deposit={returnOptions?.deposit} />}
       {handoff.stage === "RETURN" && handoff.returnOutstanding && returnOptions && (
         <>
-          {missedBy && !disputeOpen && (
+          {missedBy && !disputeOpen && !windowClosed && (
             <RescheduleReturn
               key={`${missedBy}-${handoff.reschedule?.version ?? 0}-${handoff.reschedule?.accepted}-${handoff.reschedule?.declined}`}
               handoff={handoff}
               owner={returnOptions.owner}
             />
           )}
-          <ArrangeReturn options={returnOptions} bookingId={handoff.bookingId} afterGrace={canSubmit || !!decision} rescheduling={!!missedBy} />
+          <ArrangeReturn options={returnOptions} bookingId={handoff.bookingId} afterGrace={canSubmit || !!decision}
+            rescheduling={!!missedBy} windowClosed={windowClosed} />
         </>
       )}
+      {children}
       {statement ? (
         <div>
           <p role="status" className="font-medium text-brand">Statement received</p>

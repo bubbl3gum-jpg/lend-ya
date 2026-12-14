@@ -57,8 +57,44 @@ export async function setReturnPlan(actor: number, id: number, body: Record<stri
       ${action}::text,${version}::int,${instant?.toISOString() ?? null}::timestamptz) AS result`;
   if (row.result === "denied") throw new AdminInputError("Only the correct participant can take this step.", 403);
   if (row.result === "invalid") throw new AdminInputError("Choose a return time in the future.");
+  if (row.result === "limit")
+    throw new AdminInputError("The new time must be within 14 days of Admin confirmation. Contact support if the deadline has passed.", 409);
   if (row.result === "expired") throw new AdminInputError("That time has passed. Ask for another time.", 409);
   if (row.result !== "created" && row.result !== "replayed")
     throw new AdminInputError("The return changed. Refresh the booking before trying again.", 409);
+  return { ok: true, replayed: row.result === "replayed" };
+}
+
+// No outbound notice or wallet transaction. Only a reviewed repeat miss can
+// reopen the plan and remove a future invoice cutoff.
+export async function recordReturnFollowUp(actor: number, id: number, body: Record<string, unknown>) {
+  const { decision, reference, version, review } = body;
+  if (body.stage !== "RETURN") throw new AdminInputError("Choose a return.");
+  const token = await currentSessionToken();
+  if (!token) throw new AdminInputError("Sign in again.", 401);
+  const unexpected = (...fields: string[]) => Object.keys(body).some(key =>
+    !["bookingId", "stage", "decision", ...fields].includes(key));
+  let row: { result: string };
+  if (decision === "REPEAT_MISS") {
+    const reason = parseRequiredString(body.reason, 500);
+    if (unexpected("review", "version", "reason") || review !== true || !reason || reason.includes("\0") ||
+        typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 2147483647)
+      throw new AdminInputError("Check both accounts of the new meetup and enter a reason.");
+    [row] = await prisma.$queryRaw<{ result: string }[]>`
+      SELECT manual_panel.record_repeat_miss(${token}::text,${actor}::int,${id}::int,
+        ${version}::int,${reason}::text,${review}::boolean) AS result`;
+  } else {
+    const report = decision === "REPORTED";
+    if ((decision !== "CONTACTED" && decision !== "INVESTIGATE" && !report) ||
+        (report ? unexpected("reference") || typeof reference !== "string" ||
+          !/^[A-Za-z0-9][A-Za-z0-9/-]{2,63}$/.test(reference) : unexpected()))
+      throw new AdminInputError("Check the follow-up action and report reference.");
+    [row] = await prisma.$queryRaw<{ result: string }[]>`
+      SELECT manual_panel.return_follow_up(${token}::text,${actor}::int,${id}::int,
+        ${decision}::text,${report ? reference : null}::text) AS result`;
+  }
+  if (row.result === "denied") throw new AdminInputError("You can’t review this return.", 403);
+  if (row.result !== "created" && row.result !== "replayed")
+    throw new AdminInputError("Refresh and check the return and investigation status before continuing.", 409);
   return { ok: true, replayed: row.result === "replayed" };
 }

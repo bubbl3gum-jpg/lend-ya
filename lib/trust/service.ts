@@ -2,11 +2,11 @@ import "server-only";
 import { cache } from "react";
 import { Prisma } from "@prisma/client";
 import { requireAdminPage } from "@/lib/admin/auth";
-import { getCurrentUser } from "@/lib/auth";
+import { currentSessionToken, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { stagingOrigin } from "@/lib/staging-config";
 import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
-import { scoreHistory, type MemberHandoff, type TrustRow, type TrustSummary } from "./policy";
+import { recoveryWindow, scoreHistory, type MemberHandoff, type TrustRow, type TrustSummary } from "./policy";
 
 export const trustEnabled = cache(async () =>
   Boolean(stagingOrigin()) && await verifiedStagingWorkspace(prisma)
@@ -35,12 +35,29 @@ export const memberTrust = cache(async (id: number) =>
 
 type Dated<T, K extends keyof T> = Omit<T, K> & { [P in K]: null extends T[P] ? Date | null : Date };
 
-async function handoffs(ids: number[]) {
+// PostgreSQL JSON timestamps can contain six fractional digits. Keep full
+// precision in the ledger and format only the web projection as JS instants.
+function displayPlan(plan: MemberHandoff["reschedule"]) {
+  return plan ? { ...plan, at: new Date(plan.at).toISOString() } : null;
+}
+
+function displayFollowUp(history: TrustRow["followUp"]) {
+  if (!history) return null;
+  const stamp = (at: string | null) => at && new Date(at).toISOString();
+  return {
+    ...history,
+    contactedAt: stamp(history.contactedAt),
+    investigatedAt: stamp(history.investigatedAt),
+    reportedAt: stamp(history.reportedAt),
+  };
+}
+
+async function handoffs(ids: number[], withEstimate = false) {
   if (!ids.length || !(await trustEnabled())) return [];
   const user = await getCurrentUser();
   if (user?.role !== "USER") return [];
   // Only the viewing participant's statement and individual outcome leave the database.
-  const rows = await prisma.$queryRaw<Dated<MemberHandoff, "asOf" | "dueAt">[]>`
+  const rows = await prisma.$queryRaw<(Dated<MemberHandoff, "asOf" | "dueAt"> & { confirmedAt: Date | null })[]>`
     SELECT b.id AS "bookingId", h.stage,
       CASE WHEN h.stage='PICKUP' THEN b."startAt" ELSE b."endAt" END AS "dueAt",
       statement_timestamp() AS "asOf", n.note,
@@ -48,13 +65,25 @@ async function handoffs(ids: number[]) {
       h.disputed AS "disputeOpen",
       CASE WHEN h.stage='RETURN' AND h.action IN ('OWNER','RENTER') THEN h.action END AS "returnMissedBy",
       plan.details AS reschedule,
+      CASE WHEN h.stage='RETURN' AND h.action='RENTER' THEN h.recorded_at END AS "confirmedAt",
+      ${withEstimate ? Prisma.sql`
+        CASE WHEN h.stage='RETURN' AND h.action='RENTER' AND h.active AND NOT h.disputed THEN (
+          SELECT json_build_object('hours',calc.hours,'fee',calc.fee::text,'capped',calc.fee=r.deposit)
+          FROM manual_panel.rental_state r
+          CROSS JOIN LATERAL manual_panel.late_return_charge(
+            r.daily_price,r.deposit,h.recorded_at AT TIME ZONE 'UTC',statement_timestamp() AT TIME ZONE 'UTC',
+            CASE WHEN (plan.details->>'accepted')::boolean THEN
+              (plan.details->>'at')::timestamptz AT TIME ZONE 'UTC' END
+          ) calc
+          WHERE r.booking_id=b.id AND r.accepted AND r.completed_at IS NULL
+        ) END AS "lateEstimate",` : Prisma.empty}
       CASE WHEN h.action IS NULL THEN NULL
            WHEN h.subject_id=${user.id} THEN
              CASE WHEN h.action='REVERSE' THEN 'REVERSED' ELSE 'MISSED' END
            ELSE 'CLEARED' END AS decision
     FROM "Booking" b
     JOIN (
-      SELECT booking_id,stage,d.action,d.subject_id,s.booking_id IS NOT NULL AS active, s.open_dispute_id IS NOT NULL AS disputed
+      SELECT booking_id,stage,d.action,d.subject_id,d.recorded_at,s.booking_id IS NOT NULL AS active, s.open_dispute_id IS NOT NULL AS disputed
       FROM manual_panel.attendance_schedule s FULL JOIN manual_panel.attendance_decision d
         USING (booking_id,stage)
     ) h ON h.booking_id=b.id
@@ -64,18 +93,23 @@ async function handoffs(ids: number[]) {
       AND n.action='NOTE' AND n.actor_id=${user.id}
     WHERE b.id IN (${Prisma.join(ids)}) AND ${user.id} IN (b."ownerId", b."renterId")
     ORDER BY b.id, h.stage DESC`;
-  return rows.map(row => ({ ...row, dueAt: row.dueAt.toISOString(), asOf: row.asOf.toISOString() }));
+  return rows.map(({ confirmedAt, ...row }) => ({
+    ...row, ...recoveryWindow(confirmedAt), reschedule: displayPlan(row.reschedule),
+    dueAt: row.dueAt.toISOString(), asOf: row.asOf.toISOString(),
+  }));
 }
 
 export async function bookingHandoffs(bookingId: number) {
-  return handoffs([bookingId]);
+  return handoffs([bookingId], true);
 }
 
 export async function memberHandoffs(ids: number[]) {
   const byBooking = new Map<number, Omit<MemberHandoff, "note">[]>();
-  for (const { bookingId, stage, dueAt, asOf, decision, disputeOpen, returnOutstanding } of await handoffs(ids)) {
+  for (const { bookingId, stage, dueAt, asOf, decision, disputeOpen, returnOutstanding,
+    returnMissedBy, reschedule, graceEndsAt, returnLimitAt } of await handoffs(ids)) {
     const rows = byBooking.get(bookingId) ?? [];
-    rows.push({ bookingId, stage, dueAt, asOf, decision, disputeOpen, returnOutstanding });
+    rows.push({ bookingId, stage, dueAt, asOf, decision, disputeOpen, returnOutstanding,
+      returnMissedBy, reschedule, graceEndsAt, returnLimitAt });
     byBooking.set(bookingId, rows);
   }
   return byBooking;
@@ -92,11 +126,12 @@ export async function pendingTrustCount() {
 }
 
 export async function adminTrustQueue(page = 1) {
-  await requireAdminPage();
-  if (!(await trustEnabled())) throw new Error("Attendance review unavailable.");
+  const admin = await requireAdminPage();
+  const token = await currentSessionToken();
+  if (!token || !(await trustEnabled())) throw new Error("Attendance review unavailable.");
   const size = 40;
   const offset = (page - 1) * size;
-  const rows = await prisma.$queryRaw<Dated<TrustRow, "dueAt" | "decidedAt" | "ownerCheckIn" | "renterCheckIn">[]>`
+  const rows = await prisma.$queryRaw<Dated<TrustRow & { asOf: string }, "asOf" | "dueAt" | "decidedAt" | "ownerCheckIn" | "renterCheckIn">[]>`
     WITH eligible AS MATERIALIZED (SELECT * FROM manual_panel.attendance_queue), queue AS (
       (SELECT * FROM eligible WHERE outstanding
          ORDER BY due_at, booking_id LIMIT ${size + 1} OFFSET ${offset})
@@ -107,7 +142,10 @@ export async function adminTrustQueue(page = 1) {
       (SELECT * FROM eligible WHERE NOT outstanding AND action IS NOT NULL
          ORDER BY recorded_at DESC, booking_id, stage LIMIT ${size + 1} OFFSET ${offset})
     )
-    SELECT b.id AS "bookingId", q.stage, l.title,
+    SELECT b.id AS "bookingId", q.stage, l.title, statement_timestamp() AS "asOf",
+      CASE WHEN q.stage='RETURN' AND q.action IN ('RENTER','REVERSE') THEN
+        manual_panel.return_follow_up_status(${token}::text,${admin.id}::int,b.id)
+      END AS "followUp",
       plan.details AS reschedule, q.outstanding AS "returnOutstanding", q.open_dispute_id AS "openDisputeId",
       CASE WHEN q.stage='PICKUP' THEN b."startAt" ELSE b."endAt" END AS "dueAt",
       o.name AS owner, r.name AS renter, q.action AS decision, q.note AS reason, q.recorded_at AS "decidedAt",
@@ -125,7 +163,10 @@ export async function adminTrustQueue(page = 1) {
     ORDER BY q.outstanding DESC, CASE WHEN q.outstanding THEN q.due_at END,
       q.recorded_at DESC NULLS FIRST, q.due_at, b.id, q.stage`;
   const items = rows.map(row => ({
-    ...row, dueAt: row.dueAt.toISOString(), decidedAt: row.decidedAt?.toISOString() ?? null,
+    ...row, asOf: row.asOf.toISOString(),
+    reschedule: displayPlan(row.reschedule), followUp: displayFollowUp(row.followUp),
+    ...recoveryWindow(row.stage === "RETURN" && row.decision === "RENTER" ? row.decidedAt : null),
+    dueAt: row.dueAt.toISOString(), decidedAt: row.decidedAt?.toISOString() ?? null,
     ownerCheckIn: row.ownerCheckIn?.toISOString() ?? null, renterCheckIn: row.renterCheckIn?.toISOString() ?? null,
   }));
   const outstanding = items.filter(row => row.returnOutstanding);

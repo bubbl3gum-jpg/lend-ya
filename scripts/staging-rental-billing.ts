@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import { RETURN_GRACE_HOURS, RETURN_LIMIT_HOURS } from "../lib/trust/policy";
 
 // Installed inside the same isolated provisioning transaction as wallet_grant.
 // The runtime can read projections. Booking transitions own deposit events,
@@ -34,11 +35,17 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
     -- No old invoice is rewritten. Existing unbilled rentals keep their
     -- Booking end time. New requests freeze it with their agreed price.
     ALTER TABLE manual_panel.rental_terms ADD COLUMN IF NOT EXISTS scheduled_end_at timestamp;
-    ALTER TABLE manual_panel.rental_bill ADD COLUMN IF NOT EXISTS owner_cutoff_at timestamp;
+    ALTER TABLE manual_panel.rental_bill
+      ADD COLUMN IF NOT EXISTS owner_cutoff_at timestamp,
+      ADD COLUMN IF NOT EXISTS late_fee numeric(20,2) CHECK (late_fee >= 0 AND late_fee <= fee),
+      ADD COLUMN IF NOT EXISTS late_hours int CHECK (late_hours >= 0),
+      ADD COLUMN IF NOT EXISTS late_start_at timestamp,
+      ADD COLUMN IF NOT EXISTS late_end_at timestamp CHECK (late_end_at >= late_start_at),
+      ADD COLUMN IF NOT EXISTS late_confirmed_at timestamp;
     ` : ""}
 
     -- Use verified physical receipts. Waiting on inspection or Admin never
-    -- adds time. Divide only once, then round the final amount to cents.
+    -- adds time. Round each duration up to an hour and its price once to cents.
     CREATE OR REPLACE FUNCTION manual_panel.rental_charge(rate numeric, elapsed interval)
     RETURNS TABLE(days int, extra_hours integer, fee numeric)
     LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog, pg_temp AS $price$
@@ -50,6 +57,28 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
     $price$;
     REVOKE ALL ON FUNCTION manual_panel.rental_charge(numeric,interval) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION manual_panel.rental_charge(numeric,interval) TO ${runtime};
+
+    ${staging ? `
+    -- Preview and settlement share the exact same UTC calculation. Only the
+    -- mutually accepted replacement is optional. An early receipt costs zero.
+    CREATE OR REPLACE FUNCTION manual_panel.late_return_charge(
+      rate numeric, deposit numeric, confirmed timestamp, cutoff timestamp, replacement timestamp
+    ) RETURNS TABLE(starts_at timestamp, ends_at timestamp, hours integer, fee numeric)
+    LANGUAGE sql IMMUTABLE SET search_path=pg_catalog, pg_temp AS $late$
+      WITH bounds AS (
+        SELECT confirmed + interval '${RETURN_GRACE_HOURS} hours' AS starts,
+               least(cutoff, replacement, confirmed + interval '${RETURN_LIMIT_HOURS} hours') AS stops
+         WHERE confirmed IS NOT NULL AND cutoff IS NOT NULL AND deposit >= 0
+      )
+      SELECT starts, greatest(starts, stops), charge.days * 24 + charge.extra_hours,
+             least(charge.fee, deposit)::numeric(20,2)
+      FROM bounds CROSS JOIN LATERAL manual_panel.rental_charge(
+        rate, greatest(stops - starts, interval '0 seconds')
+      ) charge
+    $late$;
+    REVOKE ALL ON FUNCTION manual_panel.late_return_charge(numeric,numeric,timestamp,timestamp,timestamp) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION manual_panel.late_return_charge(numeric,numeric,timestamp,timestamp,timestamp) TO ${runtime};
+    ` : ""}
 
     CREATE TABLE IF NOT EXISTS manual_panel.rental_event (
       booking_id integer NOT NULL REFERENCES manual_panel.rental_terms(booking_id),
@@ -109,7 +138,8 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
         coalesce(i.fee,t.quoted_fee) AS fee, coalesce(i.days,t.quoted_hours / 24) AS days,
         coalesce(i.extra_hours,mod(t.quoted_hours,24)) AS extra_hours, i.pickup_at, i.received_at,
         i.completed_at, p.recorded_at AS approved_at, p.actor_id AS approved_by
-        ${staging ? ", i.owner_cutoff_at" : ""}
+        ${staging ? `, i.owner_cutoff_at, i.late_fee, i.late_hours, i.late_start_at, i.late_end_at,
+          coalesce(t.scheduled_end_at,b."endAt") AS scheduled_end_at, i.late_confirmed_at` : ""}
       FROM manual_panel.rental_terms t JOIN public."RentalCustody" c ON c."bookingId" = t.booking_id
         JOIN public."Booking" b ON b.id = t.booking_id
         LEFT JOIN manual_panel.rental_event a ON a.booking_id=t.booking_id AND a.kind='ACCEPTED'
@@ -122,8 +152,22 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
     -- original terms. Freeze the agreed daily rate independently of future listing edits.
     CREATE OR REPLACE FUNCTION manual_panel.record_rental()
     RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog, pg_temp AS $record$
-    DECLARE terms manual_panel.rental_terms%ROWTYPE;
-            owner_cutoff timestamp;
+    DECLARE
+      terms manual_panel.rental_terms%ROWTYPE;
+      pickup timestamp;
+      receipt timestamp;
+      base_end timestamp;
+      ${staging ? `
+      missed_by text;
+      scheduled_end timestamp;
+      owner_cutoff timestamp;
+      replacement timestamp;
+      late_confirmed timestamp;
+      late_start timestamp;
+      late_end timestamp;
+      late_units int;
+      late_cost numeric(20,2);
+      ` : ""}
     BEGIN
       IF TG_OP = 'INSERT' THEN
         IF NEW.status = 'PENDING' AND (SELECT count(*) FROM manual_panel.wallet_member
@@ -161,24 +205,43 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
           INSERT INTO manual_panel.rental_event(booking_id,kind) VALUES (NEW.id,'RELEASED');
         END IF;
         IF NEW.status = 'COMPLETED' THEN
+          SELECT c."pickupAt", c."receivedAt" INTO STRICT pickup, receipt
+            FROM public."RentalCustody" c WHERE c."bookingId"=NEW.id;
+          IF pickup IS NULL OR receipt IS NULL OR receipt < pickup THEN
+            RAISE EXCEPTION 'Invalid rental duration';
+          END IF;
+          base_end := receipt;
           ${staging ? `
-          -- Attendance decisions and completion lock the same booking. Freeze
-          -- the cap once so a later correction never increases a finalized fee.
-          IF EXISTS (SELECT FROM manual_panel.attendance_decision
-                     WHERE booking_id=NEW.id AND stage='RETURN' AND action='OWNER'
-                       AND subject_id=terms.owner_id) THEN
-            owner_cutoff := coalesce(terms.scheduled_end_at, NEW."endAt");
+          -- Completion, return plans and attendance decisions lock the same
+          -- booking. Freeze the price and both actual receipts together.
+          SELECT d.action, CASE WHEN d.action='RENTER' THEN d.recorded_at AT TIME ZONE 'UTC' END
+            INTO missed_by, late_confirmed FROM manual_panel.attendance_decision d
+           WHERE d.booking_id=NEW.id AND d.stage='RETURN'
+             AND ((d.action='OWNER' AND d.subject_id=terms.owner_id)
+               OR (d.action='RENTER' AND d.subject_id=terms.renter_id));
+          IF missed_by IS NOT NULL THEN
+            scheduled_end := coalesce(terms.scheduled_end_at, NEW."endAt");
+            base_end := least(receipt, scheduled_end);
+            IF missed_by='OWNER' THEN
+              IF base_end < receipt THEN owner_cutoff := base_end; END IF;
+            ELSE
+              -- A proposal does not stop billing until both members agree.
+              SELECT (p.details->>'at')::timestamptz AT TIME ZONE 'UTC' INTO replacement
+                FROM manual_panel.return_plan p
+               WHERE p.booking_id=NEW.id AND (p.details->>'accepted')::boolean;
+              SELECT charge.starts_at, charge.ends_at, charge.hours, charge.fee
+                INTO STRICT late_start, late_end, late_units, late_cost
+                FROM manual_panel.late_return_charge(
+                  terms.daily_price, terms.deposit, late_confirmed, receipt, replacement
+                ) charge;
+            END IF;
           END IF;
           ` : ""}
-          INSERT INTO manual_panel.rental_bill(booking_id,pickup_at,received_at,days,extra_hours,fee${staging ? ",owner_cutoff_at" : ""})
-            SELECT NEW.id,c."pickupAt",c."receivedAt",charge.days,charge.extra_hours,charge.fee
-              ${staging ? ', CASE WHEN owner_cutoff < c."receivedAt" THEN owner_cutoff END' : ""}
-              FROM public."RentalCustody" c
-              CROSS JOIN LATERAL manual_panel.rental_charge(terms.daily_price,
-                CASE WHEN owner_cutoff < c."receivedAt"
-                     THEN greatest(owner_cutoff - c."pickupAt", interval '0 seconds')
-                     ELSE c."receivedAt" - c."pickupAt" END) charge
-             WHERE c."bookingId"=NEW.id;
+          INSERT INTO manual_panel.rental_bill(booking_id,pickup_at,received_at,days,extra_hours,fee
+              ${staging ? ", owner_cutoff_at, late_fee, late_hours, late_start_at, late_end_at, late_confirmed_at" : ""})
+            SELECT NEW.id, pickup, receipt, charge.days, charge.extra_hours, charge.fee
+              ${staging ? "+ coalesce(late_cost,0), owner_cutoff, late_cost, late_units, late_start, late_end, late_confirmed" : ""}
+              FROM manual_panel.rental_charge(terms.daily_price, greatest(base_end - pickup, interval '0 seconds')) charge;
           IF NOT FOUND THEN RAISE EXCEPTION 'Missing rental duration'; END IF;
         END IF;
       END IF;
@@ -242,6 +305,11 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
                   'depositReleased',bill.deposit::text,'days',bill.days,'extraHours',bill.extra_hours)
                   ${staging ? `|| CASE WHEN bill.owner_cutoff_at IS NOT NULL
                     THEN jsonb_build_object('ownerCutoffAt',bill.owner_cutoff_at AT TIME ZONE 'UTC')
+                    WHEN bill.late_fee IS NOT NULL THEN jsonb_build_object(
+                      'lateFee',bill.late_fee::text,'lateHours',bill.late_hours,
+                      'lateConfirmedAt',bill.late_confirmed_at AT TIME ZONE 'UTC',
+                      'lateStartAt',bill.late_start_at AT TIME ZONE 'UTC',
+                      'lateEndAt',bill.late_end_at AT TIME ZONE 'UTC')
                     ELSE '{}'::jsonb END` : ""},
                 at_time AT TIME ZONE 'UTC');
       RETURN QUERY SELECT 'created', bill.fee::text;

@@ -9,11 +9,23 @@ export const DEPOSIT_DISCOUNT_PERCENT = 10;
 export function noShowPoints(stage: Stage, role: "OWNER" | "RENTER") {
   return stage === "RETURN" && role === "OWNER" ? OWNER_RETURN_POINTS : NO_SHOW_POINTS;
 }
-type Reschedule = { at: string; accepted: boolean; declined: boolean; version: number };
+type Reschedule = { at: string; accepted: boolean; declined: boolean; missed?: boolean; version: number };
 export type Stage = "PICKUP" | "RETURN";
 export type Decision = "OWNER" | "RENTER" | "DISMISS" | "REVERSE";
 export type TrustSummary = { score: number; base: number; rewarded: number; misses: number; ownerReturnMisses: number };
-export type MemberHandoff = {
+// The 30-minute threshold makes a handoff reviewable. Only an Admin finding
+// starts the separate clock for return recovery and additional fees.
+export const RETURN_GRACE_HOURS = 24;
+export const RETURN_LIMIT_HOURS = 14 * 24;
+type RecoveryWindow = { graceEndsAt?: string; returnLimitAt?: string };
+export function recoveryWindow(confirmedAt: Date | null): RecoveryWindow {
+  if (!confirmedAt) return {};
+  const after = (hours: number) => new Date(confirmedAt.getTime() + hours * 3_600_000).toISOString();
+  return { graceEndsAt: after(RETURN_GRACE_HOURS), returnLimitAt: after(RETURN_LIMIT_HOURS) };
+}
+
+export type MemberHandoff = RecoveryWindow & {
+  lateEstimate?: { hours: number; fee: string; capped: boolean } | null;
   bookingId: number;
   stage: Stage;
   returnOutstanding?: boolean;
@@ -25,7 +37,14 @@ export type MemberHandoff = {
   returnMissedBy?: "OWNER" | "RENTER" | null;
   note: string | null;
 };
-export type TrustRow = {
+export type TrustRow = RecoveryWindow & {
+  asOf?: string;
+  followUp?: {
+    contactedAt: string | null;
+    investigatedAt: string | null;
+    reportedAt: string | null;
+    reference: string | null;
+  } | null;
   bookingId: number;
   stage: Stage;
   returnOutstanding?: boolean;

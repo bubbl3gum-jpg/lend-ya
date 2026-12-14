@@ -1,3 +1,4 @@
+import { installReturnFollowUp } from "./staging-return-follow-up";
 import { installStagingReturnPlan } from "./staging-return-plan";
 import type { Client } from "pg";
 import { GRACE_MINUTES, NO_SHOW_POINTS, OWNER_RETURN_POINTS, REWARD_POINTS } from "../lib/trust/policy";
@@ -182,4 +183,5 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
     GRANT EXECUTE ON FUNCTION manual_panel.record_attendance(text,int,int,text,text,text,text) TO lendya_staging_app;
   `);
   await installStagingReturnPlan(client);
+  await installReturnFollowUp(client);
 }

@@ -11,12 +11,24 @@ export type Wallet = Balance & { entries: Movement[] };
 export type AdminWallet = Balance & {
   entries: (Movement & { actorId: number | null; reason: string })[];
 };
+// Present only for a completed bill with a confirmed missed return by the renter.
+// Amounts are decimal strings from the settled terms, including a zero late fee.
+type LateCharge = {
+  baseFee: string;
+  fee: string;
+  hours: number;
+  dueAt: string;
+  confirmedAt: string;
+  startsAt: string;
+  endsAt: string;
+};
 export type RentalBilling = {
   bookingId: number;
   extraHours: number;
   dailyPrice: string;
   billed: boolean;
   ownerCutoffAt: string | null;
+  lateCharge: LateCharge | null;
   pickupAt: string | null;
   receivedAt: string | null;
   state: "REQUESTED" | "HELD" | "CANCELLED" | "REVIEW" | "PENDING_APPROVAL" | "PAID";
@@ -44,6 +56,7 @@ export type RentalBill = {
   eligible: boolean;
   held: boolean;
   ownerCutoffAt: string | null;
+  lateCharge: LateCharge | null;
   pickupAt: string;
   receivedAt: string;
   extraHours: number;
@@ -58,11 +71,14 @@ export function formatCredits(amount: string, locale = "en") {
 
 // Show the elapsed interval down to receipt precision. A fraction of a
 // second past the hour can change the fee. Billable units come from the ledger.
-export function rentalDuration(pickupAt: string, receivedAt: string, days: number, extraHours: number) {
+export function rentalDuration(
+  pickupAt: string, receivedAt: string, days: number, extraHours: number, lateCharge?: LateCharge | null,
+) {
   const elapsed = Date.parse(receivedAt) - Date.parse(pickupAt);
   const hours = Math.floor(elapsed / 3600000);
   const minutes = Math.floor(elapsed / 60000) % 60;
   const seconds = (elapsed % 60000) / 1000;
   const billed = days * 24 + extraHours;
-  return `Elapsed ${hours}h ${minutes}m ${seconds}s · ${billed} ${billed === 1 ? "hour" : "hours"} billed`;
+  const units = `${billed} ${billed === 1 ? "hour" : "hours"}`;
+  return `Elapsed ${hours}h ${minutes}m ${seconds}s · ${lateCharge ? "Base rental " + units : units + " billed"}`;
 }

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { formatCredits, rentalDuration, type RentalBill } from "@/lib/wallet/types";
+import { LateReturnBreakdown } from "../rental-charges";
 import { AdminRecordLink, adminDate } from "./ui";
 
 type Approval =
@@ -23,7 +24,7 @@ function BillBreakdown({ bill }: { bill: RentalBill }) {
             Billing capped at the scheduled return · <time dateTime={bill.ownerCutoffAt}>{adminDate(bill.ownerCutoffAt)}</time>
           </p>
         )}
-        <p>{rentalDuration(bill.pickupAt, bill.receivedAt, bill.days, bill.extraHours)}</p>
+        <p>{rentalDuration(bill.pickupAt, bill.receivedAt, bill.days, bill.extraHours, bill.lateCharge)}</p>
       </div>
       <div>
         {bill.days > 0 && (
@@ -37,6 +38,7 @@ function BillBreakdown({ bill }: { bill: RentalBill }) {
             `${bill.held ? "Deposit held" : "Deposit refunded"} · ${formatCredits(bill.deposit)} credits`}
         </p>
       </div>
+      <LateReturnBreakdown bill={bill} detailed />
     </div>
   );
 }
@@ -106,9 +108,11 @@ export function RentalBills({ bills }: { bills: RentalBill[] }) {
       {pending.length ? (
         <>
           <p className="mt-2 text-sm text-muted">
-            {pending.length} awaiting approval · {pending.some(bill => bill.ownerCutoffAt)
-              ? "Capped bills exclude time after the scheduled return."
-              : "Billing ends at verified return."} Each started hour costs 1/24 of the daily rate.
+            {pending.length} awaiting approval · {pending.some(bill => bill.lateCharge)
+              ? "Totals include any late return charges."
+              : pending.some(bill => bill.ownerCutoffAt)
+                ? "Capped bills exclude time after the scheduled return."
+                : "Billing ends at verified return."} Each started hour costs 1/24 of the daily rate.
           </p>
           <ol className="mt-4 divide-y divide-line border-t border-line">
             {pending.map(bill => {

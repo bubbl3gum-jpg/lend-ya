@@ -10,13 +10,17 @@ import { withPreparationPhoto } from "./preparation-photo";
 
 type Actor = { id: number; token: string };
 
-// Both connections use the restricted app login of the disposable cluster.
-export async function exerciseTrust(db: PrismaClient, app: Client) {
+// All actions use the restricted app login. Only the disposable database suite
+// supplies an owner connection to backdate its synthetic attendance timestamps.
+export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: Client) {
   const privileges = await app.query(`SELECT has_table_privilege(current_user,
     'manual_panel.attendance_stage', 'INSERT, UPDATE, DELETE, TRUNCATE') AS stage,
     has_table_privilege(current_user, 'manual_panel.attendance_action', 'INSERT, UPDATE, DELETE, TRUNCATE') AS action,
-    has_table_privilege(current_user, 'manual_panel.trust_event', 'INSERT, UPDATE, DELETE, TRUNCATE') AS event`);
-  assert.deepEqual(privileges.rows, [{ stage: false, action: false, event: false }]);
+    has_table_privilege(current_user, 'manual_panel.trust_event', 'INSERT, UPDATE, DELETE, TRUNCATE') AS event,
+    has_table_privilege(current_user, 'manual_panel.return_follow_up_event', 'INSERT, UPDATE, DELETE, TRUNCATE') AS followup`);
+  assert.deepEqual(privileges.rows, [{ stage: false, action: false, event: false, followup: false }]);
+  await assert.rejects(app.query("INSERT INTO manual_panel.return_follow_up_event DEFAULT VALUES"), { code: "42501" });
+  await assert.rejects(app.query("SELECT reference FROM manual_panel.return_follow_up_event"), { code: "42501" });
   const member = async (name: string) => db.user.create({ data: {
     name, email: name + "@example.test", passwordHash: randomUUID(),
   } });
@@ -72,6 +76,17 @@ export async function exerciseTrust(db: PrismaClient, app: Client) {
         ${phase}::text, ${action}::text, ${note}::text, ${review}::text) AS result`;
     return row.result;
   };
+  const followUp = async (actor: Actor, id: number, action: string, reference: string | null = null) => {
+    const [row] = await db.$queryRaw<{ result: string }[]>`
+      SELECT manual_panel.return_follow_up(${actor.token}::text, ${actor.id}::int, ${id}::int,
+        ${action}::text, ${reference}::text) AS result`;
+    return row.result;
+  };
+  const followUpStatus = async (actor: Actor, id: number) => {
+    const [row] = await db.$queryRaw<{ status: Record<string, string | null> | null }[]>`
+      SELECT manual_panel.return_follow_up_status(${actor.token}::text, ${actor.id}::int, ${id}::int) AS status`;
+    return row.status;
+  };
   const audit = (id: number) => db.adminAuditLog.findMany({
     where: { targetType: "BOOKING", targetId: id }, orderBy: { id: "asc" },
   });
@@ -79,6 +94,7 @@ export async function exerciseTrust(db: PrismaClient, app: Client) {
     booking: await db.booking.findUniqueOrThrow({ where: { id }, include: {
       handoff: true, return: true, disputes: true, meetup: true,
     } }),
+    custody: await db.$queryRaw<unknown[]>`SELECT * FROM "RentalCustody" WHERE "bookingId" = ${id}`,
     billing: await db.$queryRaw<unknown[]>`SELECT * FROM manual_panel.rental_state WHERE booking_id = ${id}`,
     renter: await readWallet(db, renterId, false), owner: await readWallet(db, ownerId, false),
   });
@@ -125,6 +141,7 @@ export async function exerciseTrust(db: PrismaClient, app: Client) {
   assert.equal(await record(admin, id, "PICKUP", "OWNER", "both:11"), "conflict");
   assert.deepEqual(await stage(id), []);
   assert.deepEqual(await points(id), [{ stage: "PICKUP", user_id: renterId, points: -NO_SHOW_POINTS }]);
+  assert.equal(await followUp(admin, id, "CONTACTED"), "unavailable");
   assert.equal(await record(renter, id, "PICKUP", "REVERSE"), "denied");
   assert.equal(await record(admin, id, "PICKUP", "REVERSE"), "created");
   assert.equal(await record(admin, id, "PICKUP", "REVERSE"), "replayed");
@@ -168,13 +185,24 @@ export async function exerciseTrust(db: PrismaClient, app: Client) {
   assert.deepEqual(await stage(missed), [{ stage: "RETURN", due_at: new Date(+late + hour), reviewable: true }]);
   assert.deepEqual(await queue(missed), [{ stage: "RETURN", outstanding: true, action: null, disputed: false }]);
   const proposeAt = new Date(Date.now() + hour).toISOString();
-  const plan = async (actor: Actor, action: string, version: number, at: string | null = null) => {
+  const beyondTwoWeeks = new Date(Date.now() + 15 * 24 * hour).toISOString();
+  const returnPlan = (bookingId: number) => async (actor: Actor, action: string, version: number, at: string | null = null) => {
     const [row] = await db.$queryRaw<{ result: string }[]>`
-      SELECT manual_panel.set_return_plan(${actor.token}::text,${actor.id}::int,${missed}::int,
+      SELECT manual_panel.set_return_plan(${actor.token}::text,${actor.id}::int,${bookingId}::int,
         ${action}::text,${version}::int,${at}::timestamptz) AS result`;
     return row.result;
   };
+  const privateReason = "Both accounts reviewed. ".padEnd(500, "X");
+  const repeatMiss = async (bookingId: number, actor: Actor, version: number,
+    reason: string | null = privateReason, both: boolean | null = true) => {
+    const [row] = await db.$queryRaw<{ result: string }[]>`
+      SELECT manual_panel.record_repeat_miss(${actor.token}::text,${actor.id}::int,${bookingId}::int,
+        ${version}::int,${reason}::text,${both}::boolean) AS result`;
+    return row.result;
+  };
+  const plan = returnPlan(missed);
   assert.equal(await plan(owner, "PROPOSE", 0, proposeAt), "unavailable");
+  assert.equal(await followUp(admin, missed, "CONTACTED"), "unavailable");
   const inUse = await snapshot(missed);
   assert.equal(await record(admin, missed, "PICKUP", "RENTER", "both:00"), "unavailable");
   assert.equal(await record(admin, missed, "RETURN", "OWNER", "both:00"), "created");
@@ -187,7 +215,9 @@ export async function exerciseTrust(db: PrismaClient, app: Client) {
   assert.equal(await plan(owner, "ACCEPT", 1), "denied");
   assert.equal(await plan(renter, "DECLINE", 1), "created");
   assert.equal(await plan(renter, "ACCEPT", 2), "conflict");
-  assert.equal(await plan(owner, "PROPOSE", 2, new Date(Date.now() + 2*hour).toISOString()), "created");
+  // An owner's missed return is outside the renter-only limit and escalation path.
+  assert.equal(await followUp(admin, missed, "INVESTIGATE"), "unavailable");
+  assert.equal(await plan(owner, "PROPOSE", 2, beyondTwoWeeks), "created");
   assert.equal(await plan(renter, "ACCEPT", 1), "conflict");
   assert.deepEqual((await Promise.all([plan(renter, "ACCEPT", 3), plan(renter, "ACCEPT", 3)])).sort(),
     ["created", "replayed"]);
@@ -196,6 +226,7 @@ export async function exerciseTrust(db: PrismaClient, app: Client) {
   const detail = await app.query("SELECT details FROM manual_panel.return_plan WHERE booking_id=$1", [missed]);
   assert.equal(detail.rows[0].details.accepted, true);
   assert.equal(detail.rows[0].details.version, 4);
+  assert.equal(await repeatMiss(missed, admin, 4), "unavailable");
   assert.deepEqual(await snapshot(missed), inUse);
   assert.deepEqual(await queue(missed), [{ stage: "RETURN", outstanding: true, action: "OWNER", disputed: false }]);
   // Reporting the return cannot clear the item. A verified physical receipt can,
@@ -211,6 +242,162 @@ export async function exerciseTrust(db: PrismaClient, app: Client) {
   assert.equal(await plan(owner, "PROPOSE", 4, proposeAt), "unavailable");
   assert.deepEqual(await queue(missed), [{ stage: "RETURN", outstanding: false, action: "OWNER", disputed: false }]);
   assert.deepEqual(await points(missed), [{ stage: "RETURN", user_id: ownerId, points: -OWNER_RETURN_POINTS }]);
+
+  const overdue = await request("Renter missed return");
+  await pickup(overdue);
+  assert.equal(await record(admin, overdue, "RETURN", "RENTER", "both:00"), "created");
+  const propose = returnPlan(overdue);
+  // Anchor the inclusive deadline to Admin confirmation, even after a decline.
+  // Keep PostgreSQL microseconds so converting through JS Date cannot mask an off-by-one.
+  const clocks = async (bookingId: number) => (await db.$queryRaw<{
+    graceEnd: string; deadline: string; overLimit: string;
+  }[]>`
+    SELECT (recorded_at + interval '24 hours')::text AS "graceEnd",
+      (recorded_at + interval '336 hours')::text AS deadline,
+      (recorded_at + interval '336 hours 1 microsecond')::text AS "overLimit"
+    FROM manual_panel.attendance_decision WHERE booking_id=${bookingId} AND stage='RETURN'`)[0];
+  const { deadline, overLimit } = await clocks(overdue);
+  assert.equal(await propose(renter, "PROPOSE", 0, overLimit), "limit");
+  assert.equal(await propose(renter, "PROPOSE", 0, deadline), "created");
+  assert.equal(await propose(owner, "DECLINE", 1), "created");
+  assert.equal(await propose(renter, "PROPOSE", 2, overLimit), "limit");
+  assert.equal(await propose(renter, "PROPOSE", 2, proposeAt), "created");
+
+  const held = await snapshot(overdue);
+  const loss = [{ stage: "RETURN", user_id: renterId, points: -NO_SHOW_POINTS }];
+  assert.deepEqual(await points(overdue), loss);
+  const unauthorized = [owner, renter, stranger, revoked, { ...admin, token: renter.token }];
+  for (const actor of unauthorized) {
+    assert.equal(await followUp(actor, overdue, "INVESTIGATE"), "denied");
+  }
+  assert.equal(await followUp(admin, overdue, "CLOSE"), "invalid");
+  assert.equal(await followUp(admin, overdue, "CONTACTED", ""), "invalid");
+  assert.equal(await followUp(admin, overdue, "INVESTIGATE", "REF"), "invalid");
+  const reference = "A-012/345";
+  assert.equal(await followUp(admin, overdue, "REPORTED", reference), "unavailable");
+  const investigate = () => followUp(admin, overdue, "INVESTIGATE");
+  assert.deepEqual((await Promise.all([investigate(), investigate()])).sort(), ["created", "replayed"]);
+  for (const invalid of [null, "", "AB", "/AB", "A B", "A#B", "A".repeat(65)]) {
+    assert.equal(await followUp(admin, overdue, "REPORTED", invalid), "invalid");
+  }
+  const report = () => followUp(admin, overdue, "REPORTED", reference);
+  assert.deepEqual((await Promise.all([report(), report()])).sort(), ["created", "replayed"]);
+  assert.equal(await followUp(admin, overdue, "REPORTED", "OTHER-123"), "conflict");
+  const status = await followUpStatus(admin, overdue);
+  assert.equal(status?.reference, reference);
+  assert.equal(status?.contactedAt, null);
+  assert.ok(status?.investigatedAt && status.reportedAt);
+  for (const actor of unauthorized) assert.equal(await followUpStatus(actor, overdue), null);
+  const events = await audit(overdue);
+  assert.deepEqual(events.map(row => row.action), [
+    "HANDOFF_ATTENDANCE_RENTER", "RETURN_FOLLOW_UP_INVESTIGATE", "RETURN_FOLLOW_UP_REPORTED",
+  ]);
+  assert.ok(events.every(row => row.adminId === admin.id));
+  assert.equal(JSON.stringify(events).includes(reference), false, "Private reference leaked to general audit");
+  assert.deepEqual(await snapshot(overdue), held);
+  assert.deepEqual(await points(overdue), loss);
+  assert.deepEqual(await queue(overdue), [{ stage: "RETURN", outstanding: true, action: "RENTER", disputed: false }]);
+
+  // A genuine receipt closes outstanding follow-up, leaving the finding and audit trail intact.
+  await db.return.create({ data: {
+    bookingId: overdue, timestamp: new Date(+returned - 30_000), initiatedBy: renterId, returnConfirmed: true,
+  } });
+  await db.booking.update({ where: { id: overdue }, data: { status: "RETURN_PENDING" } });
+  await historicalMeetupProof(app, overdue, ownerId, renterId, "RETURN", pgClock(returned));
+  await db.booking.update({ where: { id: overdue }, data: { status: "INSPECTION" } });
+  assert.equal(await followUp(admin, overdue, "CONTACTED"), "unavailable");
+  assert.equal(await repeatMiss(overdue, admin, 3), "unavailable");
+  assert.deepEqual(await audit(overdue), events);
+  assert.deepEqual(await points(overdue), loss);
+
+  // A separate dispute does not remove an existing missed-return finding.
+  const open = await request("Disputed overdue return");
+  await pickup(open);
+  assert.equal(await record(admin, open, "RETURN", "RENTER", "both:00"), "created");
+  await db.$transaction([
+    db.dispute.create({ data: {
+      bookingId: open, openedBy: ownerId, reason: "Damage", description: "Open follow-up fixture",
+    } }),
+    db.booking.update({ where: { id: open }, data: { status: "DISPUTED" } }),
+  ]);
+  const contested = await snapshot(open);
+  assert.equal(await followUp(admin, open, "CONTACTED"), "created");
+  assert.equal(await followUp(admin, open, "CONTACTED"), "replayed");
+  assert.ok((await followUpStatus(admin, open))?.contactedAt);
+  assert.equal(await followUp(admin, open, "REPORTED", reference), "unavailable");
+  assert.deepEqual(await snapshot(open), contested);
+  assert.deepEqual(await points(open), loss);
+  assert.equal(await record(admin, open, "RETURN", "REVERSE"), "created");
+  assert.equal(await followUp(admin, open, "INVESTIGATE"), "unavailable");
+  assert.deepEqual(await points(open), []);
+  assert.deepEqual((await audit(open)).map(row => row.action), [
+    "HANDOFF_ATTENDANCE_RENTER", "RETURN_FOLLOW_UP_CONTACTED", "HANDOFF_ATTENDANCE_REVERSE",
+  ]);
+
+  if (clockOwner) {
+    await assert.rejects(app.query("SELECT * FROM manual_panel.return_plan_miss"), { code: "42501" });
+    await assert.rejects(app.query("INSERT INTO manual_panel.return_plan_miss DEFAULT VALUES"), { code: "42501" });
+    const start = new Date(Date.now() - 96 * hour);
+    const replacement = await request("Missed replacement", start);
+    await pickup(replacement, start);
+    const arrange = returnPlan(replacement);
+    const confirm = () => repeatMiss(replacement, admin, 2);
+    assert.equal(await record(admin, replacement, "RETURN", "RENTER", "both:00"), "created");
+    await clockOwner.query(`UPDATE manual_panel.attendance_action
+      SET recorded_at=statement_timestamp()-interval '48 hours'
+      WHERE booking_id=$1 AND stage='RETURN' AND action='RENTER'`, [replacement]);
+    const initial = await clocks(replacement);
+    assert.equal(await confirm(), "unavailable");
+    assert.equal(await arrange(renter, "PROPOSE", 0, proposeAt), "created");
+    assert.equal(await repeatMiss(replacement, admin, 1), "conflict");
+    assert.equal(await arrange(owner, "ACCEPT", 1), "created");
+    const agePlan = (minutes: number, firstVersion: number) => clockOwner.query(`
+      UPDATE manual_panel.return_plan_event SET proposed_at=statement_timestamp()-$2::int*interval '1 minute',
+        recorded_at=statement_timestamp()-interval '1 hour'+version*interval '1 second'
+      WHERE booking_id=$1 AND version >= $3`, [replacement, minutes, firstVersion]);
+    await agePlan(29, 1);
+    assert.equal(await confirm(), "unavailable");
+    await agePlan(30, 1);
+    const unchanged = await snapshot(replacement);
+    for (const actor of unauthorized) assert.equal(await repeatMiss(replacement, actor, 2), "denied");
+    for (const reason of [null, "", " \t", "X".repeat(501)]) {
+      assert.equal(await repeatMiss(replacement, admin, 2, reason), "invalid");
+    }
+    for (const both of [false, null]) {
+      assert.equal(await repeatMiss(replacement, admin, 2, privateReason, both), "invalid");
+    }
+    assert.equal(await repeatMiss(replacement, admin, 0), "invalid");
+    assert.equal(await repeatMiss(replacement, admin, 1), "conflict");
+    assert.deepEqual((await Promise.all([confirm(), confirm()])).sort(), ["created", "replayed"]);
+    assert.equal(await repeatMiss(replacement, admin, 2, "Changed reason"), "conflict");
+    const [{ details }] = (await app.query("SELECT details FROM manual_panel.return_plan WHERE booking_id=$1",
+      [replacement])).rows;
+    assert.equal(details.missed, true);
+    assert.equal(details.accepted, false);
+    assert.equal(details.version, 2);
+    const history = await audit(replacement);
+    assert.deepEqual(history.map(row => row.action), ["HANDOFF_ATTENDANCE_RENTER", "RETURN_PLAN_MISSED"]);
+    assert.equal(history[1].adminId, admin.id);
+    assert.equal(JSON.stringify([history, details]).includes(privateReason), false);
+    assert.deepEqual(await snapshot(replacement), unchanged);
+    assert.deepEqual(await points(replacement), loss);
+    assert.deepEqual(await clocks(replacement), initial);
+    assert.equal(await arrange(owner, "ACCEPT", 1), "conflict");
+    assert.equal(await arrange(renter, "PROPOSE", 2, initial.overLimit), "limit");
+    assert.equal(await arrange(renter, "PROPOSE", 2, initial.deadline), "created");
+    assert.equal(await arrange(owner, "ACCEPT", 3), "created");
+    assert.equal(await confirm(), "conflict");
+    await agePlan(30, 3);
+    await db.$transaction([
+      db.dispute.create({ data: {
+        bookingId: replacement, openedBy: ownerId, reason: "Damage", description: "Contested replacement",
+      } }),
+      db.booking.update({ where: { id: replacement }, data: { status: "DISPUTED" } }),
+    ]);
+    assert.equal(await repeatMiss(replacement, admin, 4), "unavailable");
+    assert.deepEqual(await audit(replacement), history);
+    assert.deepEqual(await points(replacement), loss);
+  }
 
   const dismissed = await request("Dismissed pickup");
   await accept(dismissed);

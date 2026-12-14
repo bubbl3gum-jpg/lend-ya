@@ -70,11 +70,19 @@ export async function rentalBillings(bookingIds: number[]) {
   return readBillings(bookingIds, Prisma.sql`AND ${user.id} IN (owner_id,renter_id)`);
 }
 
-// The professor workspace has no attendance decisions or cutoff column.
-function ownerCutoff() {
-  return stagingOrigin()
-    ? Prisma.sql`to_char(owner_cutoff_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
-    : Prisma.sql`NULL::text`;
+// Read the saved bill, never a current attendance decision or listing deposit.
+// The local professor workspace has no staging attendance columns.
+function attendanceCharges() {
+  if (!stagingOrigin()) return Prisma.sql`NULL::text AS "ownerCutoffAt", NULL::json AS "lateCharge"`;
+  return Prisma.sql`
+    to_char(q.owner_cutoff_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "ownerCutoffAt",
+    CASE WHEN q.late_fee IS NOT NULL THEN json_build_object(
+      'baseFee', (q.fee - q.late_fee)::text, 'fee', q.late_fee::text, 'hours', q.late_hours,
+      'dueAt', to_char(q.scheduled_end_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'confirmedAt', to_char(q.late_confirmed_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'startsAt', to_char(q.late_start_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'endsAt', to_char(q.late_end_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+    ) END AS "lateCharge"`;
 }
 
 async function readBillings(bookingIds: number[], access: Prisma.Sql) {
@@ -83,7 +91,7 @@ async function readBillings(bookingIds: number[], access: Prisma.Sql) {
            daily_price::text AS "dailyPrice", extra_hours AS "extraHours", completed_at IS NOT NULL AS billed,
            to_char(pickup_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "pickupAt",
            to_char(received_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "receivedAt",
-           ${ownerCutoff()} AS "ownerCutoffAt",
+           ${attendanceCharges()},
            to_char(approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "approvedAt",
            CASE WHEN approved_at IS NOT NULL THEN 'PAID'
                 WHEN status='CANCELLED' THEN 'CANCELLED'
@@ -91,7 +99,7 @@ async function readBillings(bookingIds: number[], access: Prisma.Sql) {
                 WHEN disputed OR inspected OR status IN ('COMPLETED','DISPUTED','ADMIN_CLOSED') THEN 'REVIEW'
                 WHEN accepted THEN 'HELD'
                 ELSE 'REQUESTED' END AS state
-    FROM manual_panel.rental_state
+    FROM manual_panel.rental_state q
     WHERE booking_id IN (${Prisma.join(bookingIds)}) ${access}`;
   return new Map(bills.map(bill => [bill.bookingId, bill]));
 }
@@ -130,7 +138,7 @@ export async function adminRentalBills() {
            q.held, q.extra_hours AS "extraHours",
            to_char(q.pickup_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "pickupAt",
            to_char(q.received_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "receivedAt",
-           ${ownerCutoff()} AS "ownerCutoffAt",
+           ${attendanceCharges()},
            to_char(q.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "completedAt",
            to_char(q.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "approvedAt",
            coalesce(om.active AND rm.active, false) AS eligible,

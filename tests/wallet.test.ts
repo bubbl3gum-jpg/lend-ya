@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { Prisma } from "@prisma/client";
+import { noShowPoints, recoveryWindow } from "../lib/trust/policy";
 import { trustDeposit } from "../lib/trust/deposit";
 import { parseGrant } from "../lib/wallet/input";
 import { formatCredits, rentalDuration } from "../lib/wallet/types";
@@ -45,4 +46,26 @@ test("only eligible renters receive 10% off the deposit, rounded once to cents",
     assert.equal(trustDeposit(null, score), null);
   }
   assert.equal(listed.toFixed(2), "500.05");
+});
+
+test("only an owner missing the return reduces the ten-point penalty", () => {
+  assert.equal(noShowPoints("RETURN", "OWNER"), 7);
+  assert.equal(noShowPoints("RETURN", "RENTER"), 10);
+  for (const party of ["OWNER", "RENTER"] as const) assert.equal(noShowPoints("PICKUP", party), 10);
+});
+
+test("recovery dates use elapsed time from the finding across month and year boundaries", () => {
+  assert.deepEqual(recoveryWindow(null), {});
+  assert.deepEqual(recoveryWindow(new Date("2026-12-31T04:30:15.002Z")), {
+    graceEndsAt: "2027-01-01T04:30:15.002Z",
+    returnLimitAt: "2027-01-14T04:30:15.002Z",
+  });
+});
+
+test("elapsed custody and the base rental are distinct on a late bill", () => {
+  assert.equal(rentalDuration("2026-12-04T12:00:00Z", "2026-12-06T13:00:00Z", 1, 0, {
+    baseFee: "300.00", fee: "12.50", hours: 1, dueAt: "2026-12-05T12:00:00Z",
+    confirmedAt: "2026-12-05T12:30:00Z", startsAt: "2026-12-06T12:30:00Z",
+    endsAt: "2026-12-06T13:00:00Z",
+  }), "Elapsed 49h 0m 0s · Base rental 24 hours");
 });
