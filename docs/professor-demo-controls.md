@@ -72,7 +72,7 @@ Coordinates stay in the single dev server’s memory for up to one hour. The ord
 
 ## Automated review
 
-Starting revision `c62bbd08837fda46287208e20d650e2594f55978` on `feature/stephen/local-face-practice`. Review branch `feature/stephen/professor-demo-controls`. Linux, Node 24, local PostgreSQL, headless Chromium and synthetic records only. Browser runs used `MRT_BROWSER_PATH=/usr/bin/chromium`. The isolated runner used a unique local `MRT_TEST_DATABASE_URL` with a fresh `hustlen_test_controls_` database name for each invocation. The professor tests allocate their own random databases and restricted application users.
+Starting revision `c62bbd08837fda46287208e20d650e2594f55978` on `feature/stephen/local-face-practice`. Review branch `feature/stephen/professor-demo-controls`. Implementation commit `eed7da3644e8a5c2f6fd233d847e14f0d69026ff`. Linux, Node 24, local PostgreSQL, headless Chromium and synthetic records only. Browser runs used `MRT_BROWSER_PATH=/usr/bin/chromium`. The isolated runner used a unique local `MRT_TEST_DATABASE_URL` with a fresh `hustlen_test_controls_` database name for each invocation. The professor tests allocate their own random databases and restricted application users.
 
 | Command | Observed result |
 | --- | --- |
@@ -82,12 +82,19 @@ Starting revision `c62bbd08837fda46287208e20d650e2594f55978` on `feature/stephen
 | `node --import tsx --test --test-concurrency=1 tests/practice-sample-card.test.ts tests/local-face-practice.integration.test.ts tests/practice-camera-frames.test.ts` | 5 passed. Virtual camera frames with fictional portraits, real local model inference, wrong face, missing card, denied and interrupted camera, stationary movement, model failure, no observed image storage or upload, one-time completion and fresh sign-in. |
 | `npm run test:professor-recovery` | Passed the real local worker and reset-link journey, privileged exclusions, rate limits, invalid and expired links, old-password denial, change notice, session invalidation and log checks. |
 | `npm run test:unit` | 239 passed on rerun. |
+| `npm run typecheck`, `npm run lint` | Both passed. |
+| `npm run test:login-navigation` | 7 passed. Covered registration, Admin destination, failed sign-in, logout and login in independent browser sessions. |
+| `npm run test:meetup-camera` | 8 passed on the separate rerun with browser camera fixtures. Covered generated QR decoding, separate receipt, return and inspection, interrupted and invalid camera input, and camera cleanup on navigation. |
 | `npm run build:verify` | Isolated normal migrations and production build passed. |
 | `node --import tsx scripts/professor-demo.ts --resume ID` | Two launches of a new owned test workspace. Both started the worker and authenticated the synthetic Admin. Removing the test sign-in file between runs recreated the same private login with mode 0600, preserved the port and reset the previous ON setting to OFF. |
 
 The Admin and booking images above show real application controls with simulated browser geolocation. The location test used the ordinary API for booking, acceptance, synthetic preparation image, QR issuance, redemption and separate receipt. It checked off-site denial, one-sided consent denial, stale switch requests, foreign origin and role rejection, and both stage-specific locations with Admin closed. A pre-scan switch-off rejected redemption. A further run switched off after scanning, rejected the pending receipt, then completed pickup and return with fresh checks. The database retained the station and recorded the simulated events.
 
+A separate configuration check in a temporary directory called `professorMailSettings()` with a dummy key. It ignored ambient credentials, loaded a private file, rejected a group/world-readable file and honored a switch back to local delivery.
+
 ### Earlier attempts
+
+* The first camera regression run passed the handoff journeys but missed the existing five-second dashboard navigation assertion during camera cleanup. The server logged a dashboard compilation. The same command passed in isolation without changing the test, its timeout or the application. Timing sensitivity under concurrent load remains possible.
 
 * The initial location test passed an unsupported file wrapper to Playwright. Passing the normal multipart FormData fixed the test. The next two runs passed, followed by a passing run with the stronger post-scan revocation check.
 * The first broad unit run had two failures out of 239. The new Admin route needed an inventory entry. Its digest now participates in the existing guard test. An unrelated 20 ms vision adapter timeout assertion also failed under parallel load and passed unchanged on the separate rerun. That timing sensitivity remains.
