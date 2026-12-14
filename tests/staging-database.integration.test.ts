@@ -10,6 +10,7 @@ import { Client } from "pg";
 import { activateNewBooking } from "../lib/meetup/enrollment";
 import { requireActiveAccounts } from "../lib/marketplace-permissions";
 import { exerciseStagingMail } from "./support/staging-mail";
+import { exerciseStagingWallet } from "./support/staging-wallet";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { claimStagingDatabase, installStagingAccess } from "../scripts/staging-database";
@@ -109,6 +110,13 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     process.env.RAILWAY_ENVIRONMENT_ID = env.RAILWAY_ENVIRONMENT_ID;
     await exerciseStagingMail(runtime);
     await exerciseMarketplaceGrants(runtime);
+    await exerciseStagingWallet(runtime);
+    // A subsequent staging release must preserve all grants and their audit history.
+    await installStagingAccess(owner);
+    const totals = await runtime.$queryRaw<{ grants: number; balance: string }[]>`
+      SELECT count(*)::int AS grants, sum(amount)::text AS balance FROM manual_panel.wallet_grant`;
+    assert.deepEqual(totals, [{ grants: 52, balance: "123.96" }]);
+    assert.equal(await runtime.adminAuditLog.count({ where: { action: "SIMULATED_CREDIT_GRANT" } }), 52);
     const app = new Client({ connectionString: appUrl });
     await app.connect();
     try {
@@ -118,6 +126,8 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
         'INSERT INTO "User"(name,email,role,"passwordHash","updatedAt") VALUES(\'x\',\'x@test.invalid\',\'ADMIN\',\'blocked\',now())',
         'UPDATE "Dispute" SET status=\'RESOLVED\'',
         'DELETE FROM "BookingEvidencePhoto"', 'DELETE FROM "AdminAuditLog"',
+        'INSERT INTO manual_panel.wallet_grant DEFAULT VALUES', 'UPDATE manual_panel.wallet_grant SET amount = 10',
+        'DELETE FROM manual_panel.wallet_grant', 'TRUNCATE manual_panel.wallet_grant',
         'INSERT INTO manual_panel.location_event(enabled) VALUES(false)', 'CREATE TABLE public.shadow(id int)',
         'SELECT FROM founder_decision.evidence', 'DELETE FROM "StaffAccountAssociation"',
       ]) await assert.rejects(app.query(statement), { code: "42501" });

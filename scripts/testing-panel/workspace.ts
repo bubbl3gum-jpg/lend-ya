@@ -1,3 +1,4 @@
+import { installSimulatedWallet } from "../staging-wallet";
 import { randomBytes } from "node:crypto";
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
@@ -245,6 +246,7 @@ async function professorPermissions(w: Workspace) {
       await w.db.query('REVOKE SELECT, INSERT(user_id), UPDATE(completed_at) ON manual_panel.onboarding FROM ' + runtime);
     }
     await w.db.query('GRANT USAGE ON SCHEMA manual_panel TO ' + runtime);
+    await installSimulatedWallet(w.db, w.runtime);
     await w.db.query('GRANT SELECT, INSERT(enabled,actor_id) ON manual_panel.location_event TO ' + runtime);
     await w.db.query('GRANT SELECT, INSERT("userId"), UPDATE("completedAt") ON "PhotoOnboarding" TO ' + runtime);
     await w.db.query('ALTER TABLE "User" ENABLE ROW LEVEL SECURITY');

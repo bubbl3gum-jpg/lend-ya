@@ -3,7 +3,12 @@
     {
       "file": "app/api/admin/locations/developer-mode/route.ts",
       "sha256": "09afe3bf0b05b3dbe8cceab1c68b16a976e761c295f549c6ef39d531a66e632c"
+    },
+    {
+      "file": "app/api/admin/wallet/route.ts",
+      "sha256": "8297d0b4fd3e52c7797a674f2056e62c98464c34577074231c4949749930464f"
     }
   ],
-  "boundary": "GET and POST require an active Admin session plus either the exact loopback host and owned professor workspace, or the opt-in private Railway origin and verified restricted staging role and database. POST requires same origin, JSON, custom header and current revision. Staging rechecks the Admin session and role in PostgreSQL. Only controls consented temporary meeting locations."
+  "boundary": "Developer Mode. GET and POST require an active Admin session plus either the exact loopback host and owned professor workspace, or the opt-in private Railway origin and verified restricted staging role and database. POST requires same origin, JSON, custom header and current revision. Staging rechecks the Admin session and role in PostgreSQL. Only controls consented temporary meeting locations.",
+  "wallet": "POST requires an active Admin, an owned professor workspace or verified private staging, exact same origin, JSON, a positive amount, a reason and a unique grant key. PostgreSQL checks the session and active member before appending a simulated grant and audit entry. No booking or settlement authority."
 }

@@ -1,6 +1,6 @@
 # Professor desktop demonstration
 
-Use Node 24, npm 11, PostgreSQL 17 and a current browser. From the checkout of `feature/stephen/identity-email`, install the locked packages and generate the client once.
+Use Node 24, npm 11, PostgreSQL 17 and a current browser. From the project directory, install the locked packages and generate the client once.
 
 ```sh
 npm ci

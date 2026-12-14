@@ -6,6 +6,8 @@ For the current [camera and email walkthrough](docs/identity-email/README.md), p
 
 For a three-window manual rental test with a phone and laptop camera, use the [manual testing panel](docs/manual-testing-panel.md).
 
+See the [simulated wallet walkthrough](docs/simulated-wallet.md) to grant credits in Admin and check the member balance in a professor or private staging workspace.
+
 ## Local development
 
 1. Use Node **24.19.0** (see `.node-version`) and npm **11.x**, then install

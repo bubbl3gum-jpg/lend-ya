@@ -37,6 +37,11 @@ test("Admin location mode is scoped, reversible and keeps both real handoff prot
   for (const h of [{ ...headers, Origin: "https://foreign.invalid" }, { Origin: base }])
     assert.equal((await admin.request.post(endpoint, { headers: h, data })).status(), 403);
 
+  const assertUnfunded = async () => {
+    const grants = await workspace.db.query("SELECT 1 FROM manual_panel.wallet_grant LIMIT 1");
+    assert.equal(grants.rowCount, 0);
+  };
+  await assertUnfunded();
   const station = (await workspace.db.query('SELECT "stationId" FROM "ListingStation" WHERE "listingId"=$1', [listing])).rows[0].stationId;
   const { booking } = await ok(await renter.request.post("/api/bookings", { data: {
     listingId: listing, meetingStationId: station, startAt: "2038-01-01T10:00+08:00", endAt: "2038-01-02T10:00+08:00",
@@ -45,6 +50,9 @@ test("Admin location mode is scoped, reversible and keeps both real handoff prot
   await ok(await owner.request.patch(api, { data: { action: "accept" } }));
   const op = (page: Page, name: string, body: object) => page.request.post(api + "/meetup/" + name, { data: body });
   const status = async () => ok(await owner.request.get(api + "/meetup/status"));
+  // Unfunded accounts can still reach pickup. This first request also compiles
+  // the development status route before the browser checks its arrival button.
+  assert.equal((await status()).purpose, "PICKUP");
   const route = "/bookings/" + booking.id;
   const testButton = (page: Page) => page.getByRole("button", { name: "Use current location for testing" });
   const panel = (page: Page) => page.getByRole("region", { name: "Test meeting point" });
@@ -138,6 +146,7 @@ test("Admin location mode is scoped, reversible and keeps both real handoff prot
   await ok(await op(owner, "receipt", { action: "inspect", meetupChallengeId: returned.challengeId, physicalReceipt: true }));
   const saved = await workspace.db.query('SELECT "meetingStationId", status FROM "Booking" WHERE id=$1', [booking.id]);
   assert.deepEqual(saved.rows[0], { meetingStationId: station, status: "INSPECTION" });
+  await assertUnfunded();
   const events = await workspace.db.query('SELECT kind, purpose FROM "MeetupEvent" WHERE "bookingId"=$1', [booking.id]);
   for (const purpose of ["PICKUP", "RETURN"]) for (const kind of ["TEST_LOCATION_CREATED", "TEST_LOCATION_ACK", "CHECKIN_TEST_LOCATION", "PHYSICAL_RECEIPT_ACK"])
     assert.ok(events.rows.some(row => row.purpose === purpose && row.kind === kind));

@@ -19,6 +19,7 @@ import {
 } from "@/components/admin/ui";
 import { founderPanel } from "@/lib/admin/founder-decisions";
 import { FounderReview } from "@/components/admin/founder-review";
+import { walletEnabled } from "@/lib/wallet/service";
 import { AdminActionForm } from "@/components/admin/action-form";
 import { RentalEvidence } from "@/components/rental-evidence";
 export async function AdminCaseDirectory({
@@ -120,6 +121,7 @@ export async function AdminCaseDirectory({
                 className="min-w-0 max-w-full rounded-lg border p-2"
               >
                 <option value="">All actions</option>
+                {await walletEnabled() && <option value="SIMULATED_CREDIT_GRANT">Simulated credit grants</option>}
                 {[
                   "USER_SUSPENDED",
                   "USER_REACTIVATED",
@@ -206,7 +208,7 @@ export async function AdminCaseDirectory({
                 <Link key="admin" href={`/admin/users/${row.adminId}`}>
                   {row.admin.name} · #{row.adminId}
                 </Link>,
-                row.action,
+                row.action === "SIMULATED_CREDIT_GRANT" ? "Simulated credit grant" : row.action,
                 <Link key="target" href={`/admin/${route}/${row.targetId}`}>
                   {row.targetType} #{row.targetId}
                 </Link>,

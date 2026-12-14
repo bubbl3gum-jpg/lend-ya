@@ -5,6 +5,9 @@ import { formatRentalTime } from "@/lib/booking-time";
 import { ListingManagement } from "@/components/listing-management";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { memberWalletEnabled } from "@/lib/wallet/service";
+import { readLocale } from "@/lib/i18n/server";
+import { LocaleProvider, T } from "@/components/i18n/locale";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ParticipantBookings } from "@/components/participant-bookings";
@@ -74,6 +77,7 @@ export default async function DashboardPage() {
       listing: { select: { id: true, title: true } },
     },
   });
+  const showWallet = currentUser.role === "USER" && (await memberWalletEnabled(currentUser.id));
   const recentActive = bookings.find((booking) => bookingGroups[booking.status] === "active");
   const roles = recentActive?.ownerId === currentUser.id ? (["owner", "borrower"] as const) : (["borrower", "owner"] as const);
   return (
@@ -98,7 +102,7 @@ export default async function DashboardPage() {
             </ul>
           </section>
         ) : null}
-        <div className="mb-8 flex items-center justify-between gap-4">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-sm font-medium uppercase tracking-[0.2em] text-brand">
               Dashboard
@@ -107,12 +111,25 @@ export default async function DashboardPage() {
               Welcome, {currentUser.name}
             </h1>
           </div>
-          <Link
-            href="/listings/new"
-            className="rounded-xl bg-action px-4 py-3 text-sm font-medium text-white"
-          >
-            New listing
-          </Link>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            {showWallet && (
+              <Link
+                href="/account/wallet"
+                prefetch={false}
+                className="action-secondary min-h-11 font-medium"
+              >
+                <LocaleProvider initialLocale={await readLocale()}>
+                  <T id="wallet.title" />
+                </LocaleProvider>
+              </Link>
+            )}
+            <Link
+              href="/listings/new"
+              className="rounded-xl bg-action px-4 py-3 text-sm font-medium text-white"
+            >
+              New listing
+            </Link>
+          </div>
         </div>
 
         <nav className="context-tabs mb-5" aria-label="Rental sections"><a href="#borrowings">Borrowing</a><a href="#lending">Lending</a><a href="#owner-history">Lending history</a><a href="#borrower-history">Borrowing history</a><a href="#listings">My listings</a></nav>

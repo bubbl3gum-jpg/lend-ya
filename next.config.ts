@@ -21,7 +21,7 @@ const nextConfig: NextConfig = {
     : {}),
   // Candidate private references must not enter development access logs.
   // Application error diagnostics remain bounded and enabled independently.
-  logging: { incomingRequests: { ignore: [/\/reset-password(?:[/?#]|$)/, /\/(?:api\/)?admin\/locations\/lab(?:\/|$)/, /\/(?:api\/)?dev\/support-(?:agent|requester)(?:\/|$)/, /\/api\/support\/(?:tickets|channels)(?:\/|$)/, /\/customer-service\/tickets(?:\/|$)/] } },
+  logging: { incomingRequests: { ignore: [/\/admin\/wallet(?:[/?#]|$)/, /\/reset-password(?:[/?#]|$)/, /\/(?:api\/)?admin\/locations\/lab(?:\/|$)/, /\/(?:api\/)?dev\/support-(?:agent|requester)(?:\/|$)/, /\/api\/support\/(?:tickets|channels)(?:\/|$)/, /\/customer-service\/tickets(?:\/|$)/] } },
   async headers() {
     return [{ source: "/reset-password", headers: [
       { key: "Referrer-Policy", value: "no-referrer" },

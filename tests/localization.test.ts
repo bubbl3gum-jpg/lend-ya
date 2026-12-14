@@ -16,7 +16,7 @@ test("USD display retains zero, fractional and DECIMAL(12,2) maximum values in e
   }
 });
 test("exact locales, complete typed catalogues and matching interpolation contracts", () => {
-  assert.equal(Object.keys(en).length, 399);
+  assert.equal(Object.keys(en).length, 410);
   assert.deepEqual(Object.keys(en).sort(), Object.keys(zhTW).sort());
   for (const value of [
     undefined,
@@ -40,6 +40,13 @@ test("exact locales, complete typed catalogues and matching interpolation contra
       [...s.matchAll(/\{([A-Za-z]+)\}/g)].map((m) => m[1]).sort();
     assert.deepEqual(placeholders(en[id]), placeholders(zhTW[id]), id);
   }
+});
+test("wallet displays simulated credits and grants in both locales", () => {
+  const value = { amount: "1,000.00" };
+  assert.equal(message("en", "wallet.amount", value), "1,000.00 credits");
+  assert.equal(message("zh-TW", "wallet.amount", value), "1,000.00 點");
+  assert.equal(message("en", "wallet.grant"), "Admin grant");
+  assert.equal(message("zh-TW", "wallet.grant"), "管理員發放點數");
 });
 test("integrated marketplace and media controls identify the item and action in each locale", () => {
   const photo = { number: 2, total: 3, title: "Fixture camera" };
