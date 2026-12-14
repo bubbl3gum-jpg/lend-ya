@@ -5,6 +5,9 @@ import { prisma } from "../prisma";
 import { getCurrentUser } from "../auth";
 import { AdminInputError } from "../admin/auth";
 import { announcementConfig } from "./config";
+import { appendAnnouncementEvent, insertDraft } from "./draft";
+import { stagingOrigin } from "../staging-config";
+import { verifiedStagingWorkspace } from "../staging-workspace";
 import { parseCommand, uuid, displayState } from "./input";
 export async function announcementAdmin() {
   const user = await getCurrentUser();
@@ -33,12 +36,25 @@ export async function announcementCandidate() {
     throw new AdminInputError("Owned candidate unavailable.", 404);
   return { user, config: c };
 }
-export async function candidateAvailable() {
+// Private Railway editing never authorizes the separate development audience.
+export async function announcementAuthor() {
+  const origin = stagingOrigin();
+  if (origin && (await verifiedStagingWorkspace(prisma))) {
+    return {
+      mode: "staging" as const,
+      origin,
+      user: await announcementAdmin(),
+    };
+  }
+  const { user, config } = await announcementCandidate();
+  return { mode: "development" as const, origin: config.origin, user };
+}
+
+export async function announcementMode() {
   try {
-    await announcementCandidate();
-    return true;
+    return (await announcementAuthor()).mode;
   } catch (e) {
-    if (e instanceof AdminInputError) return false;
+    if (e instanceof AdminInputError) return "read-only" as const;
     throw e;
   }
 }
@@ -96,13 +112,15 @@ export async function visibleCandidateNotices() {
   >`SELECT id,title,body,"startsAt","expiresAt" FROM "Announcement" WHERE state='PUBLISHED' AND audience='OWNED_TEST_ADMIN' AND "startsAt"<=statement_timestamp() AND "expiresAt">statement_timestamp() ORDER BY "startsAt" DESC,id LIMIT 100`;
 }
 export async function mutateAnnouncement(input: Record<string, unknown>) {
-  const { user } = await announcementCandidate();
+  const { user, mode } = await announcementAuthor();
   let cmd;
   try {
     cmd = parseCommand(input);
   } catch (e) {
     throw new AdminInputError((e as Error).message);
   }
+  if (mode === "staging" && !["CREATE", "EDIT", "ARCHIVE"].includes(cmd.action))
+    throw new AdminInputError("Only private drafts are available here.", 403);
   const token = (await cookies()).get("p2p_session")?.value;
   const tokenHash = createHash("sha256")
     .update(token ?? "")
@@ -113,6 +131,11 @@ export async function mutateAnnouncement(input: Record<string, unknown>) {
   return prisma.$transaction(async (tx) => {
     // Serializes same-key retries, including concurrent CREATEs, without application locks.
     await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${cmd.requestId},0))`;
+    if (mode === "staging") {
+      if (!(await verifiedStagingWorkspace(tx)))
+        throw new AdminInputError("Staging workspace unavailable.", 403);
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id=${user.id} FOR SHARE`;
+    }
     // Recheck persisted account/session at the service entry; role/risk never accepted in input.
     const actor = await tx.user.findUnique({
       where: { id: user.id },
@@ -150,13 +173,7 @@ export async function mutateAnnouncement(input: Record<string, unknown>) {
           "Owned candidate limit reached (100 notices).",
           409,
         );
-      row = await tx.announcement.create({
-        data: {
-          title: cmd.title!.trim(),
-          body: cmd.body!.trim(),
-          creatorId: user.id,
-        },
-      });
+      row = await insertDraft(tx, user.id, cmd.title!, cmd.body!);
     } else {
       // Lock before comparing the version; no lost edits or publication/withdrawal races.
       await tx.$queryRaw`SELECT id FROM "Announcement" WHERE id=${cmd.id}::uuid FOR UPDATE`;
@@ -198,16 +215,14 @@ export async function mutateAnnouncement(input: Record<string, unknown>) {
         },
       });
     }
-    await tx.announcementEvent.create({
-      data: {
-        announcementId: row.id,
-        actorId: user.id,
-        action: cmd.action,
-        previousVersion: row.version - 1,
-        resultingVersion: row.version,
-        requestId: cmd.requestId,
-        requestHash,
-      },
+    await appendAnnouncementEvent(tx, {
+      announcementId: row.id,
+      actorId: user.id,
+      action: cmd.action,
+      previousVersion: row.version - 1,
+      resultingVersion: row.version,
+      requestId: cmd.requestId,
+      requestHash,
     });
     return { id: row.id, version: row.version, replayed: false };
   });

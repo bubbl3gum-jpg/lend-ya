@@ -306,53 +306,44 @@ export function PlatformSettingsWorkspace({
         </p>
         <h1 className="text-3xl font-semibold">Platform Settings</h1>
         <p className="mt-2 text-muted">
-          Authoritative operational inventory and scoped development display
-          controls.
+          Review the current configuration and where each setting comes from.
         </p>
       </header>
-      <aside className="rounded-xl border border-amber-300 bg-caution-surface p-4">
-        All 31 operational entries remain read-only. Only two owned-development
-        demonstration display settings can be configured by separately
-        allowlisted testers. No production writes, secret values, infrastructure
-        bindings, security policy changes or new staff authority.
-      </aside>
-      <section aria-label="Development display controls" className="space-y-4">
-        <h2 className="text-xl font-semibold">Development display controls</h2>
-        {available ? (
-          <>
-            <p>
-              Consumer: the authorized{" "}
-              <a className="underline" href="/dev/announcements">
-                test announcement demonstration
-              </a>
-              . Each request resolves current server values; browser controls
-              cannot change audience or publication eligibility.
-            </p>
-            <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-              {rows.map((row) => (
-                <Editor
-                  key={row.key}
-                  row={row}
-                  onSaved={async () => {
-                    try {
-                      return await refresh();
-                    } catch (e) {
-                      setMessage((e as Error).message);
-                      throw e;
-                    }
-                  }}
-                />
-              ))}
-            </div>
-          </>
-        ) : (
+      {available && (
+        <section
+          aria-label="Development display controls"
+          className="space-y-4"
+        >
+          <h2 className="text-xl font-semibold">
+            Development display controls
+          </h2>
           <p>
-            Configurable candidate unavailable in this environment or for this
-            account. Read-only inventory remains available.
+            Consumer: the authorized{" "}
+            <a className="underline" href="/dev/announcements">
+              test announcement demonstration
+            </a>
+            . Each request resolves current server values; browser controls
+            cannot change audience or publication eligibility.
           </p>
-        )}
-        <p role="status">{message}</p>
-      </section>
+          <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+            {rows.map((row) => (
+              <Editor
+                key={row.key}
+                row={row}
+                onSaved={async () => {
+                  try {
+                    return await refresh();
+                  } catch (e) {
+                    setMessage((e as Error).message);
+                    throw e;
+                  }
+                }}
+              />
+            ))}
+          </div>
+          <p role="status">{message}</p>
+        </section>
+      )}
       <section
         className="space-y-4"
         aria-label="Read-only operational inventory"

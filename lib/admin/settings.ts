@@ -1,5 +1,5 @@
 import "server-only";
-import { announcementAdmin } from "../announcements/service";
+import { announcementAdmin, announcementMode } from "../announcements/service";
 import { resolveBookingPolicy } from "../booking-policy";
 import { locationSettings } from "../meetup/location";
 import {
@@ -293,22 +293,24 @@ export async function settingsInventory(): Promise<SettingRow[]> {
     "No autonomous administrative authority",
     "Not dashboard-editable",
   );
+  const staging = await announcementMode() === "staging";
   add(
     "announcement.candidate",
     "Announcement mutation configuration",
-    safe(() => {
+    staging ? "Admins can create, edit and archive private drafts." : safe(() => {
       announcementConfig();
       return "Owned-development candidate configured; current tester/DB marker still checked on each operation";
     }),
-    "lib/announcements/config.ts; HUSTLEN_ANNOUNCEMENT_CANDIDATE",
-    "exact gate + origin + allowlist + owned DB",
+    staging ? "lib/announcements/service.ts" : "lib/announcements/config.ts; HUSTLEN_ANNOUNCEMENT_CANDIDATE",
+    staging ? "Private staging workspace" : "exact gate + origin + allowlist + owned DB",
     "No production publication authority",
     "Not dashboard-editable",
   );
   add(
     "announcement.policy",
-    "Candidate publication policy",
-    "OWNED_TEST_ADMIN; plain text 120 / 4000 characters; 31-day maximum window; no external delivery",
+    "Announcement publication policy",
+    staging ? "Drafts only. No member publication or delivery."
+      : "OWNED_TEST_ADMIN; plain text 120 / 4000 characters; 31-day maximum window; no external delivery",
     "lib/announcements/input.ts; service.ts",
     "fixed candidate policy",
     "Not product approval; routine/high-impact split unresolved",
@@ -316,7 +318,7 @@ export async function settingsInventory(): Promise<SettingRow[]> {
   add(
     "notifications.delivery",
     "Announcement notification delivery",
-    "Not implemented; in-app test page only",
+    staging ? "Off. No notifications are sent." : "Not implemented; in-app test page only",
     "app/dev/announcements/page.tsx; lib/announcements/service.ts",
     "no provider / outbox",
     "No fabricated delivery counts",

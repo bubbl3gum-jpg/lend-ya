@@ -2,7 +2,7 @@ import { adminApi, AdminInputError } from "@/lib/admin/auth";
 import {
   announcementDirectory,
   announcementHistory,
-  announcementCandidate,
+  announcementAuthor,
   mutateAnnouncement,
 } from "@/lib/announcements/service";
 import { readJsonObject } from "@/lib/api-response";
@@ -22,11 +22,11 @@ export async function GET(request: Request) {
 }
 export async function POST(request: Request) {
   return adminApi(async () => {
-    const { config } = await announcementCandidate();
+    const { origin } = await announcementAuthor();
     if (
       new URL(request.url).search ||
-      request.headers.get("origin") !== config.origin ||
-      request.headers.get("host") !== new URL(config.origin).host ||
+      request.headers.get("origin") !== origin ||
+      request.headers.get("host") !== new URL(origin).host ||
       request.headers.get("sec-fetch-site") === "cross-site" ||
       request.headers
         .get("content-type")

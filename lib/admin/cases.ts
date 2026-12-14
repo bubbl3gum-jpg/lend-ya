@@ -4,6 +4,18 @@ import { prisma } from "@/lib/prisma";
 import { AdminInputError } from "@/lib/admin/auth";
 import { adminBookingSelect, participantSelect } from "@/lib/admin/data";
 export type CaseKind = "reports" | "disputes" | "audit-logs";
+
+// Chat cases can be filtered in the audit trail, but opening one requires
+// separate reviewer access and assignment through the moderation queue.
+export const auditDirectories: ReadonlyMap<string, string | null> = new Map([
+  ["USER", "users"],
+  ["LISTING", "listings"],
+  ["BOOKING", "bookings"],
+  ["REPORT", "reports"],
+  ["DISPUTE", "disputes"],
+  ["CHAT_CASE", null],
+]);
+
 const reportSelect = {
   id: true,
   listingId: true,
@@ -87,10 +99,7 @@ export function caseQuery(kind: CaseKind, params: URLSearchParams) {
     throw new AdminInputError("Invalid case status.");
   const targetType = params.get("targetType") || undefined,
     action = params.get("action") || undefined;
-  if (
-    targetType &&
-    !["USER", "LISTING", "REPORT", "DISPUTE", "CHAT_CASE"].includes(targetType)
-  )
+  if (targetType && !auditDirectories.has(targetType))
     throw new AdminInputError("Invalid target type.");
   if (
     action &&

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { CaseHistoryPreview } from "./case-history";
 import { notFound } from "next/navigation";
 import { requireAdminPage, AdminInputError } from "@/lib/admin/auth";
-import { caseDirectory, caseDetail, type CaseKind } from "@/lib/admin/cases";
+import { auditDirectories, caseDirectory, caseDetail, type CaseKind } from "@/lib/admin/cases";
 import {
   adminRecordId,
   toSearchParams,
@@ -22,6 +22,7 @@ import { FounderReview } from "@/components/admin/founder-review";
 import { walletEnabled } from "@/lib/wallet/service";
 import { AdminActionForm } from "@/components/admin/action-form";
 import { RentalEvidence } from "@/components/rental-evidence";
+
 export async function AdminCaseDirectory({
   kind,
   searchParams,
@@ -108,7 +109,7 @@ export async function AdminCaseDirectory({
                 className="min-w-0 rounded-lg border p-2"
               >
                 <option value="">All targets</option>
-                {["USER", "LISTING", "REPORT", "DISPUTE", "CHAT_CASE"].map((v) => (
+                {Array.from(auditDirectories.keys()).map((v) => (
                   <option key={v}>{v}</option>
                 ))}
               </select>
@@ -193,14 +194,8 @@ export async function AdminCaseDirectory({
         }
         rows={items.map((row) => {
           if ("targetType" in row) {
-            const route = (
-              {
-                USER: "users",
-                LISTING: "listings",
-                REPORT: "reports",
-                DISPUTE: "disputes",
-              } as Record<string, string>
-            )[row.targetType];
+            const route = auditDirectories.get(row.targetType);
+            const target = `${row.targetType} #${row.targetId}`;
             return {
               id: row.id,
               cells: [
@@ -209,9 +204,11 @@ export async function AdminCaseDirectory({
                   {row.admin.name} · #{row.adminId}
                 </Link>,
                 row.action === "SIMULATED_CREDIT_GRANT" ? "Simulated credit grant" : row.action,
-                <Link key="target" href={`/admin/${route}/${row.targetId}`}>
-                  {row.targetType} #{row.targetId}
-                </Link>,
+                route ? (
+                  <Link key="target" href={`/admin/${route}/${row.targetId}`}>
+                    {target}
+                  </Link>
+                ) : target,
                 <span
                   key="reason"
                   className="block max-w-xs whitespace-pre-wrap break-words"

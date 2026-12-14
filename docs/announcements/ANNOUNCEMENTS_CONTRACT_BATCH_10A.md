@@ -1,5 +1,15 @@
 # Announcement candidate lifecycle and privacy — Batch 10A
 
+## Private Railway staging amendment
+
+On the private Railway test workspace, an active Admin can write, preview, save, reopen, edit and archive a plain-text draft under **Community → Announcements**. Drafts stay in the Admin directory. The staging service rejects publication, scheduling and withdrawal. It sends no messages. Outside the verified staging workspace the original development and read-only rules below still apply.
+
+The updated Admin route inventory reflects a change to the POST author check. It retains the Admin session check, pinned origin and host, request format, selector and cross-site checks. The staging path requires the dedicated database and restricted role bound to the Railway project and environment. The service rechecks ownership, Admin status and session in the write transaction. The development audience still requires the separate local test configuration.
+
+Provisioning grants the restricted role access to read history and to insert only draft content, creator and audit fields. Row policies restrict edits to drafts and permit archive. The role cannot set publication windows, alter attribution or edit history. Existing database triggers and request IDs keep each revision and its event together. No production schema migration is required.
+
+## Original development contract
+
 This is a functional, persisted, **owned-development informational fixture**, not production publication approval. Legacy ACTIVE Admins may inspect the directory and history. Only exact allowlisted development Admin testers may mutate or enter the demonstration audience. There is no new staff authority.
 
 ## Routes and functional surface

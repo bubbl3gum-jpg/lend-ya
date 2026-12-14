@@ -112,7 +112,30 @@ export async function installStagingAccess(client: Client) {
       GRANT USAGE ON SCHEMA public TO ${stagingRole};
       GRANT SELECT ON "MrtStation","RentalCustody","ChatReviewer","StaffAccountAssociation",
         "DevDocSelection","DevDocReviewContext","DevItemVersion","DevDisplaySetting",
-        "Announcement","ChatAnalysisJob" TO ${stagingRole};
+        "Announcement","AnnouncementEvent","ChatAnalysisJob" TO ${stagingRole};
+      -- Isolated staging drafts only. Publication windows, audience, audit
+      -- timestamps and event history are never editable by the runtime.
+      GRANT INSERT(title,body,"creatorId"),UPDATE(title,body,version,state)
+        ON "Announcement" TO ${stagingRole};
+      GRANT INSERT("announcementId","actorId",action,"previousVersion","resultingVersion","requestId","requestHash")
+        ON "AnnouncementEvent" TO ${stagingRole};
+      ALTER TABLE "Announcement" ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE "AnnouncementEvent" ENABLE ROW LEVEL SECURITY;
+      DROP POLICY IF EXISTS staging_read ON "Announcement";
+      DROP POLICY IF EXISTS staging_create ON "Announcement";
+      DROP POLICY IF EXISTS staging_edit ON "Announcement";
+      DROP POLICY IF EXISTS staging_read ON "AnnouncementEvent";
+      DROP POLICY IF EXISTS staging_event ON "AnnouncementEvent";
+      CREATE POLICY staging_read ON "Announcement" FOR SELECT TO ${stagingRole} USING (true);
+      CREATE POLICY staging_create ON "Announcement" FOR INSERT TO ${stagingRole}
+        WITH CHECK (state='DRAFT' AND EXISTS (SELECT FROM "User" WHERE id="creatorId"
+          AND role='ADMIN' AND "accountStatus"='ACTIVE'));
+      CREATE POLICY staging_edit ON "Announcement" FOR UPDATE TO ${stagingRole}
+        USING (state='DRAFT') WITH CHECK (state IN ('DRAFT','ARCHIVED'));
+      CREATE POLICY staging_read ON "AnnouncementEvent" FOR SELECT TO ${stagingRole} USING (true);
+      CREATE POLICY staging_event ON "AnnouncementEvent" FOR INSERT TO ${stagingRole}
+        WITH CHECK (action IN ('CREATE','EDIT','ARCHIVE') AND EXISTS (SELECT FROM "User"
+          WHERE id="actorId" AND role='ADMIN' AND "accountStatus"='ACTIVE'));
       GRANT SELECT,INSERT ON "AdminAuditLog","BookingEvidencePhoto","MeetupCheckIn","MeetupEvent",
         "Dispute","VerifiedReview","ChatWarning","ChatOutboxEvent","MessageReport" TO ${stagingRole};
       GRANT SELECT,INSERT,UPDATE ON "Booking","Handoff","Return","ListingReport","MeetupFallback",

@@ -560,6 +560,20 @@ test(
                 () => document.activeElement?.tagName !== "BODY",
               ),
             );
+            // A committed POST and failed refresh must never offer another CREATE.
+            await page.getByRole("button", { name: "New announcement" }).click();
+            await page.getByLabel("Title (120 characters)").fill("Refresh failure fixture");
+            await page.getByLabel("Body (4,000 characters, plain text)").fill("Keep one copy.");
+            await page.route("**/api/admin/announcements", (route) =>
+              route.request().method() === "GET" ? route.abort() : route.continue(),
+            );
+            const save = page.getByRole("button", { name: "Save draft" });
+            await save.click();
+            await expect(page.getByRole("status")).toContainText("Reload the page");
+            await expect(save).toBeDisabled();
+            await page.unroute("**/api/admin/announcements");
+            await page.reload();
+            await expect(page.getByRole("button", { name: /^Refresh failure fixture/ })).toHaveCount(1);
             await context.close();
           } finally {
             await browser.close();

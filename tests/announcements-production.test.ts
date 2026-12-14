@@ -30,6 +30,11 @@ test(
         const a = await fetch(base + url, { headers: { Cookie: cookie } });
         assert.equal(a.status, 200);
         assert.match(a.headers.get("cache-control")!, /no-store/);
+        if (url === "/admin/announcements") {
+          const html = await a.text();
+          assert.match(html, /Read-only inventory/);
+          assert.doesNotMatch(html, /Create a draft|Save draft|Publish \/ schedule/);
+        }
       }
       assert.equal(
         (

@@ -16,6 +16,7 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { claimStagingDatabase, installStagingAccess } from "../scripts/staging-database";
 import { stagingRole, verifiedStagingWorkspace } from "../lib/staging-workspace";
+import { appendAnnouncementEvent, insertDraft } from "../lib/announcements/draft";
 
 async function freePort() {
   const server = createServer();
@@ -113,6 +114,7 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     await exerciseMarketplaceGrants(runtime);
     await exerciseStagingWallet(runtime);
     await exerciseStagingOnboarding(runtime);
+    await exerciseAnnouncementDrafts(runtime);
     // A subsequent staging release must preserve all grants and their audit history.
     await installStagingAccess(owner);
     const totals = await runtime.$queryRaw<{ grants: number; balance: string }[]>`
@@ -120,6 +122,8 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     assert.deepEqual(totals, [{ grants: 52, balance: "123.96" }]);
     assert.equal(await runtime.adminAuditLog.count({ where: { action: "SIMULATED_CREDIT_GRANT" } }), 52);
     assert.equal(await runtime.photoOnboarding.count({ where: { completedAt: { not: null } } }), 1);
+    assert.equal(await runtime.announcementEvent.count(), 3);
+    assert.equal(await runtime.announcement.count({ where: { state: "ARCHIVED" } }), 1);
     const app = new Client({ connectionString: appUrl });
     await app.connect();
     try {
@@ -131,6 +135,9 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
         'INSERT INTO "User"(name,email,role,"passwordHash","updatedAt") VALUES(\'x\',\'x@test.invalid\',\'ADMIN\',\'blocked\',now())',
         'UPDATE "Dispute" SET status=\'RESOLVED\'',
         'DELETE FROM "BookingEvidencePhoto"', 'DELETE FROM "AdminAuditLog"',
+        'UPDATE "Announcement" SET "startsAt"=now()', 'DELETE FROM "Announcement"',
+        'DELETE FROM "AnnouncementEvent"', 'UPDATE "AnnouncementEvent" SET action=\'PUBLISH\'',
+        'TRUNCATE "Announcement" CASCADE',
         'INSERT INTO manual_panel.wallet_grant DEFAULT VALUES', 'UPDATE manual_panel.wallet_grant SET amount = 10',
         'DELETE FROM manual_panel.wallet_grant', 'TRUNCATE manual_panel.wallet_grant',
         'INSERT INTO manual_panel.location_event(enabled) VALUES(false)', 'CREATE TABLE public.shadow(id int)',
@@ -146,6 +153,38 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     await owner.end();
   }
 });
+
+async function exerciseAnnouncementDrafts(db: PrismaClient) {
+  const { id: actorId } = await db.user.findFirstOrThrow({ where: { role: "ADMIN" } });
+  const { id: memberId } = await db.user.findFirstOrThrow({ where: { role: "USER" } });
+  const event = (announcementId: string, version: number, action: string) => ({
+    announcementId, actorId, action, previousVersion: version - 1, resultingVersion: version,
+    requestId: randomUUID(), requestHash: "a".repeat(64),
+  });
+  await assert.rejects(insertDraft(db, actorId, "No event", "Must roll back"));
+  await assert.rejects(db.$transaction(async tx => {
+    const row = await insertDraft(tx, memberId, "No member drafts", "Must roll back");
+    await appendAnnouncementEvent(tx, event(row.id, 1, "CREATE"));
+  }));
+  const id = await db.$transaction(async tx => {
+    const row = await insertDraft(tx, actorId, "Private draft", "Synthetic fixture");
+    await appendAnnouncementEvent(tx, event(row.id, 1, "CREATE"));
+    return row.id;
+  });
+  for (const action of ["EDIT", "ARCHIVE"]) {
+    await db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "Announcement" WHERE id=${id}::uuid FOR UPDATE`;
+      const row = await tx.announcement.update({
+        where: { id }, data: { version: { increment: 1 },
+          ...(action === "EDIT" ? { body: "Edited text" } : { state: "ARCHIVED" }) },
+      });
+      await appendAnnouncementEvent(tx, event(id, row.version, action));
+    });
+  }
+  const events = await db.announcementEvent.findMany({ orderBy: { resultingVersion: "asc" } });
+  assert.deepEqual(events.map(e => e.action), ["CREATE", "EDIT", "ARCHIVE"]);
+  assert.equal((await db.announcement.findUniqueOrThrow({ where: { id } })).body, "Edited text");
+}
 
 async function exerciseStagingOnboarding(db: PrismaClient) {
   // Provisioning never enrolls existing accounts. The runtime can insert only

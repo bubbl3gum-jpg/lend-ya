@@ -1,7 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
-import { formatRentalTime } from "@/lib/booking-time";
+import { formatRentalTime, taipeiInputInstant } from "@/lib/booking-time";
 type Row = {
   id: string;
   title: string;
@@ -27,11 +27,15 @@ const button =
   "rounded-lg bg-action px-4 py-2 text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600";
 export function AnnouncementWorkspace({
   rows: initial,
-  candidate,
+  mode,
 }: {
   rows: Row[];
-  candidate: boolean;
+  mode: "development" | "staging" | "read-only";
 }) {
+  const candidate = mode === "development";
+  const editable = mode !== "read-only";
+  const historyRequest = useRef(0);
+  const editor = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState(initial),
     [selected, setSelected] = useState<Row | null>(null),
     [title, setTitle] = useState(""),
@@ -41,6 +45,8 @@ export function AnnouncementWorkspace({
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
     [history, setHistory] = useState<Event[]>([]),
+    [historyMessage, setHistoryMessage] = useState(""),
+    [refreshRequired, setRefreshRequired] = useState(false),
     [filter, setFilter] = useState("ALL"),
     [preview, setPreview] = useState(false);
   // Reuse the exact request only after a transport failure; edits/action changes receive new keys.
@@ -48,28 +54,47 @@ export function AnnouncementWorkspace({
     signature: string;
     requestId: string;
   } | null>(null);
-  async function select(row: Row | null) {
+  const changed =
+    title !== (selected?.title ?? "") || body !== (selected?.body ?? "");
+  const filtered = rows.filter(
+    (row) => filter === "ALL" || row.displayState === filter,
+  );
+  async function select(row: Row | null, saved = false) {
+    if (!saved && changed && !window.confirm("Discard your unsaved changes?"))
+      return;
+    const request = ++historyRequest.current;
     setSelected(row);
     setTitle(row?.title ?? "");
     setBody(row?.body ?? "");
     setPreview(false);
+    setStart("");
+    setEnd("");
     setMessage("");
     setHistory([]);
+    setHistoryMessage(row ? "Loading history…" : "");
     setRetry(null);
+    if (!saved && editable && (!row || row.state === "DRAFT"))
+      requestAnimationFrame(() => editor.current?.focus());
     if (row) {
       try {
         const r = await fetch("/api/admin/announcements?history=" + row.id, {
           cache: "no-store",
         });
         const j = await r.json();
-        if (!r.ok) throw Error(j.error);
+        if (request !== historyRequest.current) return;
+        if (!r.ok || !Array.isArray(j.events)) throw Error();
         setHistory(j.events);
-      } catch (e) {
-        setMessage((e as Error).message);
+        setHistoryMessage(j.events.length ? "" : "No changes recorded.");
+      } catch {
+        if (request === historyRequest.current)
+          setHistoryMessage(
+            "Couldn’t load history. Select this notice again to retry.",
+          );
       }
     }
   }
   async function command(action: string) {
+    if (busy || refreshRequired) return;
     const base = {
       action,
       ...(action === "CREATE"
@@ -78,8 +103,8 @@ export function AnnouncementWorkspace({
       ...(["CREATE", "EDIT"].includes(action) ? { title, body } : {}),
       ...(action === "PUBLISH"
         ? {
-            startsAt: start ? new Date(start + ":00+08:00").toISOString() : "",
-            expiresAt: end ? new Date(end + ":00+08:00").toISOString() : "",
+            startsAt: taipeiInputInstant(start),
+            expiresAt: taipeiInputInstant(end),
           }
         : {}),
     };
@@ -89,6 +114,7 @@ export function AnnouncementWorkspace({
     setRetry({ signature, requestId });
     setBusy(true);
     setMessage("");
+    let saved = false;
     try {
       const r = await fetch("/api/admin/announcements", {
         method: "POST",
@@ -97,32 +123,43 @@ export function AnnouncementWorkspace({
       });
       const j = await r.json();
       if (!r.ok) {
-        setRetry(null);
+        if (r.status < 500) setRetry(null);
         throw Error(j.error ?? "Request failed.");
       }
-      setRetry(null);
+      saved = true;
       const refreshed = await fetch("/api/admin/announcements", {
         cache: "no-store",
       });
-      if (!refreshed.ok)
-        throw Error(
-          "Saved; directory refresh failed. Reload before making another change.",
-        );
+      if (!refreshed.ok) throw Error();
       const data = await refreshed.json();
-      setRows(data.announcements);
       const row = data.announcements.find((x: Row) => x.id === j.id);
-      await select(row ?? null);
+      if (!row) throw Error();
+      setRows(data.announcements);
+      setFilter("ALL");
+      await select(row, true);
       setMessage(
-        `Recorded version ${j.version}${j.replayed ? " (idempotent retry)" : ""}. No notification delivery.`,
+        candidate
+          ? `Recorded version ${j.version}. No notifications sent.`
+          : action === "ARCHIVE"
+            ? "Draft archived."
+            : "Draft saved. Only Admins can see it.",
       );
     } catch (e) {
-      setMessage((e as Error).message);
+      if (saved) {
+        setRefreshRequired(true);
+        setMessage("Saved. Reload the page to see the updated directory.");
+      } else {
+        setMessage(
+          e instanceof TypeError || e instanceof SyntaxError
+            ? "We couldn’t confirm the save. Retry without changing the text."
+            : (e as Error).message,
+        );
+      }
     } finally {
       setBusy(false);
     }
   }
-  const changed =
-    !!selected && (title !== selected.title || body !== selected.body);
+  const locked = busy || refreshRequired;
   return (
     <div className="space-y-6">
       <header>
@@ -131,30 +168,30 @@ export function AnnouncementWorkspace({
         </p>
         <h1 className="text-3xl font-semibold">Announcements</h1>
         <p className="mt-2 text-muted">
-          Persisted text notices, publication windows and immutable change
-          history.
+          {mode === "staging"
+            ? "Write, preview and save a private draft. Only Admins can see it."
+            : "Review notices and their change history."}
         </p>
       </header>
-      <aside className="rounded-xl border border-amber-300 bg-caution-surface p-4">
-        <strong>
-          {candidate
-            ? "Owned-development informational candidate"
-            : "Read-only inventory"}
-        </strong>
-        <p>
-          Production publishing is disabled. No emergency or safety-critical
-          notices. Audience: allowlisted test Admins only. No email, SMS or push
-          delivery.
-        </p>
-        {candidate ? (
-          <Link className="underline" href="/dev/announcements">
-            Open test audience demonstration
-          </Link>
-        ) : null}
-      </aside>
-      <p role="status" aria-live="polite" className="break-words text-sm">
-        {message}
-      </p>
+      {mode !== "staging" && (
+        <aside className="rounded-xl border border-amber-300 bg-caution-surface p-4">
+          <strong>
+            {candidate
+              ? "Owned-development informational candidate"
+              : "Read-only inventory"}
+          </strong>
+          <p>
+            {candidate
+              ? "Only approved test Admins can see published test notices. No email, SMS or push notifications."
+              : "Select a notice to read it. Editing and publishing are unavailable here."}
+          </p>
+          {candidate ? (
+            <Link className="underline" href="/dev/announcements">
+              Open test audience demonstration
+            </Link>
+          ) : null}
+        </aside>
+      )}
       <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <section
           aria-label="Announcement directory"
@@ -162,10 +199,10 @@ export function AnnouncementWorkspace({
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-xl font-semibold">Notice directory</h2>
-            {candidate ? (
+            {editable ? (
               <button
                 className={button}
-                disabled={busy}
+                disabled={locked}
                 onClick={() => select(null)}
               >
                 New announcement
@@ -173,51 +210,49 @@ export function AnnouncementWorkspace({
             ) : null}
           </div>
           <label className="block">
-            Lifecycle filter
+            Filter by status
             <select
               className={box}
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             >
-              {[
-                "ALL",
-                "DRAFT",
-                "SCHEDULED",
-                "ACTIVE",
-                "EXPIRED",
-                "ARCHIVED",
-              ].map((v) => (
+              {(mode === "staging"
+                ? ["ALL", "DRAFT", "ARCHIVED"]
+                : ["ALL", "DRAFT", "SCHEDULED", "ACTIVE", "EXPIRED", "ARCHIVED"]
+              ).map((v) => (
                 <option key={v}>{v}</option>
               ))}
             </select>
           </label>
-          {!rows.length ? (
-            <p>No persisted announcements.</p>
+          {!filtered.length ? (
+            <p className="text-muted">
+              {rows.length
+                ? "No notices match this filter."
+                : "No announcements yet."}
+            </p>
           ) : (
-            rows
-              .filter((r) => filter === "ALL" || r.displayState === filter)
-              .map((r) => (
-                <button
-                  key={r.id}
-                  disabled={busy}
-                  onClick={() => select(r)}
-                  aria-pressed={selected?.id === r.id}
-                  className="block w-full min-w-0 rounded-lg border p-4 text-left hover:bg-canvas focus-visible:outline-2 focus-visible:outline-emerald-600"
-                >
-                  <span className="block break-words font-semibold">
-                    {r.title}
+            filtered.map((r) => (
+              <button
+                key={r.id}
+                disabled={locked}
+                onClick={() => select(r)}
+                aria-pressed={selected?.id === r.id}
+                className="block w-full min-w-0 rounded-lg border p-4 text-left hover:bg-canvas aria-pressed:border-brand aria-pressed:bg-canvas focus-visible:outline-2 focus-visible:outline-emerald-600"
+              >
+                <span className="block break-words font-semibold">
+                  {r.title}
+                </span>
+                <span className="text-sm">
+                  {r.displayState} · v{r.version}
+                </span>
+                {r.startsAt ? (
+                  <span className="block text-xs text-muted">
+                    {formatRentalTime(r.startsAt)} →{" "}
+                    {formatRentalTime(r.expiresAt!)}
                   </span>
-                  <span className="text-sm">
-                    {r.displayState} · v{r.version}
-                  </span>
-                  {r.startsAt ? (
-                    <span className="block text-xs text-muted">
-                      {formatRentalTime(r.startsAt)} →{" "}
-                      {formatRentalTime(r.expiresAt!)}
-                    </span>
-                  ) : null}
-                </button>
-              ))
+                ) : null}
+              </button>
+            ))
           )}
         </section>
         <section
@@ -225,62 +260,98 @@ export function AnnouncementWorkspace({
           className="min-w-0 space-y-4 rounded-xl border bg-surface p-5"
         >
           <h2 className="text-xl font-semibold">
-            {selected ? `Notice · v${selected.version}` : "Create a draft"}
+            {selected
+              ? `Notice · v${selected.version}`
+              : editable
+                ? "Create a draft"
+                : "Notice details"}
           </h2>
-          {selected ? (
-            <p className="break-all text-xs text-muted">{selected.id}</p>
-          ) : null}
-          <fieldset
-            disabled={
-              busy || !candidate || (!!selected && selected.state !== "DRAFT")
-            }
-            className="space-y-4"
-          >
-            <label className="block">
-              Title (120 characters)
-              <input
-                className={box}
-                maxLength={120}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-            </label>
-            <label className="block">
-              Body (4,000 characters, plain text)
-              <textarea
-                className={box + " min-h-40"}
-                maxLength={4000}
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-              />
-            </label>
-            <button
-              className={button}
-              onClick={() => command(selected ? "EDIT" : "CREATE")}
-              disabled={!title.trim() || !body.trim()}
-            >
-              Save draft
-            </button>
-          </fieldset>
-          <button
-            className="rounded-lg border px-4 py-2"
-            onClick={() => setPreview(!preview)}
-            aria-expanded={preview}
-          >
-            Preview text
-          </button>
-          {preview ? (
-            <article
-              aria-label="Text preview"
-              className="rounded-lg bg-canvas p-4"
-            >
-              <p className="text-xs">Preview only · not reader delivery</p>
-              <h3 className="break-words text-xl font-semibold">{title}</h3>
-              <p className="whitespace-pre-wrap break-words">{body}</p>
+          {editable && (!selected || selected.state === "DRAFT") ? (
+            <fieldset disabled={locked} className="min-w-0 space-y-4">
+              <label className="block">
+                Title (120 characters)
+                <input
+                  ref={editor}
+                  className={box}
+                  maxLength={120}
+                  placeholder="Give your announcement a title"
+                  value={title}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    setMessage("");
+                  }}
+                />
+              </label>
+              <label className="block">
+                Body (4,000 characters, plain text)
+                <textarea
+                  className={box + " min-h-40"}
+                  maxLength={4000}
+                  placeholder="Write your message here"
+                  value={body}
+                  onChange={(e) => {
+                    setBody(e.target.value);
+                    setMessage("");
+                  }}
+                />
+              </label>
+              <button
+                className={button}
+                onClick={() => command(selected ? "EDIT" : "CREATE")}
+                disabled={!title.trim() || !body.trim() || !changed}
+              >
+                Save draft
+              </button>
+            </fieldset>
+          ) : selected ? (
+            <article className="space-y-2 break-words">
+              <h3 className="font-semibold">{selected.title}</h3>
+              <p className="whitespace-pre-wrap">{selected.body}</p>
             </article>
-          ) : null}
+          ) : (
+            <p className="text-muted">
+              Select a notice from the directory to read it here.
+            </p>
+          )}
+          <p
+            role="status"
+            aria-live="polite"
+            className="break-words text-sm empty:hidden"
+          >
+            {busy ? "Saving…" : message || (changed ? "Unsaved changes" : "")}
+          </p>
+          {editable &&
+            (candidate || !selected || selected.state === "DRAFT") && (
+              <>
+                <button
+                  disabled={!title.trim() && !body.trim()}
+                  className="mr-3 rounded-lg border px-4 py-2"
+                  onClick={() => setPreview(!preview)}
+                  aria-expanded={preview}
+                >
+                  Preview text
+                </button>
+                {preview ? (
+                  <article
+                    aria-label="Text preview"
+                    className="rounded-lg bg-canvas p-4"
+                  >
+                    <p className="text-xs">
+                      Preview only · not reader delivery
+                    </p>
+                    <h3 className="break-words text-xl font-semibold">
+                      {title}
+                    </h3>
+                    <p className="whitespace-pre-wrap break-words">{body}</p>
+                  </article>
+                ) : null}
+              </>
+            )}
           {candidate && selected?.state === "DRAFT" ? (
-            <fieldset disabled={busy} className="space-y-3 border-t pt-4">
+            <fieldset
+              disabled={locked}
+              className="min-w-0 space-y-3 border-t pt-4"
+            >
               <legend className="font-semibold">
                 Test publication window · Asia/Taipei (UTC+08:00)
               </legend>
@@ -315,10 +386,13 @@ export function AnnouncementWorkspace({
               </button>
             </fieldset>
           ) : null}
-          {candidate && selected && selected.state !== "ARCHIVED" ? (
+          {editable &&
+          selected &&
+          (selected.state === "DRAFT" ||
+            (candidate && selected.state === "PUBLISHED")) ? (
             <button
-              className="rounded-lg border border-red-300 px-4 py-2 text-red-800"
-              disabled={busy}
+              className="rounded-lg border border-red-300 px-4 py-2 text-danger"
+              disabled={locked || changed}
               onClick={() => {
                 if (
                   window.confirm(
@@ -337,23 +411,23 @@ export function AnnouncementWorkspace({
                 : "Archive draft"}
             </button>
           ) : null}
-          <section aria-label="Change history">
-            <h3 className="font-semibold">Immutable change history</h3>
-            {history.length ? (
-              history.map((e) => (
-                <p className="my-2 text-sm" key={e.id}>
-                  {e.action} · v{e.previousVersion} → v{e.resultingVersion} ·
-                  Admin #{e.actorId}
-                  <br />
-                  {formatRentalTime(e.createdAt)}
-                </p>
-              ))
-            ) : (
-              <p className="text-sm text-muted">
-                Select a persisted notice to view its history.
-              </p>
-            )}
-          </section>
+          {selected && (
+            <section aria-label="Change history">
+              <h3 className="font-semibold">Change history</h3>
+              {history.length ? (
+                history.map((e) => (
+                  <p className="my-2 text-sm" key={e.id}>
+                    {e.action} · v{e.previousVersion} → v{e.resultingVersion} ·
+                    Admin #{e.actorId}
+                    <br />
+                    {formatRentalTime(e.createdAt)}
+                  </p>
+                ))
+              ) : (
+                <p className="text-sm text-muted">{historyMessage}</p>
+              )}
+            </section>
+          )}
         </section>
       </div>
     </div>

@@ -269,6 +269,22 @@ test(
       await db.query(`UPDATE "Listing" SET status='INACTIVE' WHERE id=$1`, [
         completed.listingId,
       ]);
+      await db.query(
+        `INSERT INTO "AdminAuditLog" ("adminId",action,"targetType","targetId",reason,"previousState","newState")
+         VALUES ($1,'HISTORICAL','BOOKING',$2,$3,'{}','{}')`,
+        [admin.id, active.id, canary],
+      );
+      await t.test("Workbench booking activity links to the matching filtered audit record", async () => {
+        const href = `/admin/audit-logs?targetType=BOOKING&targetId=${active.id}`;
+        const audits = await api("/api" + href, admin.cookie);
+        assert.equal(audits.status, 200);
+        assert.equal(audits.body.items.length, 1);
+        assert.equal(audits.body.items[0].targetId, active.id);
+        assert.equal(audits.body.items[0].targetType, "BOOKING");
+        const page = await fetch(base + href, { headers: { Cookie: admin.cookie } });
+        assert.equal(page.status, 200);
+        assert.ok((await page.text()).includes(`href="/admin/bookings/${active.id}"`));
+      });
       const fingerprint = async () =>
         JSON.stringify(
           (
@@ -328,7 +344,7 @@ test(
               r.activity
                 .map((a: { targetType: string }) => a.targetType)
                 .sort(),
-              ["LISTING", "REPORT"],
+              ["BOOKING", "LISTING", "REPORT"],
             );
             for (const event of r.activity)
               assert.deepEqual(Object.keys(event).sort(), [

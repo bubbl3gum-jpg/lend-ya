@@ -251,6 +251,17 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       await expect(pages[2].getByText(review.json.message.body,{exact:true})).toBeVisible({timeout:30000});await expect(pages[2].getByText(`Unverified shadow analysis · message #${review.json.message.id}`,{exact:true})).toBeVisible();await pages[2].getByLabel("Decision",{exact:true}).selectOption("DISMISS");await pages[2].getByLabel("Decision explanation").fill("Harmless external link reviewed in context");await pages[2].getByRole("button",{name:"Save moderation decision"}).click();await expect(pages[2].getByText(/Decision: DISMISS/)).toBeVisible();
       await pages[1].goto(base+"/messages");await expect(pages[1].getByRole("heading",{name:"Messages",exact:true})).toBeVisible();const reconnectContext=await browser.newContext();const reconnectPage=await reconnectContext.newPage();await login(reconnectPage,outsider);await reconnectPage.goto(`${base}/messages/${paginationConversationId}`);await expect(reconnectPage.getByText(paginationReleasedBody,{exact:true})).toBeVisible({timeout:20000});await reconnectContext.close();await browser.close();browser=undefined;
     });
+    await t.test("ordinary Admin sees reviewer guidance and non-navigable chat audit references",async()=>{
+      const queue=await api("/admin/chat",plainAdmin.cookie);
+      assert.equal(queue.status,200);
+      assert.match(queue.bytes.toString(),/needs separate chat reviewer access/);
+      assert.equal((await api("/api/admin/chat/cases",plainAdmin.cookie)).status,403);
+      const audit=await api("/admin/audit-logs?targetType=CHAT_CASE",plainAdmin.cookie);
+      assert.equal(audit.status,200);
+      const page=audit.bytes.toString();
+      assert.match(page,/CHAT_CASE #[0-9]+/);
+      assert.doesNotMatch(page,/\/admin\/(?:undefined|chat)\/\d+/);
+    });
     await t.test("logout/login and full server restart preserve messages, read state, cases, grants and outbox",async()=>{
       const before=(await api(`/api/conversations/${cid}/messages?limit=50`,borrower.cookie)).json;assert.ok(before.messages.some(m=>m.id===firstId));
       await api("/api/auth/logout",borrower.cookie,"POST");assert.equal((await api(`/api/conversations/${cid}/messages`,borrower.cookie)).status,401);
