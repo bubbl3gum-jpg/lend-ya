@@ -163,8 +163,35 @@ test("professor mail preflight requires private opt-in and never prints the send
   assert.match(check(1), /Reset email is off/);
   await writeFile(file, ["RECOVERY_EMAIL_MODE=professor-resend", "RECOVERY_EMAIL_FROM=" + from, "RESEND_API_KEY=" + key].join("\n"));
   assert.match(check(0), /No mail sent/);
+  const personal = ["RECOVERY_EMAIL_MODE=professor-resend-personal", "RECOVERY_EMAIL_FROM=onboarding@resend.dev", "RESEND_API_KEY=" + key];
+  await writeFile(file, personal.join("\n"));
+  assert.match(check(1), /Check .env.professor.local/);
+  await writeFile(file, [...personal, "RECOVERY_EMAIL_TEST_RECIPIENT=" + from].join("\n"));
+  assert.match(check(0), /Personal inbox only/);
   if (process.platform !== "win32") {
     await chmod(file, 0o644);
     assert.match(check(1), /private permissions/);
   }
+});
+
+test("personal Resend is restricted to one external inbox in the owned professor environment", () => {
+  const url = "postgresql://127.0.0.1/hustlen_test_professor_" + "a".repeat(24);
+  const env = {
+    ...validEnv(), NODE_ENV: "development", RECOVERY_EMAIL_MODE: "professor-resend-personal",
+    RECOVERY_EMAIL_TEST_RECIPIENT: "One@Fictional.demo", RESEND_API_KEY: "re_" + randomUUID(),
+    DATABASE_URL: url, MRT_TEST_DATABASE_URL: url, MRT_TEST_RUN_ID: "a".repeat(24),
+    PROFESSOR_DEMO_ORIGIN: "http://127.0.0.1:3400", RECOVERY_APP_ORIGIN: "http://127.0.0.1:3400",
+  };
+  const config = readEmailConfig(env)!;
+  const web = readEmailConfig({ ...env, RESEND_API_KEY: "" }, false)!;
+  assert.ok(config.workspace);
+  assert.equal(deliveryHealthId(config), deliveryHealthId(web));
+  assert.equal(recipientAllowed(config, "one@fictional.demo"), true);
+  assert.equal(recipientAllowed(config, "two@fictional.demo"), false);
+  for (const override of [
+    { NODE_ENV: "production" }, { PROFESSOR_DEMO_ORIGIN: "" }, { MRT_TEST_RUN_ID: "" },
+    { RECOVERY_EMAIL_TEST_RECIPIENT: "" }, { RECOVERY_EMAIL_TEST_RECIPIENT: "other@example.test" },
+    { RECOVERY_EMAIL_TEST_RECIPIENT: "a,b@fictional.demo" }, { RECOVERY_EMAIL_FROM: "sender@fictional.demo" },
+    { RECOVERY_EMAIL_MODE: "professor-resend" }, { RESEND_API_KEY: "bad" },
+  ]) assert.throws(() => readEmailConfig({ ...env, ...override }));
 });

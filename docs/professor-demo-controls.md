@@ -37,7 +37,7 @@ A new ordinary account sees the face comparison once. Existing participants can 
 
 ## Password resets
 
-[Set up Resend](identity-email/resend.md) with a verified domain and a private sending key to receive real reset links. Without configuration, the app displays an unavailable message. The prepared accounts have reserved test addresses. Use a registered ordinary account with your own mailbox.
+Run `npm run mail:setup` to [set up Resend](identity-email/resend.md) for your own inbox or a verified sending domain. Without configuration, the app displays an unavailable message. The prepared accounts have reserved test addresses. Use a registered ordinary account with your own mailbox.
 
 ## Operational boundaries
 

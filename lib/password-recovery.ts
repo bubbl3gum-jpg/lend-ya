@@ -51,13 +51,12 @@ async function databaseTime(transaction: Prisma.TransactionClient): Promise<Date
 export async function preparePasswordRecovery(
   database: PrismaClient,
   input: { email: string; ipAddress: string },
-  onPrepared?: (transaction: Prisma.TransactionClient, credential: PreparedRecovery) => Promise<void>,
+  canDeliverTo: (registeredAddress: string) => boolean,
+  onPrepared: (transaction: Prisma.TransactionClient, credential: PreparedRecovery) => Promise<void>,
 ): Promise<{ email: string; token: string; expiresAt: Date } | null> {
   const email = parseEmail(input.email), ip = normalizeRecoveryIp(input.ipAddress);
   if (!email || !ip) throw new Error("Recovery requires a valid email and trusted client IP.");
   const emailHash = digest(`email:${email}`), ipHash = digest(`ip:${ip}`);
-  const token = randomBytes(32).toString("base64url");
-  const tokenHash = digest(token);
 
   return database.$transaction(async (transaction) => {
     // Stable ordering prevents deadlocks. Locks work across processes and unknown emails.
@@ -88,7 +87,12 @@ export async function preparePasswordRecovery(
     // The lookup can wait behind a credential/account operation; never issue to a stale address.
     if (!lockedUser || lockedUser.email !== email) return null;
     if (!(await recoveryAccountEligible(transaction, candidate.id))) return null;
-    const user = candidate;
+    // Apply the delivery policy to the locked database address. An excluded
+    // recipient consumes quota but cannot create or replace a reset credential.
+    if (!canDeliverTo(lockedUser.email)) return null;
+    const user = lockedUser;
+    const token = randomBytes(32).toString("base64url");
+    const tokenHash = digest(token);
     const issuedAt = await databaseTime(transaction);
     const expiresAt = new Date(issuedAt.getTime() + recoveryLifetimeMs);
     await transaction.passwordRecovery.upsert({
@@ -96,7 +100,7 @@ export async function preparePasswordRecovery(
       create: { userId: user.id, tokenHash, expiresAt, createdAt: issuedAt },
       update: { tokenHash, expiresAt, createdAt: issuedAt },
     });
-    await onPrepared?.(transaction, { userId: user.id, email, token, tokenHash, expiresAt, createdAt: issuedAt });
+    await onPrepared(transaction, { userId: user.id, email: user.email, token, tokenHash, expiresAt, createdAt: issuedAt });
     return { email, token, expiresAt };
   });
 }

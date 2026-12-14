@@ -2,7 +2,23 @@ import "dotenv/config";
 import { prisma } from "../lib/prisma";
 import { assertRecoveryWorkspace } from "../lib/email/local-inbox";
 import { readEmailConfig } from "../lib/email/config";
+import { sendWithResend } from "../lib/email/resend";
 import { processNextEmail, purgeExpiredEmails } from "../lib/email/worker";
+
+// Operator feedback stays out of the public request. Never print an address, provider body or link.
+const sendAndReport: typeof sendWithResend = async (key, job, message) => {
+  const result = await sendWithResend(key, job, message);
+  if (result.outcome === "accepted") {
+    console.log("Resend accepted a message. Check the inbox and spam folder for delivery.");
+  } else if (result.code === "PROVIDER_AUTH") {
+    console.error("Resend refused the sending key. Check key permissions and restart the worker.");
+  } else if (result.outcome === "permanent") {
+    console.error("Resend rejected a message. Check Resend logs, the verified sender or the personal inbox address.");
+  } else {
+    console.warn("Resend is temporarily unavailable. Check the network and Resend sending limits.");
+  }
+  return result;
+};
 
 async function main() {
   if (process.argv.includes("--cleanup")) {
@@ -26,7 +42,7 @@ async function main() {
     : "Recovery email worker started. Provider acceptance does not establish inbox delivery.");
   try {
     do {
-      const result = await processNextEmail(prisma, config);
+      const result = await processNextEmail(prisma, config, config.workspace ? sendAndReport : undefined);
       if (process.argv.includes("--once")) break;
       // Pace requests below the provider's default per-second sending limit.
       await new Promise((resolve) => setTimeout(resolve, result === "idle" || result === "paused" ? 2_000 : 1_000));

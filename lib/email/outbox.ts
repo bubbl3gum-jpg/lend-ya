@@ -26,7 +26,10 @@ export async function enqueueRecoveryEmail(transaction: Prisma.TransactionClient
 
 export async function queueRecoveryRequest(database: PrismaClient, config: EmailConfig, input: { email: string; ipAddress: string }): Promise<void> {
   // The credential never leaves the preparation/delivery layer.
-  await preparePasswordRecovery(database, input, (transaction, credential) => enqueueRecoveryEmail(transaction, config, credential));
+  await preparePasswordRecovery(database, input,
+    address => recipientAllowed(config, address),
+    (transaction, credential) => enqueueRecoveryEmail(transaction, config, credential),
+  );
 }
 
 export async function enqueuePasswordChangedEmail(

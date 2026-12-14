@@ -80,6 +80,8 @@ export async function processNextEmail(database: PrismaClient, config: EmailConf
   let message: EmailMessage;
   try { message = decryptEmail(job.encryptedPayload!, config.encryptionKey, job.id); }
   catch { return finish("FAILED", "INVALID_PAYLOAD"); }
+  // Resuming a workspace with a different sender must not send old mail under the new key.
+  if (message.from !== config.from) return finish("CANCELLED", "SENDER_CHANGED");
   // Never redirect a real user's recovery message to a developer's inbox.
   if (message.to.length !== 1 || !recipientAllowed(config, message.to[0]))
     return finish("CANCELLED", "TEST_RECIPIENT_BLOCKED");

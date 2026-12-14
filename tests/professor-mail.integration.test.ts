@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
 import path from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { readEmailConfig, recipientAllowed } from "../lib/email/config";
 import { emailDeliveryAvailable } from "../lib/email/outbox";
 import { sendWithResend } from "../lib/email/resend";
 import { processNextEmail } from "../lib/email/worker";
+import { utcPostgresUrl } from "../lib/postgres-utc";
+import { recoveryConfirmation } from "../lib/password-recovery";
 import { professorApp } from "./support/professor-app";
 import { launchBrowser } from "./support/browser";
 
@@ -20,6 +22,7 @@ test("without Resend credentials the launcher offers no fake inbox or request fo
   assert.equal(page.status, 200);
   const html = await page.text();
   assert.match(html, /Password reset email is unavailable/);
+  assert.match(html, /npm run mail:setup/);
   assert.doesNotMatch(html, /local demo inbox|demo folder|Request recovery email|bob@example.test/);
   const result = await fetch(base + "/api/auth/forgot-password", {
     method: "POST", headers: { Origin: base, "Content-Type": "application/json" },
@@ -30,25 +33,19 @@ test("without Resend credentials the launcher offers no fake inbox or request fo
   await assert.rejects(access(path.join(workspace.dir, "inbox")), { code: "ENOENT" });
 });
 
-test("professor Resend path isolates recipients and credentials, rotates passwords and rejects replay", async t => {
-  const key = "re_" + randomUUID();
-  const { env, base, workspace } = await professorApp(t, { key, from: "sender@fictional.demo" });
+async function mailWorkspace(t: TestContext, settings: NonNullable<Parameters<typeof professorApp>[1]>) {
+  const { key } = settings;
+  const { env, base, workspace } = await professorApp(t, settings);
   assert.equal(env.RESEND_API_KEY, "");
   assert.throws(() => readEmailConfig(env));
   const worker = { ...env, RESEND_API_KEY: key };
   const config = readEmailConfig(worker)!;
-  assert.equal(config.mode, "professor-resend");
-  for (const override of [{ NODE_ENV: "production" }, { RECOVERY_EMAIL_FROM: "onboarding@resend.dev" },
-    { PROFESSOR_DEMO_ORIGIN: "" }, { RECOVERY_APP_ORIGIN: "https://foreign.invalid" }])
-    assert.throws(() => readEmailConfig({ ...worker, ...override }));
-  for (const address of ["someone@example.com", "a@local.invalid", "alice@example.test", workspace.email("RENTER")])
-    assert.equal(recipientAllowed(config, address), false);
-  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: workspace.appUrl.toString() }) });
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: utcPostgresUrl(workspace.appUrl.toString()) }) });
   const original = process.env;
   process.env = { ...original, ...env };
   t.after(async () => { process.env = original; await db.$disconnect(); });
-  const delivered: { to: string[]; text: string }[] = [];
-  const tick = () => processNextEmail(db, config, (apiKey, id, message) =>
+  const delivered: { from: string; to: string[]; text: string }[] = [];
+  const tick = (current = config) => processNextEmail(db, current, (apiKey, id, message) =>
     sendWithResend(apiKey, id, message, async (url, options) => {
       assert.equal(url, "https://api.resend.com/emails");
       assert.ok(new Headers(options?.headers).get("authorization") === "Bearer " + key);
@@ -66,6 +63,31 @@ test("professor Resend path isolates recipients and credentials, rotates passwor
   const context = await browser.newContext({ baseURL: base });
   context.setDefaultTimeout(15_000);
   const api = context.request;
+  const requestReset = async (email: string) => {
+    const result = await api.post("/api/auth/forgot-password", { data: { email } });
+    assert.equal(result.status(), 202);
+    return result.json();
+  };
+  const register = async (email: string, password: string = randomUUID()) => {
+    const created = await api.post("/api/auth/register", { data: { name: "Sample", email, password } });
+    assert.equal(created.status(), 201);
+    const { user } = await created.json();
+    assert.equal(user.verificationStatus, "UNVERIFIED");
+    return user;
+  };
+  return { config, worker, db, workspace, base, tick, delivered, api, context, requestReset, register };
+}
+
+test("professor Resend path isolates recipients and credentials, rotates passwords and rejects replay", async t => {
+  const key = "re_" + randomUUID();
+  const { config, worker, db, workspace, base, tick, delivered, api, context, requestReset, register } =
+    await mailWorkspace(t, { key, from: "sender@fictional.demo" });
+  assert.equal(config.mode, "professor-resend");
+  for (const override of [{ NODE_ENV: "production" }, { RECOVERY_EMAIL_FROM: "onboarding@resend.dev" },
+    { PROFESSOR_DEMO_ORIGIN: "" }, { RECOVERY_APP_ORIGIN: "https://foreign.invalid" }])
+    assert.throws(() => readEmailConfig({ ...worker, ...override }));
+  for (const address of ["someone@example.com", "a@local.invalid", "alice@example.test", workspace.email("RENTER")])
+    assert.equal(recipientAllowed(config, address), false);
   const page = await context.newPage();
   await page.goto("/login");
   await page.getByRole("link", { name: "Forgot your password?" }).click();
@@ -78,22 +100,16 @@ test("professor Resend path isolates recipients and credentials, rotates passwor
   assert.equal(await tick(), "idle");
   assert.equal(await emailDeliveryAvailable(db, config), true);
   assert.equal(await emailDeliveryAvailable(db, { ...config, from: "other@fictional.demo" }), false);
-  const requestReset = async (email: string) => {
-    const result = await api.post("/api/auth/forgot-password", { data: { email } });
-    assert.equal(result.status(), 202);
-    return result.json();
-  };
   const generic = await requestReset(workspace.email("ADMIN"));
   assert.deepEqual(await requestReset("missing@fictional.demo"), generic);
   assert.deepEqual(await requestReset(workspace.email("RENTER")), generic);
   assert.equal(await tick(), "idle");
+  assert.equal(await db.passwordRecovery.count(), 0);
+  assert.equal(await db.emailOutbox.count(), 0);
   const accounts = ["one@fictional.demo", "two@fictional.demo"];
   for (const email of accounts) {
     const password = randomUUID();
-    const created = await api.post("/api/auth/register", { data: { name: "Sample", email, password } });
-    assert.equal(created.status(), 201);
-    const { user } = await created.json();
-    assert.equal(user.verificationStatus, "UNVERIFIED");
+    const user = await register(email, password);
     if (email === accounts[0]) {
       await page.getByLabel("Email address").fill(email);
       const ack = page.waitForResponse(r => r.url().endsWith("/api/auth/forgot-password"));
@@ -104,8 +120,9 @@ test("professor Resend path isolates recipients and credentials, rotates passwor
       assert.deepEqual(await response.json(), generic);
       assert.doesNotMatch(await page.locator(".recovery-sheet").innerText(), /local demo inbox|demo folder|#token=/);
     } else {
-      assert.deepEqual(await requestReset(email), generic);
+      assert.deepEqual(await requestReset("  " + email.toUpperCase() + " "), generic);
     }
+    assert.equal(await db.passwordRecovery.count({ where: { userId: user.id } }), 1);
     assert.deepEqual(await requestReset(email), generic);
     assert.equal(await tick(), "accepted");
     const message = delivered.at(-1)!;
@@ -127,6 +144,73 @@ test("professor Resend path isolates recipients and credentials, rotates passwor
     assert.equal(await tick(), "idle");
   }
   await assert.rejects(access(path.join(workspace.dir, "inbox")), { code: "ENOENT" });
+  // A queued link must never go to the old or the new mailbox after an address change.
+  const oldAddress = "before@fictional.demo";
+  const account = await register(oldAddress);
+  assert.deepEqual(await requestReset(oldAddress), generic);
+  assert.equal(await db.emailOutbox.count({ where: { userId: account.id, status: "PENDING" } }), 1);
+  await workspace.verify();
+  await workspace.db.query('UPDATE "User" SET email=$1 WHERE id=$2', ["after@fictional.demo", account.id]);
+  assert.equal(await tick(), "cancelled");
+  assert.equal(await db.emailOutbox.count({ where: { userId: account.id, status: "CANCELLED" } }), 1);
   assert.equal(delivered.length, 4);
   assert.equal(await db.emailOutbox.count({ where: { encryptedPayload: { not: null } } }), 0);
+});
+
+test("personal Resend only sends to the configured address once it is registered in this workspace", async t => {
+  const key = "re_" + randomUUID();
+  const testRecipient = "owner@fictional.demo";
+  const { config, db, workspace, tick, delivered, api, requestReset, register } =
+    await mailWorkspace(t, { key, from: "onboarding@resend.dev", testRecipient });
+  assert.equal(config.mode, "professor-resend-personal");
+  assert.equal(config.testRecipient, testRecipient);
+  const form = await api.get("/forgot-password");
+  assert.equal(form.status(), 200);
+  const markup = await form.text();
+  assert.match(markup, /Request recovery email/);
+  assert.ok(!markup.includes(key) && !markup.includes(testRecipient));
+
+  // An operator setting alone must never create a credential or a user.
+  assert.equal(await tick(), "idle");
+  const generic = await requestReset(testRecipient);
+  assert.deepEqual(generic, { message: recoveryConfirmation });
+  assert.equal(await db.user.count({ where: { email: testRecipient } }), 0);
+  assert.equal(await db.passwordRecovery.count(), 0);
+  assert.equal(await db.emailOutbox.count(), 0);
+
+  // Age the sole fixture request past the cooldown before registering the address.
+  await workspace.verify();
+  assert.equal((await workspace.db.query(
+    `UPDATE "PasswordRecoveryRequest" SET "createdAt" = (clock_timestamp() AT TIME ZONE 'UTC') - interval '65 seconds'`,
+  )).rowCount, 1);
+  const other = "another@fictional.demo";
+  await register(other);
+  const owner = await register(testRecipient);
+  for (const email of [other, workspace.email("RENTER"), workspace.email("ADMIN")]) {
+    assert.deepEqual(await requestReset(email), generic);
+  }
+  assert.equal(await db.passwordRecovery.count(), 0);
+  assert.equal(await db.emailOutbox.count(), 0);
+  assert.equal(await tick(), "idle");
+
+  assert.deepEqual(await requestReset("  OWNER@Fictional.demo "), generic);
+  assert.equal(await db.passwordRecovery.count({ where: { userId: owner.id } }), 1);
+  assert.deepEqual(await requestReset(testRecipient), generic);
+  assert.equal(await db.emailOutbox.count(), 1);
+  assert.equal(await tick(), "accepted");
+  assert.equal(await tick(), "idle");
+  assert.equal(delivered.length, 1);
+  assert.equal(delivered[0].from, config.from);
+  assert.deepEqual(delivered[0].to, [testRecipient]);
+  assert.ok(delivered[0].text.includes("/reset-password#token="));
+
+  // A pending personal reset must not be sent using a newly configured domain.
+  await workspace.verify();
+  await workspace.db.query(`UPDATE "PasswordRecoveryRequest"
+    SET "createdAt" = (clock_timestamp() AT TIME ZONE 'UTC') - interval '65 seconds'`);
+  assert.deepEqual(await requestReset(testRecipient), generic);
+  assert.equal(await tick({ ...config, mode: "professor-resend", testRecipient: undefined,
+    from: "Hustlen' <sender@fictional.demo>" }), "cancelled");
+  assert.equal(await db.emailOutbox.count({ where: { lastErrorCode: "SENDER_CHANGED", encryptedPayload: null } }), 1);
+  assert.equal(delivered.length, 1);
 });

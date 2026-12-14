@@ -26,9 +26,11 @@ async function savedPort(dir: string) {
 
 async function main(args: string[]) {
   if (args.length === 1 && args[0] === "--check-mail") {
-    if (!await professorMailSettings())
-      throw new DemoError("Reset email is off. Configure Resend in .env.professor.local using docs/identity-email/resend.md.");
-    console.log("Private Resend settings passed local checks. No mail sent. Domain verification, key permissions and delivery still need a live test.");
+    const mail = await professorMailSettings();
+    if (!mail)
+      throw new DemoError("Reset email is off. Run npm run mail:setup to connect Resend.");
+    console.log(mail.testRecipient ? "Personal inbox only." : "Verified-domain mode for all eligible accounts.");
+    console.log("Private Resend settings passed local checks. No mail sent. Confirm delivery by requesting a reset for a registered address.");
     return;
   }
   if (args.length && (args.length !== 2 || args[0] !== "--resume" || !/^[a-f0-9]{24}$/.test(args[1])))
@@ -75,8 +77,9 @@ async function main(args: string[]) {
     }
     if (!stopped.signal.aborted) {
       console.log(`Open ${origin}/login in separate browser profiles. Initial logins in ${signIns}.`);
-      console.log(mail ? "Resend configured. Register with a real mailbox and open reset links on this computer."
-        : "Reset email is off. Set up a verified sender in .env.professor.local using docs/identity-email/resend.md.");
+      console.log(!mail ? "Reset email is off. Run npm run mail:setup and resume this workspace to enable it."
+        : mail.testRecipient ? "Personal Resend mode. Only the registered address matching your Resend account can receive a link on this Mac."
+        : "Resend configured. Register with a real mailbox and open reset links on this computer.");
       console.log(`Tent: ${origin}/listings/${listing}. Ctrl-C preserves this workspace.`);
       await new Promise<void>((resolve) => stopped.signal.addEventListener("abort", () => resolve(), { once: true }));
     }
