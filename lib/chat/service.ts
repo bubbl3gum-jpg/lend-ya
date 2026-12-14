@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { fail, fields, integer, text, explanation } from "./http";
 import { moderateText, normalizeMessage, CHAT_POLICY_VERSION } from "./policy";
 import { enqueueAnalysis } from "./analysis/jobs";
-import { retentionSettings } from "./config";
+import { chatAvailable, retentionSettings } from "./config";
 type Tx = Prisma.TransactionClient;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const visible = (userId: number): Prisma.ChatMessageWhereInput => ({ OR: [{ status: { in: ["ALLOWED", "FLAGGED"] } }, { senderId: userId }] });
@@ -30,8 +30,18 @@ async function rate(tx: Tx, userId: number, action: string, limit: number, secon
   if (record.attempts > limit) fail(429, "RATE_LIMITED", "Too many requests. Try again after the current rate window.");
   await tx.chatRateLimit.deleteMany({ where: { expiresAt: { lt: now } } });
 }
-async function permitted(tx: Tx, c: { ownerId: number; borrowerId: number; owner: { accountStatus: string }; borrower: { accountStatus: string } }) {
-  if (c.owner.accountStatus !== "ACTIVE" || c.borrower.accountStatus !== "ACTIVE") fail(403, "CONTACT_RESTRICTED", "Free-text contact is restricted. Use rental coordination or customer service.");
+type ContactPair = {
+  ownerId: number;
+  borrowerId: number;
+  owner: { accountStatus: string };
+  borrower: { accountStatus: string };
+};
+function contactEnabled(c: ContactPair) {
+  return c.owner.accountStatus === "ACTIVE" && c.borrower.accountStatus === "ACTIVE" &&
+    chatAvailable(c.ownerId) && chatAvailable(c.borrowerId);
+}
+async function permitted(tx: Tx, c: ContactPair) {
+  if (!contactEnabled(c)) fail(403, "CONTACT_RESTRICTED", "Free-text contact is restricted. Use rental coordination or customer service.");
   const block = await tx.userBlock.findFirst({ where: { OR: [{ blockerId: c.ownerId, blockedId: c.borrowerId }, { blockerId: c.borrowerId, blockedId: c.ownerId }] } });
   if (block) fail(403, "CONTACT_BLOCKED", "Contact is blocked. Existing rental obligations remain available.");
 }
@@ -107,7 +117,7 @@ export async function history(userId: number, conversationId: number, limit: num
     const own = c.participants.find((p) => p.userId === userId)!, other = c.participants.find((p) => p.userId !== userId)!;
     const unreadCount = await tx.chatMessage.count({ where: { conversationId, senderId: { not: userId }, status: { in: ["ALLOWED", "FLAGGED"] }, deliverySequence: { gt: own.lastReadSequence } } });
     const blocks = await tx.userBlock.findMany({ where: { OR: [{ blockerId: c.ownerId, blockedId: c.borrowerId }, { blockerId: c.borrowerId, blockedId: c.ownerId }] }, select: { blockerId: true } });
-    return { conversation: { id: c.id, lastActivityAt: c.lastActivityAt.toISOString(), listing: c.listing, owner: { id: c.ownerId, name: c.owner.name }, borrower: { id: c.borrowerId, name: c.borrower.name }, lastReadSequence: own.lastReadSequence, otherReadSequence: other.lastReadSequence, unreadCount, blockedByMe: blocks.some((b) => b.blockerId === userId), contactRestricted: blocks.length > 0 || c.owner.accountStatus !== "ACTIVE" || c.borrower.accountStatus !== "ACTIVE" }, messages: (after === undefined ? items.reverse() : items).map(messageDto), cursor: after !== undefined && more ? items[items.length-1].updatedSequence : c.version, nextBefore: after === undefined && more ? Math.min(...items.map((m) => m.sequence)) : null, hasMore: more };
+    return { conversation: { id: c.id, lastActivityAt: c.lastActivityAt.toISOString(), listing: c.listing, owner: { id: c.ownerId, name: c.owner.name }, borrower: { id: c.borrowerId, name: c.borrower.name }, lastReadSequence: own.lastReadSequence, otherReadSequence: other.lastReadSequence, unreadCount, blockedByMe: blocks.some((b) => b.blockerId === userId), contactRestricted: blocks.length > 0 || !contactEnabled(c) }, messages: (after === undefined ? items.reverse() : items).map(messageDto), cursor: after !== undefined && more ? items[items.length-1].updatedSequence : c.version, nextBefore: after === undefined && more ? Math.min(...items.map((m) => m.sequence)) : null, hasMore: more };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 export async function inbox(userId: number, limit: number, before?: string) {
@@ -120,8 +130,8 @@ export async function inbox(userId: number, limit: number, before?: string) {
   const rows = await prisma.conversation.findMany({ where: { OR: [{ ownerId: userId }, { borrowerId: userId }], ...(boundary ? { AND: [{ OR: [{lastActivityAt: {lt: boundary.lastActivityAt}}, {lastActivityAt: boundary.lastActivityAt, id: {lt: boundary.id}}] }] } : {}) }, orderBy: [{ lastActivityAt: "desc" }, {id: "desc"}], take: limit+1, select: { id: true, lastActivityAt: true } });
   const conversations = await Promise.all(rows.slice(0,limit).map(async ({ id }) => { const h = await history(userId,id,1); return { ...h.conversation, latestMessage: h.messages[0] ?? null }; }));
   const notices = await prisma.chatWarning.findMany({ where: { userId }, orderBy: { id: "desc" }, take: 10, select: { id: true, reason: true, createdAt: true, moderationCase: { select: { id: true, appeal: { select: { decision: true } } } } } });
-  const cases = await prisma.chatModerationCase.findMany({ where: { OR: [{ targetUserId: userId }, { reporterId: userId }] }, orderBy: { id: "desc" }, take: 20, select: { id: true, conversationId: true, status: true, decision: true, decisionReason: true, kind: true, parentId: true } });
-  return { conversations, notices: notices.map((n) => ({ id: n.id, caseId: n.moderationCase.id, reason: n.reason, corrected: n.moderationCase.appeal?.decision === "CORRECT", createdAt: n.createdAt })), cases, nextBefore: rows.length > limit ? `${rows[limit-1].lastActivityAt.toISOString()}_${rows[limit-1].id}` : null, retention: retentionSettings() };
+  const { cases, nextBefore: nextCaseBefore } = await ownCases(userId, 20);
+  return { conversations, notices: notices.map((n) => ({ id: n.id, caseId: n.moderationCase.id, reason: n.reason, corrected: n.moderationCase.appeal?.decision === "CORRECT", createdAt: n.createdAt })), cases, nextCaseBefore, nextBefore: rows.length > limit ? `${rows[limit-1].lastActivityAt.toISOString()}_${rows[limit-1].id}` : null, retention: retentionSettings() };
 }
 export async function markRead(userId: number, id: number, body: Record<string, unknown>) {
   fields(body,["throughMessageId"]); const messageId = integer(body.throughMessageId);

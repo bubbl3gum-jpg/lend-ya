@@ -13,8 +13,8 @@ For a three-window manual rental test with a phone and laptop camera, use the [m
 2. Start PostgreSQL with `docker compose up -d`.
 3. Copy `.env.example` to a private `.env` and supply your own `DATABASE_URL`,
    random `MEETUP_CODE_SECRET` (at least 32 characters), and explicit
-   `MEETUP_CONFIRMATION_TTL_SECONDS` (60–1800). The template enables no
-   provisional features. For the checked-in local Compose service only:
+   `MEETUP_CONFIRMATION_TTL_SECONDS` (60–1800). For the checked-in local
+   Compose service only:
 
 	```text
 	DATABASE_URL="postgresql://p2p_user:p2p_password@localhost:55433/p2p_marketplace?schema=public"
@@ -43,6 +43,32 @@ TypeScript checking; generate Prisma Client first after every clean install.
 See [setup validation and repeatability](docs/SETUP_REPEATABILITY.md).
 
 The seed creates local demo accounts `alice@example.test`, `bob@example.test`, and `charlie@example.test`. Their development password is `LocalDev123!`. Do not use these credentials outside local development.
+
+## Private listing chat
+
+With `npm run dev`, open two separate browser sessions signed in as different
+users. On an active listing, the renter can open the owner's public profile or
+choose **Chat with Owner**. The owner can reply from **Messages**. The same
+pair returns to the same conversation for that listing, even before booking.
+Press Enter to send or Shift+Enter for a new line. Use + to add a booking
+reference. A check means sent. The eye appears on outgoing messages once
+the recipient views them in the focused conversation. Inbox previews and
+background tabs leave messages unread. Receipts advance in delivery order,
+so earlier unread messages must be viewed too. Use the shield for contact
+and safety options, or the flag beside a received message to report it.
+
+Assigned reviewers can review limited evidence for safety cases. Messages
+are stored in PostgreSQL without end-to-end encryption.
+
+The server enables chat by default only in development when both chat settings
+are absent. Set `CHAT_ENABLED=false` to turn it off. To limit access, leave
+global chat off and set `CHAT_PREVIEW_USER_IDS` to a comma-separated list of
+account IDs. Both participants must have access to start a chat or exchange
+messages. Restart the app after changing these settings.
+
+Production defaults to off. An explicit `CHAT_ENABLED=true` enables global chat
+regardless of the preview list. Public rollout still requires the
+[moderation and privacy review](docs/MILESTONE2_CHAT_MODERATION.md).
 
 ## Booking lifecycle
 

@@ -276,6 +276,34 @@
 .heritage-primary-navigation a {
   padding-inline: 0.55rem;
 }
+/* Keep the inbox and account menu reachable on one line, including with a badge. */
+.heritage-navigation-controls:has(> .heritage-inbox) {
+  flex-wrap: nowrap;
+}
+.heritage-inbox {
+  flex: none;
+}
+.heritage-inbox ~ .heritage-account-trigger {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.heritage-navigation-controls:has(> .heritage-inbox) .heritage-primary-navigation {
+  gap: 0.2rem;
+  flex: none;
+}
+.heritage-navigation-controls:has(> .heritage-inbox) .heritage-primary-navigation a {
+  padding-inline: 0.36rem;
+}
+@media (min-width: 1101px) and (max-width: 1280px) {
+  .heritage-navigation-controls:has(> .heritage-inbox) .heritage-primary-navigation {
+    display: none;
+  }
+  .heritage-navigation-controls:has(> .heritage-inbox) .heritage-mobile-navigation {
+    display: block;
+  }
+}
 .heritage-primary-navigation a:hover,
 .heritage-primary-navigation [aria-current="page"],
 .heritage-account-trigger {

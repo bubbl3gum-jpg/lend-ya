@@ -25,6 +25,7 @@ export default async function ListingsPage({
     select: {
       id: true,
       title: true,
+      owner: { select: { id: true, name: true } },
       description: true,
       category: true,
       price: true,
@@ -56,6 +57,7 @@ export default async function ListingsPage({
   const listings = records.map((listing) => ({
     id: listing.id,
     title: listing.title,
+    owner: listing.owner,
     description: listing.description,
     category: listing.category,
     condition: listing.condition,

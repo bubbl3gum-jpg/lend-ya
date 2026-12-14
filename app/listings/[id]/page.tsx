@@ -26,6 +26,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { parsePathId } from "@/lib/api-validation";
 import { getListingAvailability } from "@/lib/listing-status";
 import { prisma } from "@/lib/prisma";
+import { getOwnerReviewSummary } from "@/lib/trust-profile";
 
 export default async function ListingDetailPage({
   params,
@@ -53,7 +54,7 @@ export default async function ListingDetailPage({
       status: true,
       adminRestricted: true,
       owner: {
-        select: { id: true, name: true, accountStatus: true },
+        select: { id: true, name: true, accountStatus: true, trustScore: true },
       },
       supportedStations: {
         select: { station: { select: stationSelect } },
@@ -105,6 +106,12 @@ export default async function ListingDetailPage({
       : [];
   const isFlagged = availability === "FLAGGED";
   const isOwner = currentUser?.id === listing.owner.id;
+  const ownerReviews = await getOwnerReviewSummary(listing.owner.id);
+  const canChat =
+    !isOwner &&
+    currentUser?.accountStatus === "ACTIVE" &&
+    chatAvailable(currentUser.id) &&
+    chatAvailable(listing.owner.id);
   const canEdit =
     isOwner && currentUser.accountStatus === "ACTIVE" && !listing.adminRestricted;
   const listingDetails = (
@@ -119,14 +126,6 @@ export default async function ListingDetailPage({
             <T id="listing.condition" />
           </dt>
           <dd className="mt-1 text-muted">{listing.condition}</dd>
-        </div>
-        <div>
-          <dt className="font-medium text-ink">
-            <T id="listing.owner" />
-          </dt>
-          <dd className="mt-1">
-            <Link className="text-brand underline" href={`/profile/${listing.owner.id}`}>{listing.owner.name}</Link>
-          </dd>
         </div>
         {listing.deposit && Number(listing.deposit) > 0 ? (
           <div>
@@ -196,6 +195,54 @@ export default async function ListingDetailPage({
               <T id="listing.day" />
             </span>
           </p>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-y border-line py-3">
+            <div className="min-w-0">
+              <p className="flex items-center gap-3">
+                <span className="text-sm text-muted">
+                  <T id="listing.owner" />
+                </span>
+                <Link
+                  href={`/profile/${listing.owner.id}?role=owner`}
+                  aria-describedby="listing-owner-stats"
+                  className="inline-flex min-h-11 min-w-0 items-center font-semibold text-brand underline underline-offset-4 hover:text-ink"
+                >
+                  <bdi className="wrap-anywhere">{listing.owner.name}</bdi>
+                </Link>
+              </p>
+              <div
+                id="listing-owner-stats"
+                className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted"
+              >
+                <span>
+                  {listing.owner.trustScore === null ? (
+                    <T id="listing.scorePending" />
+                  ) : (
+                    <T id="listing.trustScore" values={{ score: listing.owner.trustScore }} />
+                  )}
+                </span>
+                <span>
+                  {ownerReviews.rating === null ? (
+                    <T id="listing.noReviews" />
+                  ) : (
+                    <T
+                      id="listing.ownerReviews"
+                      values={{ count: ownerReviews.count, rating: ownerReviews.rating.toFixed(1) }}
+                    />
+                  )}
+                </span>
+              </div>
+            </div>
+            {canChat && (
+              <div className="min-w-0">
+                <div lang="en">
+                  <StartConversation listingId={listing.id} />
+                </div>
+                <p className="text-xs text-muted">
+                  <T id="listing.chatHint" />
+                </p>
+              </div>
+            )}
+          </div>
           {canEdit && (
             <Link className="action-primary mt-4" href={`/listings/${id}/edit`}>
               <T id="editor.edit" />
@@ -210,18 +257,6 @@ export default async function ListingDetailPage({
           )}
           <div className="context-grid mt-5">
             <article className="min-w-0">
-              {currentUser &&
-                currentUser.id !== listing.owner.id &&
-                chatAvailable(currentUser.id) && (
-                  <div>
-                    <p className="text-sm">
-                      <T id="journey.transactionEnglish" />
-                    </p>
-                    <div lang="en">
-                      <StartConversation listingId={listing.id} />
-                    </div>
-                  </div>
-                )}
               <ListingPhotoGallery title={listing.title} photos={photos} />
               {videos.map((video) => (
                 <ListingVideoPlayer key={video.id} src={video.url} />

@@ -8,6 +8,7 @@ import { MarketplaceHeaderFrame } from "@/components/marketplace/navigation";
 import { readAppearance } from "@/lib/heritage/appearance";
 import { chatAvailable } from "@/lib/chat/config";
 import { getCurrentUser } from "@/lib/auth";
+import { MessagesLink } from "@/components/chat/messages-link";
 import { LogoutButton } from "@/components/logout-button";
 
 // `catalogue` means an existing HeritageSurface owns this header; standalone callers get only themed chrome.
@@ -23,6 +24,7 @@ export async function SiteHeader({
         <MarketplaceNavigation />
         {currentUser ? (
           <>
+            {chatAvailable(currentUser.id) && <MessagesLink key={currentUser.id} />}
             <HeritageAccountMenu
               name={currentUser.name}
               actions={<LogoutButton />}
@@ -31,9 +33,6 @@ export async function SiteHeader({
                   ? [{ href: "/admin", label: "nav.admin" as const }]
                   : []),
                 { href: "/dashboard", label: "nav.dashboard" as const },
-                ...(chatAvailable(currentUser.id)
-                  ? [{ href: "/messages", label: "nav.messages" as const }]
-                  : []),
                 { href: "/account", label: "nav.settings" as const },
                 {
                   href: `/profile/${currentUser.id}`,

@@ -7,7 +7,7 @@ import {
   checkInTtlSeconds,
   confirmationTtlSeconds,
 } from "../meetup/config";
-import { retentionSettings } from "../chat/config";
+import { globalChatEnabled, retentionSettings } from "../chat/config";
 import { announcementConfig } from "../announcements/config";
 import { network } from "../mrt/network";
 export type SettingRow = {
@@ -267,10 +267,10 @@ export async function settingsInventory(): Promise<SettingRow[]> {
   add(
     "chat.availability",
     "Chat availability",
-    process.env.CHAT_ENABLED === "true"
-      ? "Global flag configured; participant authorization still required"
-      : "Global disabled; explicit preview allowlist may apply",
-    "lib/chat/config.ts; CHAT_ENABLED; CHAT_PREVIEW_USER_IDS",
+    globalChatEnabled()
+      ? "Enabled globally with participant authorization"
+      : "Disabled globally except for preview accounts",
+    "lib/chat/config.ts; NODE_ENV; CHAT_ENABLED; CHAT_PREVIEW_USER_IDS",
     "boolean / bounded account allowlist",
     "Private conversations remain participant scoped",
   );
