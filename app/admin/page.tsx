@@ -2,9 +2,16 @@ import Link from "next/link";
 import { requireAdminPage } from "@/lib/admin/auth";
 import { getAdminOverview } from "@/lib/admin/data";
 import { AdminTitle, AdminPanel, adminDate } from "@/components/admin/ui";
+import { DeveloperLocation } from "@/components/admin/developer-location";
+import { adminManagedLocation } from "@/lib/meetup/test-location";
+import { ownsProfessorWorkspace, readLocationMode } from "@/lib/professor-workspace";
+import { prisma } from "@/lib/prisma";
+
 export default async function Overview() {
   await requireAdminPage();
   const data = await getAdminOverview();
+  const mode = adminManagedLocation() && await ownsProfessorWorkspace(prisma)
+    ? await readLocationMode(prisma) : null;
   const dashboard = data.dashboard;
   const metrics = [
     [
@@ -34,6 +41,7 @@ export default async function Overview() {
         title="Overview"
         description="Review open cases and recent activity."
       />
+      {mode && <DeveloperLocation initial={mode} />}
       <section
         aria-labelledby="attention-heading"
         className="mb-8 rounded-2xl border border-amber-200 bg-caution-surface p-5 sm:p-6"

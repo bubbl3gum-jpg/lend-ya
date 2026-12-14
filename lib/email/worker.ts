@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PrismaClient, EmailOutbox } from "@prisma/client";
-import type { EmailConfig } from "./config";
+import { recipientAllowed, type EmailConfig } from "./config";
 import { decryptEmail } from "./crypto";
 import { sendWithResend, type DeliveryResult } from "./resend";
 import type { EmailMessage } from "./templates";
@@ -80,11 +80,18 @@ export async function processNextEmail(database: PrismaClient, config: EmailConf
   try { message = decryptEmail(job.encryptedPayload!, config.encryptionKey, job.id); }
   catch { return finish("FAILED", "INVALID_PAYLOAD"); }
   // Never redirect a real user's recovery message to a developer's inbox.
-  if (config.mode !== "resend-production" && message.to[0] !== config.testRecipient) return finish("CANCELLED", "TEST_RECIPIENT_BLOCKED");
+  if (message.to.length !== 1 || !recipientAllowed(config, message.to[0]))
+    return finish("CANCELLED", "TEST_RECIPIENT_BLOCKED");
+  if (config.mode === "professor-resend") {
+    const user = await database.user.findUnique({ where: { id: job.userId }, select: { email: true } });
+    if (!user || user.email !== message.to[0]) return finish("CANCELLED", "RECIPIENT_CHANGED");
+  }
 
   let result: DeliveryResult;
   try {
-    result = config.mode === "local-inbox" ? await deliverLocalMessage(config, job.id, message)
+    const local = config.mode === "local-inbox" ||
+      (config.mode === "professor-resend" && message.to[0] === config.testRecipient);
+    result = local ? await deliverLocalMessage({ ...config, mode: "local-inbox" }, job.id, message)
       : await sender(config.apiKey, job.id, message);
   }
   catch { result = { outcome: "unavailable", code: "PROVIDER_NETWORK", retryAfterMs: 30_000 }; }

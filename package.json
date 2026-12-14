@@ -140,6 +140,7 @@
     "demo:testing": "tsx scripts/manual-testing.ts",
     "practice:prepare": "node --use-env-proxy scripts/prepare-practice-face.mjs",
     "test:practice-model": "node --test tests/practice-face-model.test.mjs",
+    "test:professor-controls": "tsx --test --test-concurrency=1 tests/professor-controls.integration.test.ts tests/professor-mail.integration.test.ts",
     "test:local-face-practice": "tsx --test tests/local-face-practice.integration.test.ts"
   },
   "dependencies": {

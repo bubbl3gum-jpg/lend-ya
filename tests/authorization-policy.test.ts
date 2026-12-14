@@ -367,6 +367,7 @@ test("production source never imports shadow policy and all Admin API routes rem
     JSON.parse(readFileSync("docs/admin/ADMIN_ENTRYPOINTS_BATCH_10B.json", "utf8")).adminApiRoutes,
     JSON.parse(readFileSync("docs/admin/ADMIN_ENTRYPOINTS_R07A.json", "utf8")).adminApiRoutes,
     JSON.parse(readFileSync("docs/admin/ADMIN_ENTRYPOINTS_BATCH_12B.json", "utf8")).adminApiRoutes,
+    JSON.parse(readFileSync("docs/admin/ADMIN_ENTRYPOINTS_PROFESSOR_DEMO.json", "utf8")).adminApiRoutes,
   ) as { file: string; sha256: string }[];
   assert.deepEqual(
     files("app/api/admin")

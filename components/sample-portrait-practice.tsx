@@ -49,7 +49,20 @@ function releasePixels(pixels: ImageData) {
   if (pixels.data.byteLength) pixels.data.fill(0);
 }
 
-export function SamplePortraitPractice() {
+export function SamplePortraitPractice({ onboardingStep }: { onboardingStep?: string }) {
+  const [progress, setProgress] = useState<"saving" | "saved" | "retry" | null>(null);
+  async function rememberStep() {
+    setProgress("saving");
+    try {
+      const response = await fetch("/api/account/portrait-practice", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ step: onboardingStep }),
+      });
+      setProgress(response.status === 204 ? "saved" : "retry");
+    } catch {
+      setProgress("retry");
+    }
+  }
   const { locale } = useLocale();
   const t = samplePortraitText(locale);
   const [stage, setStage] = useState<Stage>("idle");
@@ -176,7 +189,10 @@ export function SamplePortraitPractice() {
       inputs.push(portraitPixels(selfie.current, portraitRect(heldRect)));
       const verdict = await comparePracticePortraits(inputs[0], inputs[1], controller.signal, inputs[2]);
       if (controller.signal.aborted) return;
-      if (verdict === "similar") leave("complete");
+      if (verdict === "similar") {
+        leave("complete");
+        if (onboardingStep) await rememberStep();
+      }
       else setFeedback(verdict);
     } catch { if (!controller.signal.aborted) setFeedback("unavailable"); }
     finally {
@@ -190,7 +206,16 @@ export function SamplePortraitPractice() {
     {(stage === "idle" || stage === "consent") && <p>{t.intro}</p>}
     {stage === "idle" && <p>{t.limits}</p>}
     {stage === "complete" && <p role="status">{t.success}</p>}
-    {(stage === "idle" || stage === "complete") && <button type="button" className="action-secondary justify-self-start" onClick={() => {
+    {stage === "complete" && onboardingStep && <>
+      {progress === "saving" && <p role="status">{locale === "zh-TW" ? "儲存中…" : "Saving your progress…"}</p>}
+      {progress === "retry" && <div role="alert">
+        <p>{locale === "zh-TW" ? "無法儲存進度，請重試或重新登入。" : "Couldn’t save your progress. Try again or sign back in."}</p>
+        <button type="button" className="action-secondary" onClick={rememberStep}>{locale === "zh-TW" ? "重試" : "Retry"}</button>
+      </div>}
+      {progress === "saved" && <button type="button" className="action-primary justify-self-start"
+        onClick={() => window.location.reload()}>{locale === "zh-TW" ? "繼續" : "Continue"}</button>}
+    </>}
+    {(stage === "idle" || (stage === "complete" && !onboardingStep)) && <button type="button" className={onboardingStep ? "action-primary justify-self-start" : "action-secondary justify-self-start"} onClick={() => {
       setMarker(newPracticeCardMarker()); setStage("consent");
     }}>{t.open}</button>}
     {stage === "consent" && <>

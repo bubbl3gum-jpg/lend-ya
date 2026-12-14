@@ -1,0 +1,9 @@
+{
+  "adminApiRoutes": [
+    {
+      "file": "app/api/admin/locations/developer-mode/route.ts",
+      "sha256": "4c8fea5372d4f2dc87d14f27e72f76600623d91612a90b530e413365eccf3488"
+    }
+  ],
+  "boundary": "GET and POST require an active Admin session, exact loopback host and owned professor workspace. POST also requires same origin, JSON, a custom header and current revision. Only controls consented temporary meeting locations."
+}

@@ -42,17 +42,32 @@ export async function drawPracticeSampleCard(canvas: HTMLCanvasElement, marker: 
   ctx.font = "20px system-ui, sans-serif";
   ctx.fillText("Sample portrait  /  練習人像", 66, 248);
 
-  const qrCanvas = await qr.toCanvas(payload(marker), {
-    version: 2, errorCorrectionLevel: "M", width: qrSize, margin: 4,
-  });
-  try {
-    ctx.drawImage(qrCanvas, qrLeft, qrTop);
-  } finally {
-    qrCanvas.width = qrCanvas.height = 0;
-  }
   for (let pair = 0; pair < 6; pair++) {
     const index = pair * 2 + (leftCellIsDark(marker, pair) ? 0 : 1);
     ctx.fillRect(stripeX + index * cellWidth, stripeY, cellWidth, cellHeight);
+  }
+  // A legal QR mask may confuse the reader at the two camera guide sizes.
+  // Test the blank artwork before showing it. Only change the QR mask,
+  // never the random marker, the stripe or the checks on captured pixels.
+  const crops = [630, 350].map(width => {
+    const image = document.createElement("canvas");
+    image.width = width;
+    image.height = width * cardHeight / cardWidth;
+    return image;
+  });
+  try {
+    for (const maskPattern of [undefined, 0, 1, 2, 3, 4, 5, 6, 7] as const) {
+      const code = await qr.toCanvas(payload(marker), {
+        version: 2, errorCorrectionLevel: "M", width: qrSize, margin: 4, maskPattern,
+      });
+      try { ctx.drawImage(code, qrLeft, qrTop); }
+      finally { code.width = code.height = 0; }
+      for (const crop of crops) crop.getContext("2d")!.drawImage(canvas, 0, 0, crop.width, crop.height);
+      if (await checkPracticeCardFrames(crops[0], crops[1], marker)) return;
+    }
+    throw new Error("Sample template unreadable.");
+  } finally {
+    for (const crop of crops) crop.width = crop.height = 0;
   }
 }
 

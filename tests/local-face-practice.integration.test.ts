@@ -1,47 +1,10 @@
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
-import { open, readFile, unlink, type FileHandle } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import { expect, type Page } from "playwright/test";
-import { childEnvironment, freePort, stopApp, writeTestTsConfig } from "../scripts/local-app-process";
-import { deploy, fixtures, openWorkspace } from "../scripts/testing-panel/workspace";
 import { launchBrowser } from "./support/browser";
-import { nextDevBundlerArgs } from "./support/next-bundler";
-
-async function professorApp(t: TestContext) {
-  const workspace = await openWorkspace(undefined, "professor");
-  t.diagnostic("Owned synthetic workspace " + workspace.id);
-  const handles: { app?: ChildProcess; log?: FileHandle } = {};
-  t.after(async () => {
-    if (handles.app) await stopApp(handles.app);
-    await handles.log?.close();
-    try { await workspace.cleanup(); await unlink(path.join(workspace.dir, "private.json")); }
-    finally { await workspace.admin.end(); }
-  });
-  await deploy(workspace);
-  const { ids } = await fixtures(workspace);
-  await writeTestTsConfig(workspace.dir);
-  const port = await freePort();
-  const base = "http://127.0.0.1:" + port;
-  const log = await open(path.join(workspace.dir, "browser-server.log"), "w", 0o600);
-  handles.log = log;
-  const app = spawn(process.execPath, [
-    "node_modules/next/dist/bin/next", "dev", ...nextDevBundlerArgs(), "--hostname", "127.0.0.1", "--port", String(port),
-  ], {
-    detached: process.platform !== "win32", stdio: ["ignore", log.fd, log.fd],
-    env: {
-      ...await childEnvironment(), DATABASE_URL: workspace.appUrl.toString(), MRT_TEST_DATABASE_URL: workspace.appUrl.toString(),
-      MRT_TEST_RUN_ID: workspace.id, NEXT_TELEMETRY_DISABLED: "1", HUSTLEN_PORTRAIT_PRACTICE: "owned-sample-card",
-    },
-  });
-  handles.app = app;
-  await expect.poll(async () => {
-    if (app.exitCode !== null) throw new Error("Professor app exited. See browser-server.log.");
-    return (await fetch(base + "/api/auth/me", { signal: AbortSignal.timeout(2000) }).catch(() => null))?.status;
-  }, { timeout: 90000 }).toBe(401);
-  return { workspace, ids, base };
-}
+import { professorApp } from "./support/professor-app";
 
 type VirtualCamera = {
   canvas: HTMLCanvasElement;
@@ -210,7 +173,9 @@ async function presentFrame(page: Page) {
   }), { message: "the live video now shows the generated card and face in both guides" }).toBeLessThan(5);
 }
 
-test("ordinary active account compares fictional sample portraits locally and remains unverified", { timeout: 240000 }, async t => {
+for (const onboarding of [false, true]) test(onboarding
+    ? "a new account completes the local camera exercise once without gaining verification"
+    : "ordinary active account compares fictional sample portraits locally and remains unverified", { timeout: 240000 }, async t => {
   const { workspace, ids, base } = await professorApp(t);
   const browser = await launchBrowser();
   t.after(() => browser.close());
@@ -221,11 +186,34 @@ test("ordinary active account compares fictional sample portraits locally and re
 
   const page = await browser.newPage({ serviceWorkers: "block" });
   page.setDefaultTimeout(15000);
-  await login(page, base, workspace.email("RENTER"), workspace.keys.passwords.RENTER);
-  assert.equal((await (await page.request.get(base + "/api/auth/me")).json()).user.id, ids.RENTER);
+  const signup = { name: "New participant", email: "new@example.test", password: crypto.randomUUID() };
+  let userId = ids.RENTER;
+  if (onboarding) {
+    await page.goto(base + "/register");
+    const form = page.locator('form[data-auth-ready="true"]');
+    await form.getByPlaceholder("Alex Tan").fill(signup.name);
+    await form.getByPlaceholder("you@example.com").fill(signup.email);
+    await form.locator('[type="password"]').fill(signup.password);
+    await form.locator("button").click();
+    await page.waitForURL(base + "/dashboard");
+    await expect(page.getByRole("heading", { name: "Complete your one-time camera practice" })).toBeVisible();
+    await page.screenshot({ path: path.join(workspace.dir, "first-sign-in.png") });
+    userId = (await (await page.request.get(base + "/api/auth/me")).json()).user.id;
+    assert.notEqual(userId, ids.RENTER);
+    assert.equal((await page.request.post(base + "/api/account/portrait-practice",
+      { headers: { Origin: base }, data: { step: "invalid" } })).status(), 403);
+    await page.reload();
+  } else {
+    await login(page, base, workspace.email("RENTER"), workspace.keys.passwords.RENTER);
+    assert.equal((await (await page.request.get(base + "/api/auth/me")).json()).user.id, ids.RENTER);
+  }
   const account = async () => (await workspace.db.query(
-    'SELECT role, "accountStatus", "identityVerified", "verificationStatus" FROM "User" WHERE id=$1', [ids.RENTER],
+    'SELECT role, "accountStatus", "identityVerified", "verificationStatus" FROM "User" WHERE id=$1', [userId],
   )).rows[0];
+  const finished = async () => (await workspace.db.query(
+    "SELECT completed_at IS NOT NULL AS done FROM manual_panel.onboarding WHERE user_id=$1", [userId],
+  )).rows[0]?.done;
+  assert.equal(await finished(), onboarding ? false : undefined);
   const before = await account();
   assert.deepEqual(before, { role: "USER", accountStatus: "ACTIVE", identityVerified: false, verificationStatus: "UNVERIFIED" });
   const panel = page.getByTestId("portrait-practice");
@@ -237,11 +225,18 @@ test("ordinary active account compares fictional sample portraits locally and re
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const storage = await browserStorage(page);
   const rejectedRequests: string[] = [];
+  let acknowledgements = 0;
   let modelUnavailable = false;
   let failedModelLoads = 0;
   await page.context().route(/^https?:/, async route => {
     const req = route.request();
     const url = new URL(req.url());
+    if (onboarding && req.method() === "POST" && req.url() === base + "/api/account/portrait-practice"
+        && /^\{"step":"[a-f0-9]{64}"\}$/.test(req.postData() ?? "")) {
+      acknowledgements++;
+      await route.continue();
+      return;
+    }
     const asset = url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/practice-face/");
     const localFont = req.resourceType() === "font" && /^\/(?:__nextjs_font|_next\/static\/media)\/[a-zA-Z0-9_.-]+\.woff2?$/.test(url.pathname);
     if (url.origin === base && ["GET", "HEAD"].includes(req.method()) && (asset || localFont) && !url.search) {
@@ -283,6 +278,8 @@ test("ordinary active account compares fictional sample portraits locally and re
   await noCaptures();
 
   for (const outcome of ["interrupted", "unavailable", "different", "same"] as const) {
+    assert.equal(acknowledgements, 0);
+    assert.equal(await finished(), onboarding ? false : undefined);
     const card = await begin();
     const portrait = outcome === "different" ? "b-front" : "a-front";
     await paintCameraFrame(page, card, portrait);
@@ -360,5 +357,19 @@ test("ordinary active account compares fictional sample portraits locally and re
       await expect(panel.getByRole("heading", { name: "Practice complete" })).toBeVisible({ timeout: 60000 });
     }
     await noCaptures();
+  }
+  if (onboarding) {
+    await expect(button("Continue")).toBeVisible();
+    assert.equal(acknowledgements, 1);
+    assert.equal(await finished(), true);
+    await page.context().unrouteAll({ behavior: "wait" });
+    await button("Continue").click();
+    await expect(panel).toHaveCount(0);
+    await page.request.post(base + "/api/auth/logout", { headers: { Origin: base } });
+    assert.equal((await page.request.post(base + "/api/auth/login", { headers: { Origin: base }, data: signup })).status(), 200);
+    await page.goto(base + "/dashboard");
+    await expect(page.locator("h1")).toBeVisible();
+    await expect(panel).toHaveCount(0);
+    assert.deepEqual(await account(), before);
   }
 });

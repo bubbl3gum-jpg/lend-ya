@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 export const TEST_LOCATION_TTL = 60 * 60 * 1000;
 export type TestCentre = {
   generation: string;
+  binding?: { revision: string; purpose: "PICKUP" | "RETURN" };
   latitude: number;
   longitude: number;
   expiresAt: number;
@@ -22,12 +23,19 @@ function testCentres() {
     "test-location-v1", process.env.NODE_ENV, process.env.DATABASE_URL,
     process.env.MRT_TEST_DATABASE_URL, process.env.MRT_TEST_RUN_ID,
     process.env.MEETUP_TEST_LOCATION_ENABLED, process.env.MEETUP_TEST_LOCATION_USER_IDS,
-    process.env.MEETUP_PREVIEW_USER_IDS,
+    process.env.MEETUP_PREVIEW_USER_IDS, process.env.PROFESSOR_DEMO_ORIGIN,
   ])).digest("hex");
   if (shared.hustlenTestCentres?.scope !== scope)
     shared.hustlenTestCentres = { scope, centres: new Map() };
   return shared.hustlenTestCentres.centres;
 }
+
+export function clearLocationRevision(revision: string) {
+  const centres = testCentres();
+  for (const [id, centre] of centres)
+    if (centre.binding?.revision === revision) centres.delete(id);
+}
+
 export function currentTestCentre(id: number, now = Date.now()) {
   const centres = testCentres();
   const centre = centres.get(id);
@@ -50,9 +58,11 @@ export function createTestCentre(
   uid: number,
   latitude: number,
   longitude: number,
+  binding?: TestCentre["binding"],
 ) {
   const centres = testCentres();
   const centre: TestCentre = {
+    binding,
     generation: randomBytes(16).toString("hex"),
     latitude,
     longitude,
@@ -66,6 +76,10 @@ export function createTestCentre(
   }, TEST_LOCATION_TTL).unref();
   return centre;
 }
+export function adminManagedLocation(env: Record<string, string | undefined> = process.env) {
+  return env.MEETUP_TEST_LOCATION_ENABLED === "admin-controlled"
+    && /^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}$/.test(env.PROFESSOR_DEMO_ORIGIN ?? "");
+}
 export function testLocationEnvironment(
   env: Record<string, string | undefined> = process.env,
 ) {
@@ -73,7 +87,7 @@ export function testLocationEnvironment(
     disposableDatabaseUrl(env.DATABASE_URL, undefined, env);
     return (
       env.NODE_ENV === "development" &&
-      env.MEETUP_TEST_LOCATION_ENABLED === "true" &&
+      (env.MEETUP_TEST_LOCATION_ENABLED === "true" || adminManagedLocation(env)) &&
       env.DATABASE_URL === env.MRT_TEST_DATABASE_URL &&
       /^[a-f0-9]{24}$/.test(env.MRT_TEST_RUN_ID ?? "")
     );

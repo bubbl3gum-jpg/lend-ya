@@ -28,7 +28,8 @@ export async function POST(request: Request): Promise<Response> {
     { status: 503, headers: { "Cache-Control": "no-store" } },
   );
   try {
-    const config = readEmailConfig();
+    // The professor web process never receives the provider key.
+    const config = readEmailConfig(process.env, process.env.RECOVERY_EMAIL_MODE !== "professor-resend");
     // Availability is platform-wide, checked before looking up any account.
     if (!config) return unavailable();
     await assertRecoveryWorkspace(prisma, config);

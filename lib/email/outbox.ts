@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
-import type { EmailConfig } from "./config";
+import { recipientAllowed, type EmailConfig } from "./config";
 import { encryptEmail } from "./crypto";
 import { recoveryEmail, passwordChangedEmail } from "./templates";
 import { preparePasswordRecovery, type PreparedRecovery } from "../password-recovery";
@@ -10,10 +10,6 @@ export async function cancelPendingRecoveryEmails(transaction: Prisma.Transactio
     where: { userId, kind: "RECOVERY", status: { in: ["PENDING", "PROCESSING"] } },
     data: { status: "CANCELLED", encryptedPayload: null, leaseToken: null, leaseUntil: null },
   });
-}
-
-function recipientAllowed(config: EmailConfig, email: string): boolean {
-  return config.mode === "resend-production" || config.testRecipient === email;
 }
 
 export async function enqueueRecoveryEmail(transaction: Prisma.TransactionClient, config: EmailConfig, credential: PreparedRecovery): Promise<void> {

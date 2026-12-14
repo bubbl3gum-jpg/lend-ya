@@ -1,3 +1,5 @@
+import { professorStep } from "@/lib/identity/professor-onboarding";
+import { ProfessorOnboarding } from "@/components/professor-onboarding";
 import { bookingGroups } from "@/lib/booking-navigation";
 import { formatRentalTime } from "@/lib/booking-time";
 import { ListingManagement } from "@/components/listing-management";
@@ -17,6 +19,8 @@ function formatPrice(value: string | number | { toString(): string }) {
 
 export default async function DashboardPage() {
   const currentUser = await getCurrentUser();
+  const step = await professorStep(currentUser);
+  if (step) return <ProfessorOnboarding step={step} />;
   if (!currentUser) {
     redirect("/login");
   }

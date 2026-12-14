@@ -14,6 +14,7 @@ type Check = {
   id: number;
   userId: number;
   outcome: string;
+  retired?: boolean;
   reason: string;
   expiresAt: string;
 };
@@ -26,6 +27,7 @@ type State = {
   blockedReason?: string;
   temporaryLocation?: {
     allowed: boolean;
+    revision?: string;
     active: {
       generation: string;
       expiresAt: string;
@@ -123,8 +125,13 @@ export function MeetupVerification({
       });
       if (r.status === 401 && signal) throw new MeetupSessionEnded();
       const result = await r.json();
-      if (!r.ok)
+      if (!r.ok) {
+        // Preserve the retry key for a lost response, but a rejected GPS
+        // reading needs a fresh browser sample on the next attempt.
+        if (operation === "checkin" && r.status >= 400 && r.status < 500)
+          arrivalRetry.current = null;
         throw Error(result.error ?? "Verification could not be completed.");
+      }
       return result;
     },
     [bookingId],
@@ -162,11 +169,12 @@ export function MeetupVerification({
         sessionEnded.current
       )
         return;
+      const phase = [value.purpose, value.temporaryLocation?.active?.generation].join("/");
       const scope = [
         bookingId,
         userId,
         value.enabled,
-        value.purpose,
+        phase,
         value.physicalStage,
       ].join("/");
       if (cameraScope.current && cameraScope.current !== scope) {
@@ -174,17 +182,18 @@ export function MeetupVerification({
         setCamera(false);
       }
       cameraScope.current = scope;
-      if (phaseRef.current && phaseRef.current !== value.purpose) {
+      if (phaseRef.current && phaseRef.current !== phase) {
         setIssued(null);
         setCode("");
         setFeedback("");
         setPhysical(false);
         setFallbackAck(false);
+        setSimulationAck(false);
         issueRetry.current = null;
         verifyRetry.current = null;
         arrivalRetry.current = null;
       }
-      phaseRef.current = value.purpose;
+      phaseRef.current = phase;
       setData(value);
       setClock(Date.now());
       if (
@@ -303,17 +312,19 @@ export function MeetupVerification({
     if (!saved || JSON.stringify(saved.body) !== signature)
       arrivalRetry.current = { body, key: crypto.randomUUID() };
     const retry = arrivalRetry.current!;
-    await api("checkin", { purpose: p, ...retry.body, requestKey: retry.key });
+    const { checkIn } = await api("checkin", { purpose: p, ...retry.body, requestKey: retry.key });
     arrivalRetry.current = null;
     setFeedback(
-      data?.temporaryLocation?.active
-        ? "TEST_LOCATION reading saved: simulated meetup, not arrival at the real MRT station."
+      checkIn.outcome === "TEST_LOCATION" ? "Checked in at the simulated meeting point."
+        : checkIn.outcome === "OUTSIDE" ? "Outside the meeting area. Move closer and try again."
+        : checkIn.outcome === "INACCURATE" ? "Location accuracy is too low. Try again with a clearer signal."
+        : checkIn.outcome === "UNAVAILABLE" ? "Your location was unavailable."
         : "Arrival reading saved. This is a supporting signal, not proof against spoofing.",
     );
   }
   async function setTemporaryLocation() {
     await perform(async () => {
-      if (!simulationAck)
+      if (!data?.temporaryLocation?.revision && !simulationAck)
         throw Error("Acknowledge the simulated meetup first.");
       if (!window.isSecureContext || !navigator.geolocation)
         throw Error("Browser geolocation requires HTTPS or localhost.");
@@ -330,6 +341,7 @@ export function MeetupVerification({
       );
       await api("test-location", {
         action: "create",
+        ...(data?.temporaryLocation?.revision && { purpose: p, revision: data.temporaryLocation.revision }),
         acknowledged: true,
         latitude: position.coords.latitude,
         longitude: position.coords.longitude,
@@ -568,6 +580,8 @@ export function MeetupVerification({
     }
     if (physicalStage === "PENDING")
       return "The owner reviews the request before meetup.";
+    if (data?.temporaryLocation?.active && !data.readyForEvidence)
+      return "Use the simulated meeting point below for this handoff.";
     if (physicalStage === "CONFIRMED")
       return "Check in at the agreed meeting area before pickup.";
     if (physicalStage === "IN_USE" && data?.automatic && data.readyForEvidence)
@@ -617,9 +631,46 @@ export function MeetupVerification({
       ) : (
         <>
           <p className="text-sm">
-            {label} · {data.station?.name}
+            {label} · {data.temporaryLocation?.active && "Original station · "}{data.station?.name}
           </p>
-          {active && data.temporaryLocation?.allowed && (
+          {active && data.temporaryLocation?.revision ? (
+            <section aria-label="Test meeting point" className="my-3 grid gap-3 rounded-2xl border border-line bg-wash p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-caution-surface px-3 py-1 text-xs font-semibold text-caution">Developer Mode</span>
+                <strong>{label} · {data.temporaryLocation.active ? "Simulated meeting point" : "Test near you"}</strong>
+              </div>
+              {!data.temporaryLocation.active ? (
+                <>
+                  <p className="text-sm">Use your device location for this {label.toLowerCase()} only. The other person must agree, then you both check in nearby. Your MRT station stays the same.</p>
+                  <button type="button" className="action-primary justify-self-start" disabled={busy}
+                    onClick={() => void setTemporaryLocation()}>Use current location for testing</button>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm">
+                    {data.temporaryLocation.active.bothAcknowledged
+                      ? "You both agreed. Each person can now check in here."
+                      : data.temporaryLocation.active.acknowledged
+                        ? "Waiting for the other person to agree before either of you checks in."
+                        : "Your partner chose a nearby test location. Agree to use it for this handoff, then both check in."}
+                    {" "}Ends at {formatRentalTime(data.temporaryLocation.active.expiresAt, "en-US", "second")}.
+                  </p>
+                  {!data.temporaryLocation.active.acknowledged && (
+                    <button type="button" className="action-primary justify-self-start" disabled={busy}
+                      onClick={() => void perform(async () => {
+                        await api("test-location", { action: "acknowledge", acknowledged: true, purpose: p,
+                          revision: data.temporaryLocation!.revision, generation: data.temporaryLocation!.active!.generation });
+                      })}>Agree to this test location</button>
+                  )}
+                  <button type="button" className="justify-self-start text-sm underline underline-offset-4" disabled={busy}
+                    onClick={() => void perform(async () => {
+                      await api("test-location", { action: "revoke", purpose: p,
+                        revision: data.temporaryLocation!.revision, generation: data.temporaryLocation!.active!.generation });
+                    })}>Clear test location</button>
+                </>
+              )}
+            </section>
+          ) : active && data.temporaryLocation?.allowed && (
             <details className="disclosure">
               <summary>Development location options</summary>
               <fieldset className="space-y-2 rounded border border-amber-500 p-3">
@@ -705,7 +756,7 @@ export function MeetupVerification({
             [data.checks.owner, data.checks.borrower].map((c, n) => (
               <p key={n}>
                 {n === 0 ? "Owner" : "Borrower"}:{" "}
-                {c
+                {c?.retired ? "Previous test location ended. Check in again." : c
                   ? `${c.outcome === "TEST_LOCATION" ? "TEST_LOCATION — simulated meetup, not real station arrival" : c.outcome === "VERIFIED" ? "Location verified" : c.outcome === "INACCURATE" ? "Location inaccurate" : c.outcome === "OUTSIDE" ? "Location outside accepted area" : "Location unavailable"} · ${Date.parse(c.expiresAt) <= clock ? "check-in validity elapsed; an existing valid scan keeps its separate confirmation window" : `valid until ${formatRentalTime(c.expiresAt, "en-US", "second")}`}`
                   : "Not checked in"}
               </p>
@@ -714,11 +765,12 @@ export function MeetupVerification({
             <>
               <button
                 className={button}
-                disabled={busy}
+                disabled={busy || Boolean(data.temporaryLocation?.active && !data.temporaryLocation.active.bothAcknowledged)}
                 onClick={() => void arrive()}
               >
                 I&apos;ve Arrived
               </button>
+              {!data.temporaryLocation?.active && <>
               <button
                 className={button}
                 disabled={busy}
@@ -801,6 +853,7 @@ export function MeetupVerification({
                   </p>
                 </fieldset>
               </details>
+              </>}
               <details
                 className="disclosure"
                 open={Boolean(

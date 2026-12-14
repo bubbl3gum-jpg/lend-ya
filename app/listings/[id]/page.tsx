@@ -1,3 +1,5 @@
+import { professorStep } from "@/lib/identity/professor-onboarding";
+import { ProfessorOnboarding } from "@/components/professor-onboarding";
 import { agreementEnabled } from "@/lib/rental-documentation/service";
 import { T } from "@/components/i18n/locale";
 import {
@@ -31,6 +33,8 @@ export default async function ListingDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const currentUser = await getCurrentUser();
+  const step = await professorStep(currentUser);
+  if (step) return <ProfessorOnboarding step={step} />;
   const { id: rawId } = await params;
   const id = parsePathId(rawId);
   if (id === null) notFound();

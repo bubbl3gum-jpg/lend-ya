@@ -12,6 +12,7 @@ import {
 } from "node:crypto";
 import type { Prisma, Booking, MeetupChallenge } from "@prisma/client";
 import { prisma } from "../prisma";
+import { ownsProfessorWorkspace, readLocationMode } from "../professor-workspace";
 import { RentalError } from "../rental-errors";
 import {
   previewParticipant,
@@ -26,6 +27,7 @@ import {
   LOCATION_POLICY,
 } from "./location";
 import {
+  adminManagedLocation,
   currentTestCentre,
   createTestCentre,
   revokeTestCentre,
@@ -44,14 +46,25 @@ export async function requireStageArrivals(tx:Tx,id:number,p:Purpose) {
   const b=await tx.booking.findUniqueOrThrow({where:{id},include:{meetup:true,handoff:true,return:true,meetingStation:true,disputes:{where:{status:"OPEN"},take:1}}});
   await eligible(tx,b,p); await arrivals(tx,b,p);
 }
-async function testAllowed(tx: Tx, b: Pick<Booking, "ownerId" | "renterId">) {
-  if (
-    !testLocationEnvironment() ||
-    ![b.ownerId, b.renterId].every(
-      (id) => previewParticipant(id) && testLocationParticipant(id),
-    )
-  )
-    return false;
+type Participants = Pick<Booking, "ownerId" | "renterId">;
+async function locationRevision(tx: Tx, b: Participants) {
+  if (!testLocationEnvironment()) return null;
+  if (adminManagedLocation()) {
+    // Booking row first, then a shared mode lock until check-in, evidence, QR
+    // or receipt commits. Admin writes take only the exclusive mode lock.
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock_shared(73491, 2)`;
+    if (!await ownsProfessorWorkspace(tx)) return null;
+    const mode = await readLocationMode(tx);
+    if (!mode.enabled) return null;
+    // All ordinary participants in this disposable workspace, including new
+    // registrations. This grants no preview enrollment or station editing.
+    const count = await tx.user.count({
+      where: { id: { in: [b.ownerId, b.renterId] }, role: "USER" },
+    });
+    return count === 2 ? mode.revision : null;
+  }
+  if (![b.ownerId, b.renterId].every(id => previewParticipant(id) && testLocationParticipant(id)))
+    return null;
   const rows = await tx.$queryRaw<
     Array<{ name: string; marker: string | null }>
   >`
@@ -60,16 +73,24 @@ async function testAllowed(tx: Tx, b: Pick<Booking, "ownerId" | "renterId">) {
   return (
     rows[0]?.name === new URL(process.env.DATABASE_URL!).pathname.slice(1) &&
     rows[0]?.marker === `hustlen-mrt-test:${process.env.MRT_TEST_RUN_ID}`
-  );
+  ) ? "legacy" : null;
 }
-async function testCentre(
-  tx: Tx,
-  b: Pick<Booking, "id" | "ownerId" | "renterId">,
-) {
-  const centre = currentTestCentre(b.id);
+function boundCentre(id: number, p: Purpose, revision: string | null) {
+  const centre = currentTestCentre(id);
   if (!centre) return undefined;
-  if (!(await testAllowed(tx, b)))
-    throw new RentalError("Temporary test location is not available.", 403);
+  if (!centre.binding) return revision === "legacy" ? centre : undefined;
+  if (centre.binding.revision !== revision || centre.binding.purpose !== p) {
+    retireTestCentre(id, centre.generation);
+    return undefined;
+  }
+  return centre;
+}
+
+async function testCentre(tx: Tx, b: Participants & { id: number }, p: Purpose) {
+  if (!currentTestCentre(b.id)) return undefined;
+  const revision = await locationRevision(tx, b);
+  const centre = boundCentre(b.id, p, revision);
+  if (!centre) throw new RentalError("Temporary test location is not available. Check in again.", 403);
   if (![b.ownerId, b.renterId].every((id) => centre.acknowledgements.has(id)))
     throw new RentalError(
       "Both participants must acknowledge this simulated meetup, not arrival at the real MRT station.",
@@ -82,37 +103,32 @@ export async function temporaryLocation(
   body: Record<string, unknown>,
 ) {
   fields(body, [
-    "action",
-    "acknowledged",
-    "generation",
-    "latitude",
-    "longitude",
-    "accuracy",
-    "timestamp",
+    "action", "acknowledged", "generation", "latitude", "longitude", "accuracy", "timestamp",
+    ...(adminManagedLocation() ? ["purpose", "revision"] : []),
   ]);
+  let changedGeneration: string | undefined;
   return prisma.$transaction(async (tx) => {
     const b = await locked(tx, id, userId);
-    if (!(await testAllowed(tx, b)))
-      throw new RentalError(
-        "Temporary locations require allowlisted demo participants and an owned disposable test database.",
-        403,
-      );
+    const revision = await locationRevision(tx, b);
+    if (!revision)
+      throw new RentalError("Temporary locations require an enabled, owned demo workspace.", 403);
+    const p = ["CONFIRMED", "HANDOFF_PENDING"].includes(b.status) ? "PICKUP" : "RETURN";
+    const managed = revision !== "legacy";
+    if (managed && (body.revision !== revision || body.purpose !== p))
+      throw new RentalError("Developer Mode or the handoff stage changed. Try again.");
+    const centre = boundCentre(id, p, revision);
     if (body.action === "revoke") {
-      revokeTestCentre(id);
+      if (managed && (!centre || body.generation !== centre.generation))
+        throw new RentalError("Test location changed or expired. Try again.");
     } else {
-      await eligible(
-        tx, b,
-        ["CONFIRMED", "HANDOFF_PENDING"].includes(b.status)
-          ? "PICKUP"
-          : "RETURN",
-      );
+      await eligible(tx, b, p);
       if (body.acknowledged !== true)
         throw new RentalError(
           "Acknowledge simulation, not real station arrival.",
           400,
         );
       if (body.action === "create") {
-        if (currentTestCentre(id))
+        if (centre)
           throw new RentalError(
             "Revoke the existing test location before replacing it.",
           );
@@ -144,24 +160,33 @@ export async function temporaryLocation(
             400,
           );
         }
-        createTestCentre(
-          id,
-          userId,
-          body.latitude as number,
-          body.longitude as number,
-        );
       } else if (body.action === "acknowledge") {
-        const centre = currentTestCentre(id);
         if (!centre || body.generation !== centre.generation)
-          throw new RentalError("Test location changed or expired; refresh.");
-        centre.acknowledgements.add(userId);
+          throw new RentalError("Test location changed or expired. Try again.");
+        if (centre.acknowledgements.has(userId)) return { testLocation: true };
       } else throw new RentalError("Unknown temporary-location action.", 400);
     }
+    const kind = body.action === "create" ? "TEST_LOCATION_CREATED"
+      : body.action === "revoke" ? "TEST_LOCATION_REVOKED" : "TEST_LOCATION_ACK";
+    if (managed) await meetupEvent(tx, id, userId, p, kind);
     await tx.meetupChallenge.updateMany({
       where: { bookingId: id, completedAt: null, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    // No coordinates in the event or database. On failed commit, discard
+    // this generation conservatively, never a newer centre.
+    if (body.action === "revoke") revokeTestCentre(id);
+    else if (body.action === "create") {
+      changedGeneration = createTestCentre(id, userId, body.latitude as number, body.longitude as number,
+        managed ? { purpose: p, revision } : undefined).generation;
+    } else if (centre) {
+      centre.acknowledgements.add(userId);
+      changedGeneration = centre.generation;
+    }
     return { testLocation: true };
+  }).catch(error => {
+    retireTestCentre(id, changedGeneration);
+    throw error;
   });
 }
 const isTestSample = (c: { policyVersion: string }) =>
@@ -291,7 +316,7 @@ async function arrivals(
     throw new RentalError(
       "Both participants need fresh check-ins for this stage.",
     );
-  const centre = await testCentre(tx, b);
+  const centre = await testCentre(tx, b, p);
   if (centre || [owner, borrower].some(isTestSample)) {
     if (!testChecksMatch(centre, [owner, borrower]))
       throw new RentalError(
@@ -382,7 +407,7 @@ export async function checkIn(
   return prisma.$transaction(async (tx) => {
     const b = await locked(tx, id, userId);
     await eligible(tx, b, p);
-    const centre = await testCentre(tx, b);
+    const centre = await testCentre(tx, b, p);
     const old = await tx.meetupCheckIn.findUnique({
       where: {
         bookingId_userId_purpose_requestKey: {
@@ -396,6 +421,8 @@ export async function checkIn(
     if (old) {
       if (old.requestHash !== fingerprint)
         throw new RentalError("Retry key belongs to different check-in data.");
+      if (isTestSample(old) && old.policyVersion !== centre?.generation)
+        throw new RentalError("The test location changed. Check in again.");
       return {
         checkIn: {
           id: old.id,
@@ -497,7 +524,9 @@ export async function checkIn(
         ),
       },
     });
-    await meetupEvent(tx, id, userId, p, `CHECKIN_${result.outcome}`);
+    const auditOutcome = centre?.binding && result.outcome !== "TEST_LOCATION"
+      ? "TEST_" + result.outcome : result.outcome;
+    await meetupEvent(tx, id, userId, p, `CHECKIN_${auditOutcome}`);
     return {
       checkIn: {
         id: check.id,
@@ -619,7 +648,7 @@ export async function issue(
         },
       },
     });
-    await testCentre(tx, b);
+    await testCentre(tx, b, p);
     if (old)
       return {
         challengeId: old.id,
@@ -720,7 +749,7 @@ async function validChallenge(
     throw new RentalError(
       "Challenge expired, replaced or no longer eligible. Ask for a new challenge.",
     );
-  const centre = await testCentre(tx, b);
+  const centre = await testCentre(tx, b, p);
   const boundChecks = await tx.meetupCheckIn.findMany({
     where: { id: { in: [c.ownerCheckId, c.borrowerCheckId] } },
   });
@@ -946,10 +975,15 @@ export async function status(id: number, userId: number) {
         if (!(error instanceof RentalError)) throw error;
       }
     }
+    const revision = await locationRevision(tx, b);
+    const centre = boundCentre(id, p, revision);
+    const stale = (r: typeof checks.owner) =>
+      !!r && isTestSample(r) && r.policyVersion !== centre?.generation;
     const checkDto = (r: typeof checks.owner) =>
       r
         ? {
             id: r.id,
+            ...(stale(r) && { retired: true }),
             userId: r.userId,
             outcome: isTestCheck(r) ? "TEST_LOCATION" : r.outcome,
             reason: r.reason,
@@ -971,11 +1005,10 @@ export async function status(id: number, userId: number) {
       manualCodeAllowed: !automatic,
       readyForEvidence,
       blockedReason,
-      temporaryLocation: (await testAllowed(tx, b))
-        ? (() => {
-            const centre = currentTestCentre(id);
-            return {
+      temporaryLocation: revision
+        ? {
               allowed: true,
+              ...(revision !== "legacy" && { revision }),
               active: centre
                 ? {
                     generation: centre.generation,
@@ -986,8 +1019,7 @@ export async function status(id: number, userId: number) {
                     ),
                   }
                 : null,
-            };
-          })()
+            }
         : null,
       purpose: p,
       bookingStatus: b.status,
@@ -1010,7 +1042,7 @@ export async function status(id: number, userId: number) {
             expiresAt: fallback.expiresAt,
           }
         : null,
-      challenge: c
+      challenge: c && !stale(checks.owner) && !stale(checks.borrower)
         ? {
             id: c.id,
             expiresAt: c.expiresAt,

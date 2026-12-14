@@ -4,10 +4,17 @@ import { link, mkdir, realpath, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { EmailConfig } from "./config";
 import type { DeliveryResult } from "./resend";
+import { ownsProfessorWorkspace } from "../professor-workspace";
 import type { EmailMessage } from "./templates";
 
 /** The marker distinguishes a created-by-this-run database from an unrelated local database. */
 export async function assertRecoveryWorkspace(database: PrismaClient, config: EmailConfig) {
+  if (config.mode === "professor-resend") {
+    if (!config.workspace || config.workspace.runId !== process.env.MRT_TEST_RUN_ID ||
+        config.origin !== process.env.PROFESSOR_DEMO_ORIGIN || !await ownsProfessorWorkspace(database))
+      throw new Error("Email delivery requires an owned professor workspace.");
+    return;
+  }
   if (config.mode !== "local-inbox") return;
   const [row] = await database.$queryRaw<{ name: string; marker: string | null }[]>
     `SELECT current_database() AS name, shobj_description(oid, 'pg_database') AS marker

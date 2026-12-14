@@ -1,3 +1,5 @@
+import { professorStep } from "@/lib/identity/professor-onboarding";
+import { ProfessorOnboarding } from "@/components/professor-onboarding";
 import Link from "next/link";
 import { LocaleProvider, T } from "@/components/i18n/locale";
 import { readLocale } from "@/lib/i18n/server";
@@ -9,6 +11,8 @@ import { CreateListingForm } from "@/components/create-listing-form";
 
 export default async function NewListingPage() {
   const currentUser = await getCurrentUser();
+  const step = await professorStep(currentUser);
+  if (step) return <ProfessorOnboarding step={step} />;
   if (!currentUser) {
     redirect("/login");
   }

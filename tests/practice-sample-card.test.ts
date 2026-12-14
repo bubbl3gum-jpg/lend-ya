@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import { build } from "esbuild";
 import { launchBrowser } from "./support/browser";
 
@@ -52,4 +53,39 @@ test("separately photographed sample artwork must have this attempt's QR and pri
     freshMarkers: true, matching: true, bareCode: false, missingFirstStripe: false, switched: false,
     previousAttempt: false, missingFirst: false, missingHeld: false,
   });
+});
+
+test("new card artwork remains readable at both guide sizes with a fictional portrait", async t => {
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const bundle = await build({
+    entryPoints: ["lib/practice-sample-card.ts"], bundle: true, write: false,
+    platform: "browser", format: "iife", globalName: "SampleCard", logLevel: "silent",
+  });
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const portrait = await readFile("tests/fixtures/face-practice/a-front.png");
+  const failures = await page.evaluate(async src => {
+    const artwork = Reflect.get(window, "SampleCard") as typeof import("../lib/practice-sample-card");
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    const sheet = document.createElement("canvas");
+    const failed = [];
+    for (let i = 1; i <= 150; i++) {
+      const marker = (BigInt(i) * BigInt("1300912304903719")).toString(16).padStart(16, "0").toUpperCase();
+      await artwork.drawPracticeSampleCard(sheet, marker);
+      sheet.getContext("2d")!.drawImage(image, 34, 62, 353, 353);
+      for (const width of [630, 350]) {
+        const view = document.createElement("canvas");
+        view.width = width;
+        view.height = width * 4 / 7;
+        view.getContext("2d")!.drawImage(sheet, 0, 0, width, view.height);
+        if (!await artwork.checkPracticeCardFrames(view, view, marker)) failed.push([i, width]);
+        view.width = view.height = 0;
+      }
+    }
+    return failed;
+  }, "data:image/png;base64," + portrait.toString("base64"));
+  assert.deepEqual(failures, []);
 });
