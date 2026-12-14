@@ -22,6 +22,8 @@ import { parsePathId } from "@/lib/api-validation";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { inspectionEnabled } from "@/lib/inspection/service";
+import { rentalBilling } from "@/lib/wallet/service";
+import { RentalCharges } from "@/components/rental-charges";
 
 function formatDate(date: Date | string) {
   return formatRentalTime(date);
@@ -171,7 +173,10 @@ export default async function BookingPage({
     notFound();
   }
 
-  const custody = await rentalCustody(prisma, booking.id);
+  const [custody, billing] = await Promise.all([
+    rentalCustody(prisma, booking.id),
+    rentalBilling(booking.id),
+  ]);
   const physicalStage = ["PENDING", "CONFIRMED", "HANDOFF_PENDING"].includes(
     booking.status,
   )
@@ -262,6 +267,7 @@ export default async function BookingPage({
                 {custody.openCase && " · Dispute open"}
               </p>
               <BookingActions
+                acceptanceDeposit={billing?.state === "REQUESTED" ? billing.deposit : undefined}
                 physicalStage={physicalStage}
                 documentationPilot={agreementEnabled()}
                 meetupRequired={!!booking.meetup}
@@ -280,6 +286,18 @@ export default async function BookingPage({
               <a href="#condition-records" className="text-brand underline">
                 View condition photos and records ↓
               </a>
+              {billing && (
+                <div>
+                  <Link href="/account/wallet" prefetch={false} className="text-brand underline">
+                    View my wallet
+                  </Link>
+                  <RentalCharges
+                    bill={billing}
+                    owner={ownerView}
+                    detailed
+                  />
+                </div>
+              )}
               <div className="booking-facts">
                 <div className="space-y-4 text-sm text-muted">
                   <div>
@@ -298,19 +316,23 @@ export default async function BookingPage({
                       </span>
                     </p>
                   </div>
-                  <div>
-                    <p className="font-medium text-ink">Rental fee</p>
-                    <p>{formatPrice(booking.totalPrice)}</p>
-                    <Disclosure title="Daily rate breakdown">
-                      <p>{rentalDays(booking.startAt, booking.endAt)} billable days
-                        {booking.dailyPrice !== null ? ` at ${formatPrice(booking.dailyPrice)} per day` : ""}
-                      </p>
-                    </Disclosure>
-                  </div>
-                  <div>
-                    <p className="font-medium text-ink">Deposit</p>
-                    <p>{formatPrice(booking.deposit ?? 0)} · {Number(booking.deposit ?? 0) === 0 ? "No deposit required" : "Not collected"}</p>
-                  </div>
+                  {!billing && (
+                    <>
+                      <div>
+                        <p className="font-medium text-ink">Rental fee</p>
+                        <p>{formatPrice(booking.totalPrice)}</p>
+                        <Disclosure title="Daily rate breakdown">
+                          <p>{rentalDays(booking.startAt, booking.endAt)} billable days
+                            {booking.dailyPrice !== null ? ` at ${formatPrice(booking.dailyPrice)} per day` : ""}
+                          </p>
+                        </Disclosure>
+                      </div>
+                      <div>
+                        <p className="font-medium text-ink">Deposit</p>
+                        <p>{formatPrice(booking.deposit ?? 0)} · {Number(booking.deposit ?? 0) === 0 ? "No deposit required" : "Not collected"}</p>
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 <div className="space-y-4 text-sm text-muted">

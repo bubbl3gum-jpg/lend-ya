@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import { installRentalBilling } from "./staging-rental-billing";
 
 // Only called inside a verified professor or staging provisioning transaction.
 // There is no shared production migration and no editable balance column.
@@ -19,7 +20,9 @@ export async function installSimulatedWallet(client: Pick<Client, "query">, runt
     CREATE INDEX IF NOT EXISTS wallet_grant_member ON manual_panel.wallet_grant(user_id, id DESC);
     REVOKE ALL ON manual_panel.wallet_grant FROM PUBLIC, ${runtime};
     GRANT SELECT ON manual_panel.wallet_grant TO ${runtime};
-
+  `);
+  await installRentalBilling(client, runtime);
+  await client.query(`
     -- Revalidate the signed-in administrator and active ordinary recipient under
     -- locks. Only this operation may append a grant and its matching audit entry.
     CREATE OR REPLACE FUNCTION manual_panel.grant_credits(
@@ -42,12 +45,13 @@ export async function installSimulatedWallet(client: Pick<Client, "query">, runt
       -- Serialize one member's grants and block new staff/reviewer references.
       -- Check eligibility in a fresh statement after any wait for this row.
       PERFORM 1 FROM public."User" u WHERE u.id = p_member AND u.role = 'USER' FOR UPDATE;
+      PERFORM pg_advisory_xact_lock(182421,p_member);
       SELECT s."expiresAt" INTO session_expiry FROM public."AuthSession" s
         WHERE s."userId" = p_actor AND s."tokenHash" = encode(sha256(convert_to(p_token, 'UTF8')), 'hex')
         FOR SHARE;
       IF NOT FOUND OR session_expiry <= clock_timestamp() AT TIME ZONE 'UTC' THEN RETURN; END IF;
 
-      SELECT coalesce(sum(amount), 0.00) INTO balance FROM manual_panel.wallet_grant WHERE user_id = p_member;
+      balance := manual_panel.wallet_available(p_member);
       -- A lost response can be retried even after the member is suspended.
       SELECT * INTO prior FROM manual_panel.wallet_grant WHERE request_id = p_request;
       IF FOUND THEN

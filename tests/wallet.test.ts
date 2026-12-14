@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { parseGrant } from "../lib/wallet/input";
-import { formatCredits } from "../lib/wallet/types";
+import { formatCredits, rentalDuration } from "../lib/wallet/types";
 
 test("simulated grants have a strictly positive two-place amount, member, reason and request key", () => {
   const valid = { userId: 17, reason: "  Introductory grant  ", requestId: randomUUID(), amount: "10.1" };
@@ -17,7 +17,15 @@ test("simulated grants have a strictly positive two-place amount, member, reason
 });
 
 test("credit display retains fractional units exactly for large balances", () => {
+  assert.equal(formatCredits("-0.01"), "-0.01");
+  assert.equal(formatCredits("-9876543210.23"), "-9,876,543,210.23");
   assert.equal(formatCredits("0"), "0.00");
   assert.equal(formatCredits("1000.5", "zh-TW"), "1,000.50");
   assert.equal(formatCredits("9007199254740993.01"), "9,007,199,254,740,993.01");
+});
+
+test("receipt display explains a started hour even one millisecond past the boundary", () => {
+  const start = "2038-01-01T02:00:00.000Z";
+  assert.equal(rentalDuration(start, "2038-01-02T03:00:00.001Z", 1, 2), "Elapsed 25h 0m 0.001s · 26 hours billed");
+  assert.equal(rentalDuration(start, "2038-01-01T02:03:04.000Z", 0, 1), "Elapsed 0h 3m 4s · 1 hour billed");
 });

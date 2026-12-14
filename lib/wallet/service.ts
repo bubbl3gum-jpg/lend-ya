@@ -1,4 +1,6 @@
 import "server-only";
+import { Prisma } from "@prisma/client";
+import type { RentalBill, RentalBilling } from "./types";
 import { cache } from "react";
 import { getCurrentUser } from "@/lib/auth";
 import { requireAdminPage } from "@/lib/admin/auth";
@@ -58,4 +60,76 @@ export async function walletDesk(search: string, userId: number | null) {
     orderBy: { id: "desc" }, take: 50,
   });
   return { accounts, selected: null, wallet: null };
+}
+
+// Only the two parties can read the booking charge. Neither participant sees
+// the other party's balance, grant history, or the approving administrator.
+export async function rentalBillings(bookingIds: number[]) {
+  const user = await getCurrentUser();
+  if (!bookingIds.length || !user || !(await memberWalletEnabled(user.id))) return new Map<number, RentalBilling>();
+  return readBillings(bookingIds, Prisma.sql`AND ${user.id} IN (owner_id,renter_id)`);
+}
+
+async function readBillings(bookingIds: number[], access: Prisma.Sql) {
+  const bills = await prisma.$queryRaw<RentalBilling[]>`
+    SELECT booking_id AS "bookingId", fee::text, days, deposit::text, held,
+           daily_price::text AS "dailyPrice", extra_hours AS "extraHours", completed_at IS NOT NULL AS billed,
+           to_char(pickup_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "pickupAt",
+           to_char(received_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "receivedAt",
+           to_char(approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "approvedAt",
+           CASE WHEN approved_at IS NOT NULL THEN 'PAID'
+                WHEN status='CANCELLED' THEN 'CANCELLED'
+                WHEN clean AND completed_at IS NOT NULL THEN 'PENDING_APPROVAL'
+                WHEN disputed OR inspected OR status IN ('COMPLETED','DISPUTED','ADMIN_CLOSED') THEN 'REVIEW'
+                WHEN accepted THEN 'HELD'
+                ELSE 'REQUESTED' END AS state
+    FROM manual_panel.rental_state
+    WHERE booking_id IN (${Prisma.join(bookingIds)}) ${access}`;
+  return new Map(bills.map(bill => [bill.bookingId, bill]));
+}
+
+export async function rentalBilling(bookingId: number) {
+  return (await rentalBillings([bookingId])).get(bookingId) ?? null;
+}
+
+export async function adminBookingBilling(bookingId: number) {
+  await requireAdminPage();
+  if (!(await walletEnabled())) return null;
+  return (await readBillings([bookingId], Prisma.empty)).get(bookingId) ?? null;
+}
+
+export async function pendingBillCount() {
+  await requireAdminPage();
+  if (!(await walletEnabled())) return null;
+  const [result] = await prisma.$queryRaw<{ count: number }[]>`
+    SELECT count(*)::int AS count FROM manual_panel.rental_state
+    WHERE completed_at IS NOT NULL AND approved_at IS NULL AND clean AND (held OR deposit=0)`;
+  return result.count;
+}
+
+export async function adminRentalBills() {
+  await requireAdminPage();
+  if (!(await walletEnabled())) throw new Error("Wallet unavailable.");
+  return prisma.$queryRaw<RentalBill[]>`
+    WITH queue AS (
+      SELECT s.*, row_number() OVER (PARTITION BY approved_at IS NULL ORDER BY approved_at DESC, booking_id DESC) AS position
+        FROM manual_panel.rental_state s
+       WHERE completed_at IS NOT NULL AND (approved_at IS NOT NULL OR (clean AND (held OR deposit=0)))
+    )
+    SELECT q.booking_id AS "bookingId", l.title, q.owner_id AS "ownerId", q.renter_id AS "renterId",
+           o.name AS "ownerName", r.name AS "renterName", q.days, q.daily_price::text AS "dailyPrice",
+           q.fee::text, q.deposit::text, q.approved_by AS "approvedBy",
+           q.held, q.extra_hours AS "extraHours",
+           to_char(q.pickup_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "pickupAt",
+           to_char(q.received_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "receivedAt",
+           to_char(q.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "completedAt",
+           to_char(q.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "approvedAt",
+           coalesce(om.active AND rm.active, false) AS eligible,
+           (q.approved_at IS NULL AND manual_panel.wallet_available(q.renter_id) + q.deposit >= q.fee) AS "canPay"
+      FROM queue q JOIN "Booking" b ON b.id=q.booking_id JOIN "Listing" l ON l.id=b."listingId"
+        JOIN "User" o ON o.id=q.owner_id JOIN "User" r ON r.id=q.renter_id
+        LEFT JOIN manual_panel.wallet_member om ON om.id=q.owner_id
+        LEFT JOIN manual_panel.wallet_member rm ON rm.id=q.renter_id
+     WHERE q.approved_at IS NULL OR q.position <= 10
+     ORDER BY q.approved_at DESC NULLS FIRST, q.completed_at, q.booking_id`;
 }

@@ -3,10 +3,13 @@ import Link from "next/link";
 import { BookingActions } from "@/components/booking-actions";
 import { bookingGroups } from "@/lib/booking-navigation";
 import { formatRentalTime } from "@/lib/booking-time";
+import type { RentalBilling } from "@/lib/wallet/types";
+import { RentalCharges } from "./rental-charges";
 
 type Booking = {
   id: number; ownerId: number; renterId: number; status: BookingStatus;
   documentationContextId: string | null;
+  billing?: RentalBilling;
   startAt: Date; endAt: Date; totalPrice: { toString(): string };
   listing: { title: string }; renter: { name: string };
   meetup: { events: { id: number }[] } | null;
@@ -47,12 +50,17 @@ export function ParticipantBookings({ bookings, currentUserId, role }: {
                       ) : role === "owner" ? `Owner · Borrower: ${booking.renter.name}` : "Borrower"} · Booking #{booking.id}
                     </p>
                     <p className="text-sm text-muted">{formatRentalTime(booking.startAt)} → {formatRentalTime(booking.endAt)}</p>
-                    <p className="text-sm font-medium text-ink">
-                      {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(booking.totalPrice.toString()))}
-                    </p>
+                    {booking.billing ? (
+                      <RentalCharges bill={booking.billing} owner={role === "owner"} />
+                    ) : (
+                      <p className="text-sm font-medium text-ink">
+                        {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(booking.totalPrice.toString()))}
+                      </p>
+                    )}
                     {role === "owner" && booking.status === "PENDING" && !booking.documentationContextId ? (
                       <div className="mt-3">
                         <BookingActions physicalStage={booking.status} bookingId={booking.id} currentUserId={currentUserId} ownerId={booking.ownerId} renterId={booking.renterId} status={booking.status}
+                          acceptanceDeposit={booking.billing?.state === "REQUESTED" ? booking.billing.deposit : undefined}
                           meetupRequired={!!booking.meetup} automaticMeetup={!!booking.meetup?.events.length} />
                       </div>
                     ) : null}

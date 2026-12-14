@@ -7,13 +7,16 @@ import { useRef, useState, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import { taipeiInputInstant, formatRentalTime, formatRentalPeriod } from "@/lib/booking-time";
 import { bookingPolicyError, type BookingPolicy } from "@/lib/booking-policy";
+import { formatCredits } from "@/lib/wallet/types";
 
 import { Disclosure } from "./contextual-ui";
+import { DailyRateBreakdown } from "./rental-charges";
 import { MRTStationSelector } from "./mrt/MRTStationSelector";
 import { stationLabel, type DatabaseStation } from "@/lib/mrt/network";
 
 type BookingFormProps = {
   policy: BookingPolicy;
+  walletBilling?: boolean;
   documentationPilot?:boolean;
   listing: {
     id: number;
@@ -37,7 +40,7 @@ function openDatePicker(event: MouseEvent<HTMLLabelElement>) {
   }
 }
 
-export function BookingForm({ listing, policy, documentationPilot=false }: BookingFormProps) {
+export function BookingForm({ listing, policy, walletBilling = false, documentationPilot=false }: BookingFormProps) {
   const {locale}=useLocale(),docText=agreementText(locale);
   const [documentation,setDocumentation]=useState<DocumentationReview|null>(null),[ack,setAck]=useState("");
   const router = useRouter();
@@ -53,6 +56,7 @@ export function BookingForm({ listing, policy, documentationPilot=false }: Booki
     dailyPrice: string;
     totalPrice: string;
     deposit: string;
+    walletEstimate?: { fee: string; days: number; extraHours: number };
   } | null>(null);
   const [reviewed, setReviewed] = useState("");
   const selection = JSON.stringify({ startAt, endAt, meetingStationId, notes });
@@ -116,6 +120,8 @@ export function BookingForm({ listing, policy, documentationPilot=false }: Booki
       }
 
       if (result.quote) {
+        if (Boolean(walletBilling) !== !!result.quote.walletEstimate)
+          throw new Error("Billing availability changed. Refresh the listing and try again.");
         setQuote(result.quote);
         setDocumentation(result.documentationReview??null);setAck("");
         setReviewed(selection);
@@ -145,8 +151,8 @@ export function BookingForm({ listing, policy, documentationPilot=false }: Booki
       </h3>
 
       <p className="mb-4 text-sm">
-        All rental times are Asia/Taipei (UTC+08:00). Maximum {policy.maxDurationDays} days. Partial
-        days round up.
+        All rental times are Asia/Taipei (UTC+08:00). Maximum {policy.maxDurationDays} days.{" "}
+        {walletBilling ? "Each started hour costs 1/24 of the daily price." : "Partial days round up."}
       </p>
       <div className="space-y-4">
         <label onClick={openDatePicker} className="block cursor-pointer text-sm font-medium text-ink">
@@ -203,11 +209,37 @@ export function BookingForm({ listing, policy, documentationPilot=false }: Booki
           <h4 className="mb-2 font-semibold">Request summary</h4>
           <p>{formatRentalPeriod(quote.startAt, quote.endAt)}</p>
           <p>Meeting station: {selectedStation ? stationLabel(selectedStation) : "Station unavailable"}</p>
-          <p>Rental fee: {`$${quote.totalPrice}`}</p>
-          <p>Deposit: {`$${quote.deposit}`} · {Number(quote.deposit) === 0 ? "No deposit required" : "Not collected"}</p>
-          <Disclosure title="Daily rate breakdown">
-            <p>{quote.days} billable days × {`$${quote.dailyPrice}`} per day</p>
-          </Disclosure>
+          {quote.walletEstimate ? (
+            <div className="mt-3 space-y-2 border-t border-line py-3">
+              <p className="font-semibold">Simulated wallet · No charge now</p>
+              {Number(quote.deposit) > 0 ? (
+                <p>
+                  <strong>Deposit: {formatCredits(quote.deposit)} credits.</strong>{" "}
+                  The hold starts when the owner accepts. We release it on
+                  Admin approval or cancellation. Disputes pause billing.
+                </p>
+              ) : (
+                <p>No deposit required.</p>
+              )}
+              <p>
+                <strong>Estimated rental fee: {formatCredits(quote.walletEstimate.fee)} credits.</strong>{" "}
+                We count time from verified pickup to verified return receipt.
+                After completion, Admin approval pays the owner from your wallet.
+              </p>
+            </div>
+          ) : (
+            <>
+              <p>Rental fee: {`$${quote.totalPrice}`}</p>
+              <p>Deposit: {`$${quote.deposit}`} · {Number(quote.deposit) === 0 ? "No deposit required" : "Not collected"}</p>
+            </>
+          )}
+          {quote.walletEstimate ? (
+            <DailyRateBreakdown days={quote.walletEstimate.days} extraHours={quote.walletEstimate.extraHours} dailyPrice={quote.dailyPrice} />
+          ) : (
+            <Disclosure title="Daily rate breakdown">
+              <p>{quote.days} billable days × {`$${quote.dailyPrice}`} per day</p>
+            </Disclosure>
+          )}
         </div>
       ) : null}
       {documentation&&reviewed===selection&&<div lang={locale}><p>{docText.expiry}: {formatRentalTime(documentation.expiresAt, locale)}</p><DocumentLedger document={documentation.document} digest={documentation.contentDigest} mediaQuery={`contextId=${documentation.contextId}`}/><label><input type="checkbox" checked={ack===selection+documentation.contextId} onChange={e=>setAck(e.target.checked?selection+documentation.contextId:"")}/>{docText.ack}</label></div>}

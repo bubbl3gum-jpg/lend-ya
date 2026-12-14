@@ -4,12 +4,14 @@ import { useCallback, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { MeetupVerification } from "@/components/meetup-verification";
 import { RentalEvidenceForm } from "@/components/rental-evidence-form";
+import { formatCredits } from "@/lib/wallet/types";
 
 const subscribeHydration = () => () => {};
 const clientReady = () => true;
 const serverNotReady = () => false;
 
 type BookingActionsProps = {
+  acceptanceDeposit?: string;
   documentationPilot?: boolean;
   meetupRequired?: boolean;
   automaticMeetup?: boolean;
@@ -24,6 +26,7 @@ type BookingActionsProps = {
   inspectionRecorded?: boolean;
 };
 export function BookingActions({
+  acceptanceDeposit,
   documentationPilot = false,
   meetupRequired = false,
   automaticMeetup = false,
@@ -68,14 +71,16 @@ export function BookingActions({
     router.refresh();
   };
   async function send(action: string, body: Record<string, unknown> = {}) {
-    if (
-      !window.confirm(
-        action === "dispute"
-          ? "Open a dispute for administrative review?"
-          : `Confirm ${action} booking?`,
-      )
-    )
-      return false;
+    let confirmation = action === "dispute"
+      ? "Open a dispute for administrative review?"
+      : `Confirm ${action} booking?`;
+    if (action === "accept" && acceptanceDeposit !== undefined) {
+      const deposit = Number(acceptanceDeposit) > 0
+        ? `We’ll hold ${formatCredits(acceptanceDeposit)} credits from the renter’s wallet until Admin approval or cancellation.`
+        : "No deposit is required.";
+      confirmation = `Accept this rental? ${deposit} The fee covers verified pickup to return receipt. You receive it after completion and Admin approval.`;
+    }
+    if (!window.confirm(confirmation)) return false;
     setBusy(true);
     setError("");
     try {

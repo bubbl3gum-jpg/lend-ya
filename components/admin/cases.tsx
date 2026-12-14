@@ -122,7 +122,12 @@ export async function AdminCaseDirectory({
                 className="min-w-0 max-w-full rounded-lg border p-2"
               >
                 <option value="">All actions</option>
-                {await walletEnabled() && <option value="SIMULATED_CREDIT_GRANT">Simulated credit grants</option>}
+                {await walletEnabled() && (
+                  <>
+                    <option value="SIMULATED_CREDIT_GRANT">Simulated credit grants</option>
+                    <option value="SIMULATED_RENTAL_APPROVED">Simulated rental approvals</option>
+                  </>
+                )}
                 {[
                   "USER_SUSPENDED",
                   "USER_REACTIVATED",

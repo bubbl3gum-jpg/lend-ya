@@ -5,11 +5,12 @@ import { AdminTitle, AdminPanel, adminDate } from "@/components/admin/ui";
 import { DeveloperLocation } from "@/components/admin/developer-location";
 import { stagingLocationOrigin, verifiedLocationWorkspace } from "@/lib/meetup/managed-location";
 import { readLocationMode } from "@/lib/professor-workspace";
+import { pendingBillCount } from "@/lib/wallet/service";
 import { prisma } from "@/lib/prisma";
 
 export default async function Overview() {
   await requireAdminPage();
-  const data = await getAdminOverview();
+  const [data, pending] = await Promise.all([getAdminOverview(), pendingBillCount()]);
   const mode = await verifiedLocationWorkspace(prisma)
     ? await readLocationMode(prisma) : null;
   const dashboard = data.dashboard;
@@ -42,6 +43,15 @@ export default async function Overview() {
         description="Review open cases and recent activity."
       />
       {mode && <DeveloperLocation initial={mode} staging={!!stagingLocationOrigin()} />}
+      {pending !== null && pending > 0 && (
+        <section className="surface mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-semibold">{pending} rental {pending === 1 ? "bill" : "bills"} awaiting approval</h2>
+            <p className="text-sm text-muted">Review completed rentals to refund deposits and pay owners.</p>
+          </div>
+          <Link className="action-primary" href="/admin/wallet">Review rental bills</Link>
+        </section>
+      )}
       <section
         aria-labelledby="attention-heading"
         className="mb-8 rounded-2xl border border-amber-200 bg-caution-surface p-5 sm:p-6"

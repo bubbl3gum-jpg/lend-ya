@@ -1,4 +1,6 @@
 import { AdminActionForm } from "@/components/admin/action-form";
+import { RentalCharges } from "@/components/rental-charges";
+import { adminBookingBilling } from "@/lib/wallet/service";
 import { CaseHistory } from "@/components/admin/cases";
 import Link from "next/link";
 import Image from "next/image";
@@ -332,6 +334,7 @@ export async function AdminBookingDetail({
 }) {
   const record = await getAdminBooking(await recordId(params));
   if (!record) notFound();
+  const billing = await adminBookingBilling(record.id);
   return (
     <>
       <AdminTitle
@@ -339,6 +342,17 @@ export async function AdminBookingDetail({
         description="Read-only rental monitoring. Private condition evidence can be inspected from a related dispute investigation."
       />
       {investigationContext}
+      {billing && (
+        <AdminPanel title="Simulated wallet">
+          <RentalCharges bill={billing} owner={false} detailed />
+          {billing.state === "PENDING_APPROVAL" && (
+            <Link href="/admin/wallet" className="mt-3 inline-block font-semibold text-brand underline">
+              Review rental bills in Wallet
+            </Link>
+          )}
+          <p className="mt-2 text-sm text-muted">The original booking snapshots below are separate from the hourly wallet bill.</p>
+        </AdminPanel>
+      )}
       <AdminPanel title="Rental agreement">
         <DetailFields
           fields={[

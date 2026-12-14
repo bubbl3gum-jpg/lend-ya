@@ -5,7 +5,8 @@ import { formatRentalTime } from "@/lib/booking-time";
 import { ListingManagement } from "@/components/listing-management";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { memberWalletEnabled } from "@/lib/wallet/service";
+import { memberWalletEnabled, rentalBillings } from "@/lib/wallet/service";
+import { formatCredits } from "@/lib/wallet/types";
 import { readLocale } from "@/lib/i18n/server";
 import { LocaleProvider, T } from "@/components/i18n/locale";
 import { getCurrentUser } from "@/lib/auth";
@@ -78,6 +79,11 @@ export default async function DashboardPage() {
     },
   });
   const showWallet = currentUser.role === "USER" && (await memberWalletEnabled(currentUser.id));
+  const bills = showWallet ? await rentalBillings(bookings.map(b => b.id)) : null;
+  const participantBookings = bookings.map(booking => ({
+    ...booking,
+    billing: bills?.get(booking.id),
+  }));
   const recentActive = bookings.find((booking) => bookingGroups[booking.status] === "active");
   const roles = recentActive?.ownerId === currentUser.id ? (["owner", "borrower"] as const) : (["borrower", "owner"] as const);
   return (
@@ -134,7 +140,7 @@ export default async function DashboardPage() {
 
         <nav className="context-tabs mb-5" aria-label="Rental sections"><a href="#borrowings">Borrowing</a><a href="#lending">Lending</a><a href="#owner-history">Lending history</a><a href="#borrower-history">Borrowing history</a><a href="#listings">My listings</a></nav>
         <div className="context-grid"><div className="task-stack">
-          {roles.map(role => <ParticipantBookings key={role} bookings={bookings} currentUserId={currentUser.id} role={role} />)}
+          {roles.map(role => <ParticipantBookings key={role} bookings={participantBookings} currentUserId={currentUser.id} role={role} />)}
         </div>
           <aside className="task-stack">          <section
             id="listings"
@@ -171,7 +177,7 @@ export default async function DashboardPage() {
                       </p>
                     </div>
                     <span className="text-sm font-medium text-ink">
-                      {formatPrice(listing.price)}
+                      {showWallet ? `${formatCredits(listing.price.toString())} credits` : formatPrice(listing.price)}
                     </span>
                   </div>
                 ))

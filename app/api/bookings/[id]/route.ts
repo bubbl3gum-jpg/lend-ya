@@ -12,6 +12,8 @@ import {
   readJsonObject,
 } from "@/lib/api-response";
 import { getCurrentUser } from "@/lib/auth";
+import { checkRentalDeposit } from "@/lib/wallet/ledger";
+import { walletEnabled } from "@/lib/wallet/service";
 import { prisma } from "@/lib/prisma";
 import { parsePathId } from "@/lib/api-validation";
 
@@ -285,6 +287,7 @@ export async function PATCH(
       return apiError("Unsupported booking action.", 400);
     }
 
+    const checkDeposit = action === "accept" && await walletEnabled();
     const transition = await prisma.$transaction(async (transaction) => {
       // Coordinate inspection entry with handoff, return, inspection and disputes.
       await transaction.$queryRaw`SELECT id FROM "Booking" WHERE id = ${bookingId} FOR UPDATE`;
@@ -338,6 +341,8 @@ export async function PATCH(
           },
         });
         if (conflict) throw new Error("RESERVATION_CONFLICT");
+        if (checkDeposit && record.status === "PENDING")
+          await checkRentalDeposit(transaction, bookingId, record.renterId);
       }
       return transaction.booking.updateMany({
         where: { id: bookingId, status: booking.status },
@@ -374,6 +379,10 @@ export async function PATCH(
     });
   } catch (error) {
     const documentationError=documentationFailure(error);if(documentationError)return documentationError;
+    if (error instanceof Error && error.message === "WALLET_DEPOSIT")
+      return apiError("The renter needs enough available credits for the refundable deposit. Ask them to contact Admin, then retry.", 409);
+    if (error instanceof Error && error.message === "WALLET_UNAVAILABLE")
+      return apiError("Both wallets must be active before accepting this booking.", 409);
     if (error instanceof Error && error.message === "RESERVATION_CONFLICT")
       return apiError(
         "This item is unavailable or already reserved. Refresh and choose another period.",

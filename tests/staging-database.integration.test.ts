@@ -10,6 +10,7 @@ import { Client } from "pg";
 import { activateNewBooking } from "../lib/meetup/enrollment";
 import { requireActiveAccounts } from "../lib/marketplace-permissions";
 import { exerciseStagingMail } from "./support/staging-mail";
+import { exerciseRentalBilling } from "./support/staging-rental";
 import { exerciseStagingWallet } from "./support/staging-wallet";
 import { recordPhotoAcknowledgement } from "../lib/identity/portrait-workspace";
 import { PrismaClient } from "@prisma/client";
@@ -128,6 +129,26 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     const app = new Client({ connectionString: appUrl });
     await app.connect();
     try {
+      const rates = await app.query(`SELECT days, extra_hours, fee::text FROM
+        unnest(ARRAY[1, 7200000, 86400000, 86400001, 93600000, 172799999]) elapsed(ms)
+        CROSS JOIN LATERAL manual_panel.rental_charge(300, ms * interval '1 millisecond') ORDER BY ms`);
+      assert.deepEqual(rates.rows, [
+        { days: 0, extra_hours: 1, fee: "12.50" },
+        { days: 0, extra_hours: 2, fee: "25.00" },
+        { days: 1, extra_hours: 0, fee: "300.00" },
+        { days: 1, extra_hours: 1, fee: "312.50" },
+        { days: 1, extra_hours: 2, fee: "325.00" },
+        { days: 2, extra_hours: 0, fee: "600.00" },
+      ]);
+      // One final rounding, never a rounded hourly price multiplied by hours.
+      assert.equal((await app.query("SELECT fee FROM manual_panel.rental_charge(100, interval '3 hours')")).rows[0].fee, "12.50");
+      await exerciseRentalBilling(runtime, app);
+      const history = () => app.query(`SELECT booking_id, held, days, extra_hours, fee, completed_at, approved_at
+        FROM manual_panel.rental_state ORDER BY booking_id`);
+      const saved = (await history()).rows;
+      assert.ok(saved.some(row => row.approved_at && row.fee === "625.00"));
+      await installStagingAccess(owner);
+      assert.deepEqual((await history()).rows, saved);
       for (const statement of [
         'UPDATE "User" SET role=\'ADMIN\'',
         'UPDATE "User" SET "identityVerified"=true',
@@ -143,6 +164,10 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
         'INSERT INTO manual_panel.member_publication DEFAULT VALUES',
         'UPDATE manual_panel.member_publication SET version=1',
         'INSERT INTO manual_panel.wallet_grant DEFAULT VALUES', 'UPDATE manual_panel.wallet_grant SET amount = 10',
+        'INSERT INTO manual_panel.rental_terms DEFAULT VALUES', 'DELETE FROM manual_panel.rental_terms',
+        'INSERT INTO manual_panel.rental_bill DEFAULT VALUES', 'DELETE FROM manual_panel.rental_bill',
+        'INSERT INTO manual_panel.rental_event DEFAULT VALUES', 'DELETE FROM manual_panel.rental_event',
+        "UPDATE manual_panel.rental_event SET kind='APPROVED'", 'TRUNCATE manual_panel.rental_event',
         'DELETE FROM manual_panel.wallet_grant', 'TRUNCATE manual_panel.wallet_grant',
         'INSERT INTO manual_panel.location_event(enabled) VALUES(false)', 'CREATE TABLE public.shadow(id int)',
         'SELECT FROM founder_decision.evidence', 'DELETE FROM "StaffAccountAssociation"',
@@ -267,7 +292,7 @@ async function exerciseMarketplaceGrants(db: PrismaClient) {
   const station = await db.mrtStation.findFirstOrThrow({ where: { operational: true } });
   const listing = await db.listing.create({ data: {
     ownerId, title: "Synthetic tent", description: "Temporary fixture", category: "Camping",
-    price: 300, deposit: 500, condition: "Good", status: "ACTIVE",
+    price: 300, deposit: null, condition: "Good", status: "ACTIVE",
     supportedStations: { create: [{ stationId: station.id }] },
     media: { create: [{ kind: "PHOTO", url: "/fixture.jpg", mimeType: "image/jpeg" }] },
   } });
@@ -277,7 +302,7 @@ async function exerciseMarketplaceGrants(db: PrismaClient) {
     const request = await tx.booking.create({ data: {
       listingId: listing.id, ownerId, renterId, meetingStationId: station.id,
       startAt: new Date(Date.now() + 86_400_000), endAt: new Date(Date.now() + 172_800_000),
-      status: "PENDING", dailyPrice: 300, totalPrice: 300, deposit: 500,
+      status: "PENDING", dailyPrice: 300, totalPrice: 300, deposit: null,
     } });
     await activateNewBooking(tx, request);
     return request;

@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminRecordLink, AdminTitle, adminDate } from "@/components/admin/ui";
+import { RentalBills } from "@/components/admin/rental-bills";
 import { WalletGrant } from "@/components/admin/wallet-grant";
 import { requireAdminPage } from "@/lib/admin/auth";
 import type { SearchParams } from "@/lib/admin/query";
 import { parsePathId } from "@/lib/api-validation";
-import { walletDesk, walletEnabled } from "@/lib/wallet/service";
+import { adminRentalBills, walletDesk, walletEnabled } from "@/lib/wallet/service";
 import { formatCredits } from "@/lib/wallet/types";
 
 export default async function AdminWalletPage({
@@ -21,15 +22,19 @@ export default async function AdminWalletPage({
   const id = typeof userId === "string" ? parsePathId(userId) : null;
   if (Array.isArray(q) || search.length > 254 || (userId !== undefined && !id)) notFound();
 
-  const { accounts, selected, wallet } = await walletDesk(search, id);
+  const [{ accounts, selected, wallet }, bills] = await Promise.all([
+    walletDesk(search, id),
+    !id && !search ? adminRentalBills() : null,
+  ]);
   if (!id) {
     return (
       <>
         <AdminTitle
           title="Member wallets"
-          description="Choose a member to check their balance or grant simulated credits. Credits have no cash value and do not affect bookings."
+          description="Review completed rentals or choose a member to grant credits. All credits are simulated and have no cash value."
         />
-        <section className="surface">
+        {bills && <RentalBills bills={bills} />}
+        <section className="surface" id="members">
           <form action="/admin/wallet" method="get" role="search">
             <label htmlFor="wallet-search" className="font-semibold">Find a member</label>
             <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -100,7 +105,10 @@ export default async function AdminWalletPage({
           <p className="my-2 text-brand">
             <strong className="text-3xl tabular-nums">{formatCredits(wallet.available)}</strong> credits
           </p>
-          <p className="text-sm text-muted">Simulated credits have no cash value and do not affect bookings.</p>
+          {wallet.held && (
+            <p className="mb-2 text-sm font-medium">Held deposits · {formatCredits(wallet.held)} credits</p>
+          )}
+          <p className="text-sm text-muted">Available credits exclude held deposits. Simulated credits have no cash value.</p>
         </aside>
         <section className="surface md:col-start-1 md:row-start-1">
           {selected.accountStatus === "ACTIVE" ? (
@@ -124,21 +132,31 @@ export default async function AdminWalletPage({
           )}
         </div>
         {!wallet.entries.length ? (
-          <p className="mt-3 text-muted">This member has no grants yet.</p>
+          <p className="mt-3 text-muted">No wallet activity yet.</p>
         ) : (
           <>
-            {wallet.entries.length === 50 && <p className="mt-2 text-sm text-muted">Showing the latest 50 grants.</p>}
+            {wallet.entries.length === 50 && <p className="mt-2 text-sm text-muted">Showing the latest 50 entries.</p>}
             <ol className="mt-4 divide-y divide-line">
               {wallet.entries.map((entry) => (
                 <li key={entry.id} className="flex flex-wrap items-baseline justify-between gap-2 py-4">
                   <div className="min-w-0 flex-[1_1_18rem]">
                     <p className="whitespace-pre-wrap font-medium">{entry.reason}</p>
                     <p className="mt-1 text-sm text-muted">
-                      <AdminRecordLink kind="users" id={entry.actorId}>Admin #{entry.actorId}</AdminRecordLink>
+                      {entry.kind !== "GRANT" && (
+                        <>
+                          <AdminRecordLink kind="bookings" id={entry.bookingId}>Booking #{entry.bookingId}</AdminRecordLink>
+                          {" · "}
+                        </>
+                      )}
+                      {entry.actorId === null ? "Automatic" : (
+                        <AdminRecordLink kind="users" id={entry.actorId}>Admin #{entry.actorId}</AdminRecordLink>
+                      )}
                       {" · "}<time dateTime={entry.createdAt}>{adminDate(entry.createdAt)}</time>
                     </p>
                   </div>
-                  <strong className="tabular-nums text-brand">+{formatCredits(entry.amount)} credits</strong>
+                  <strong className="tabular-nums">
+                    {entry.amount.startsWith("-") ? "" : "+"}{formatCredits(entry.amount)} credits
+                  </strong>
                 </li>
               ))}
             </ol>

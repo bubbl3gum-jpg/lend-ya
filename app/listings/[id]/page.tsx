@@ -26,6 +26,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { parsePathId } from "@/lib/api-validation";
 import { getListingAvailability } from "@/lib/listing-status";
 import { prisma } from "@/lib/prisma";
+import { memberWalletEnabled } from "@/lib/wallet/service";
+import { formatCredits } from "@/lib/wallet/types";
 
 export default async function ListingDetailPage({
   params,
@@ -105,6 +107,11 @@ export default async function ListingDetailPage({
       : [];
   const isFlagged = availability === "FLAGGED";
   const isOwner = currentUser?.id === listing.owner.id;
+  const walletBilling = currentUser?.role === "USER" &&
+    await memberWalletEnabled(currentUser.id) && await memberWalletEnabled(listing.owner.id);
+  const price = (value: string) => walletBilling
+    ? <T id="wallet.amount" values={{ amount: formatCredits(value) }} />
+    : <Money value={value} />;
   const canEdit =
     isOwner && currentUser.accountStatus === "ACTIVE" && !listing.adminRestricted;
   const listingDetails = (
@@ -134,7 +141,7 @@ export default async function ListingDetailPage({
               <T id="listing.deposit" />
             </dt>
             <dd className="mt-1 text-muted">
-              <Money value={listing.deposit.toString()} />
+              {price(listing.deposit.toString())}
             </dd>
           </div>
         ) : null}
@@ -191,7 +198,7 @@ export default async function ListingDetailPage({
             <ListingStatusBadge status={availability} />
           </div>
           <p className="mt-3 text-2xl font-semibold text-ink">
-            <Money value={listing.price.toString()} />{" "}
+            {price(listing.price.toString())}{" "}
             <span className="text-sm font-normal text-muted">
               <T id="listing.day" />
             </span>
@@ -257,6 +264,7 @@ export default async function ListingDetailPage({
                   </p>
                   <div lang="en">
                     <BookingForm
+                      walletBilling={walletBilling}
                       policy={resolveBookingPolicy(process.env)}
                       documentationPilot={agreementEnabled()}
                       listing={{

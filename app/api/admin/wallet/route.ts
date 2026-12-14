@@ -3,7 +3,7 @@ import { adminMutation } from "@/lib/admin/mutations";
 import { currentSessionToken } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { parseGrant } from "@/lib/wallet/input";
-import { recordGrant } from "@/lib/wallet/ledger";
+import { approveRental, recordGrant } from "@/lib/wallet/ledger";
 import { walletOrigin } from "@/lib/wallet/service";
 
 export async function POST(request: Request) {
@@ -12,7 +12,24 @@ export async function POST(request: Request) {
     if (!origin) throw new AdminInputError("Wallet unavailable.", 404);
     if (request.headers.get("origin") !== origin || request.headers.get("host") !== new URL(origin).host ||
         (request.headers.has("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin"))
-      throw new AdminInputError("Use this site's Admin wallet to add credits.", 403);
+      throw new AdminInputError("Use this site's Admin wallet for this action.", 403);
+
+    if (body.action === "approveRental") {
+      const id = body.bookingId;
+      if (new URL(request.url).search || Object.keys(body).length !== 2 ||
+          typeof id !== "number" || !Number.isInteger(id) || id < 1 || id > 2147483647)
+        throw new AdminInputError("Choose a rental bill to approve.");
+      const token = await currentSessionToken();
+      const receipt = token && await approveRental(prisma, token, actorId, id);
+      if (!receipt) throw new AdminInputError("Admin session changed. Sign in again.", 403);
+      if (receipt.outcome === "insufficient")
+        throw new AdminInputError("The renter has insufficient available credits. The bill is unpaid.", 409);
+      if (receipt.outcome === "ineligible")
+        throw new AdminInputError("Both wallets must be active to pay this bill.", 409);
+      if (receipt.outcome === "unavailable")
+        throw new AdminInputError("Only completed rentals with an accepted inspection and no open dispute can be paid.", 409);
+      return { bookingId: id, fee: receipt.fee, replayed: receipt.outcome === "replayed" };
+    }
 
     const grant = parseGrant(body);
     if (!grant || new URL(request.url).search)

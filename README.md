@@ -6,7 +6,7 @@ For the current [camera and email walkthrough](docs/identity-email/README.md), p
 
 For a three-window manual rental test with a phone and laptop camera, use the [manual testing panel](docs/manual-testing-panel.md).
 
-See the [simulated wallet walkthrough](docs/simulated-wallet.md) to grant credits in Admin and check the member balance in a professor or private staging workspace.
+See the [simulated wallet walkthrough](docs/simulated-wallet.md) to grant credits, hold rental deposits and approve completed rental bills in a professor or private staging workspace.
 
 ## Local development
 

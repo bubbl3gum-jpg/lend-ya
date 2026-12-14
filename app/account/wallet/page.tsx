@@ -1,8 +1,17 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { memberWallet } from "@/lib/wallet/service";
 import { T } from "@/components/i18n/locale";
 import { CreditAmount, EntryTime, RefreshWallet } from "./display";
+
+const entryLabels = {
+  GRANT: "wallet.grant",
+  DEPOSIT_HOLD: "wallet.depositHeld",
+  DEPOSIT_RELEASE: "wallet.depositReleased",
+  RENTAL_FEE: "wallet.rentalFee",
+  OWNER_PAYOUT: "wallet.income",
+} as const;
 
 export default async function WalletPage() {
   const user = await getCurrentUser();
@@ -33,6 +42,16 @@ export default async function WalletPage() {
             <CreditAmount value={wallet.available} />
           </dd>
         </dl>
+        {wallet.held && (
+          <dl className="min-w-0">
+            <dt className="text-sm font-medium text-muted">
+              <T id="wallet.held" />
+            </dt>
+            <dd className="mt-1 text-xl font-semibold tabular-nums wrap-anywhere">
+              <CreditAmount value={wallet.held} />
+            </dd>
+          </dl>
+        )}
         <p className="max-w-xs text-sm text-muted">
           <T id="wallet.notice" />
         </p>
@@ -55,14 +74,21 @@ export default async function WalletPage() {
           </p>
         ) : (
           <ol className="mt-4 divide-y divide-line border-t border-line">
-            {wallet.entries.map(({ id, amount, createdAt }) => (
-              <li key={id} className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 py-4 last:pb-0">
+            {wallet.entries.map((entry) => (
+              <li key={entry.id} className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 py-4 last:pb-0">
                 <div>
-                  <strong className="font-medium"><T id="wallet.grant" /></strong>
-                  <EntryTime value={createdAt} />
+                  <div className="flex flex-wrap items-baseline gap-x-3">
+                    <strong className="font-medium"><T id={entryLabels[entry.kind]} /></strong>
+                    {entry.kind !== "GRANT" && (
+                      <Link href={`/bookings/${entry.bookingId}`} prefetch={false} className="text-sm text-brand underline underline-offset-4">
+                        <T id="wallet.booking" values={{ id: entry.bookingId }} />
+                      </Link>
+                    )}
+                  </div>
+                  <EntryTime value={entry.createdAt} />
                 </div>
-                <span className="font-semibold text-brand tabular-nums wrap-anywhere">
-                  <CreditAmount value={amount} added />
+                <span className={`font-semibold tabular-nums wrap-anywhere ${entry.amount.startsWith("-") ? "text-ink" : "text-brand"}`}>
+                  <CreditAmount value={entry.amount} added={!entry.amount.startsWith("-")} />
                 </span>
               </li>
             ))}

@@ -17,24 +17,54 @@ export async function recordGrant(db: Database, token: string, actorId: number, 
   return result;
 }
 
+type Approval = { outcome: "created" | "replayed" | "insufficient" | "unavailable" | "ineligible"; fee: string | null };
+
+export async function approveRental(db: Database, token: string, actorId: number, bookingId: number): Promise<Approval | undefined> {
+  const [result] = await db.$queryRaw<Approval[]>`
+    SELECT * FROM manual_panel.approve_rental(${token}, ${actorId}::int, ${bookingId}::int)`;
+  return result;
+}
+
+// The caller has locked the booking and checked that the owner can accept.
+// Keep the member lock until the status trigger commits its hold. The trigger
+// repeats this check independently, including for callers outside this route.
+export async function checkRentalDeposit(db: Database, bookingId: number, renterId: number) {
+  await db.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(182421, ${renterId}::int)`;
+  const [bill] = await db.$queryRaw<{ eligible: boolean; sufficient: boolean }[]>`
+    SELECT (SELECT count(*) FROM manual_panel.wallet_member WHERE active AND id IN (owner_id,renter_id)) = 2 AS eligible,
+           manual_panel.wallet_available(renter_id) >= deposit AS sufficient
+      FROM manual_panel.rental_state WHERE booking_id = ${bookingId} AND renter_id = ${renterId}`;
+  if (bill && !bill.eligible) throw new Error("WALLET_UNAVAILABLE");
+  if (bill && !bill.sufficient) throw new Error("WALLET_DEPOSIT");
+}
+
 export function readWallet(db: Database, id: number, admin: true): Promise<AdminWallet>;
 export function readWallet(db: Database, id: number, admin: false): Promise<Wallet>;
 export async function readWallet(db: Database, id: number, admin: boolean): Promise<Wallet> {
-  // One snapshot for both the complete balance and the last 50 entries.
-  // Private Admin notes are excluded from participant queries at the source.
-  const rows = await db.$queryRaw<(Wallet["entries"][number] & { available: string; actorId?: number; reason?: string })[]>`
-    SELECT g.id::text, 'GRANT' AS kind, amount::text,
+  // One snapshot for the complete balance and most recent movements. Only
+  // the Admin projection includes grant reasons and operator identities.
+  type Entry = Wallet["entries"][number];
+  type Row = Omit<Entry, "kind"> & {
+    kind: Entry["kind"]; bookingId: number | null; available: string; held: string;
+    actorId?: number | null; reason?: string;
+  };
+  const rows = await db.$queryRaw<Row[]>`
+    SELECT id, kind, amount::text, booking_id AS "bookingId",
            to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt",
-           (sum(amount) OVER ())::text AS available
+           (sum(amount) OVER ())::text AS available,
+           coalesce(-sum(amount) FILTER (WHERE kind IN ('DEPOSIT_HOLD','DEPOSIT_RELEASE')) OVER (), 0.00)::text AS held
            ${admin ? Prisma.sql`, actor_id AS "actorId", reason` : Prisma.empty}
-      FROM manual_panel.wallet_grant g WHERE user_id = ${id}
-     ORDER BY g.id DESC LIMIT 50`;
+      FROM manual_panel.wallet_movement WHERE user_id = ${id}
+     ORDER BY recorded_at DESC, id DESC LIMIT 50`;
+  const held = rows[0]?.held;
   return {
     available: rows[0]?.available ?? "0.00",
-    entries: rows.map(({ id, kind, amount, createdAt, actorId, reason }) => {
-      const entry = { id, kind, amount, createdAt };
+    ...(held && held !== "0.00" ? { held } : {}),
+    entries: rows.map(({ id, kind, amount, createdAt, bookingId, actorId, reason }) => {
+      const entry: Entry = kind === "GRANT" ? { id, kind, amount, createdAt }
+        : { id, kind, amount, createdAt, bookingId: bookingId! };
       if (!admin) return entry;
-      if (actorId === undefined || reason === undefined) throw new Error("Incomplete grant details.");
+      if (actorId === undefined || reason === undefined) throw new Error("Incomplete movement details.");
       return { ...entry, actorId, reason };
     }),
   };

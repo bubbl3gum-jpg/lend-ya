@@ -1,13 +1,66 @@
 type Grant = { id: string; kind: "GRANT"; amount: string; createdAt: string };
-export type Wallet = { available: string; entries: Grant[] };
-export type AdminWallet = {
-  available: string;
-  entries: (Grant & { actorId: number; reason: string })[];
+type Movement = Grant | {
+  id: string;
+  kind: "DEPOSIT_HOLD" | "DEPOSIT_RELEASE" | "RENTAL_FEE" | "OWNER_PAYOUT";
+  amount: string;
+  createdAt: string;
+  bookingId: number;
+};
+type Balance = { available: string; held?: string };
+export type Wallet = Balance & { entries: Movement[] };
+export type AdminWallet = Balance & {
+  entries: (Movement & { actorId: number | null; reason: string })[];
+};
+export type RentalBilling = {
+  bookingId: number;
+  extraHours: number;
+  dailyPrice: string;
+  billed: boolean;
+  pickupAt: string | null;
+  receivedAt: string | null;
+  state: "REQUESTED" | "HELD" | "CANCELLED" | "REVIEW" | "PENDING_APPROVAL" | "PAID";
+  deposit: string;
+  fee: string;
+  days: number;
+  held: boolean;
+  approvedAt: string | null;
+};
+export type RentalBill = {
+  bookingId: number;
+  title: string;
+  ownerId: number;
+  renterId: number;
+  ownerName: string;
+  renterName: string;
+  days: number;
+  dailyPrice: string;
+  fee: string;
+  deposit: string;
+  completedAt: string;
+  approvedAt: string | null;
+  approvedBy: number | null;
+  canPay: boolean;
+  eligible: boolean;
+  held: boolean;
+  pickupAt: string;
+  receivedAt: string;
+  extraHours: number;
 };
 
-// PostgreSQL returns fixed decimal text. Group the integer part without ever
-// rounding a large balance through a floating point number.
+// Preserve the sign of sub-credit debits and never round through a float.
 export function formatCredits(amount: string, locale = "en") {
-  const [units, fraction = ""] = amount.split(".");
-  return new Intl.NumberFormat(locale).format(BigInt(units)) + "." + fraction.padEnd(2, "0");
+  const [units, fraction = ""] = amount.replace(/^-/, "").split(".");
+  const sign = amount.startsWith("-") ? "-" : "";
+  return sign + new Intl.NumberFormat(locale).format(BigInt(units)) + "." + fraction.padEnd(2, "0");
+}
+
+// Show the elapsed interval down to receipt precision. A fraction of a
+// second past the hour can change the fee. Billable units come from the ledger.
+export function rentalDuration(pickupAt: string, receivedAt: string, days: number, extraHours: number) {
+  const elapsed = Date.parse(receivedAt) - Date.parse(pickupAt);
+  const hours = Math.floor(elapsed / 3600000);
+  const minutes = Math.floor(elapsed / 60000) % 60;
+  const seconds = (elapsed % 60000) / 1000;
+  const billed = days * 24 + extraHours;
+  return `Elapsed ${hours}h ${minutes}m ${seconds}s · ${billed} ${billed === 1 ? "hour" : "hours"} billed`;
 }

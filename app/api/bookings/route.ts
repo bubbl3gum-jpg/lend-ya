@@ -20,6 +20,7 @@ import {
   readJsonObject,
 } from "@/lib/api-response";
 import { getCurrentUser } from "@/lib/auth";
+import { walletEnabled } from "@/lib/wallet/service";
 import { prisma } from "@/lib/prisma";
 import { parsePathId } from "@/lib/api-validation";
 
@@ -158,6 +159,7 @@ export async function POST(request: Request): Promise<Response> {
     const policy = resolveBookingPolicy(process.env);
     const invalid = bookingPolicyError(startAt, endAt, body.notes, policy, Date.now());
     if (invalid) return apiError(invalid, 400);
+    const estimateCredits = body.quote === true && await walletEnabled();
     return await prisma.$transaction(
       async (transaction) => {
         await requireActiveAccounts(transaction, [currentUser.id]);
@@ -283,10 +285,21 @@ export async function POST(request: Request): Promise<Response> {
 
         const documentationTerms={listingId,borrowerId:currentUser.id,startAt:startAt.toISOString(),endAt:endAt.toISOString(),stationId:meetingStationId,dailyPrice:listing.price.toString(),totalPrice:totalPrice.toString(),deposit:listing.deposit?.toString()??null,notes:notes||null};
         if (body.quote === true) {
+          // The booked dates estimate the eventual hourly bill. Keep the
+          // existing quote identity and documentation snapshots unchanged.
+          const [walletEstimate] = estimateCredits
+            ? await transaction.$queryRaw<{ fee: string; days: number; extraHours: number }[]>`
+                SELECT fee::text, days, extra_hours AS "extraHours"
+                  FROM manual_panel.rental_charge(${listing.price.toString()}::numeric,
+                    ${endAt}::timestamp - ${startAt}::timestamp)
+                 WHERE (SELECT count(*) FROM manual_panel.wallet_member
+                         WHERE id IN (${currentUser.id},${listing.ownerId})) = 2`
+            : [];
           const documentationReview=await issueDocumentationReview(transaction,currentUser.id,request,documentationTerms);
           return Response.json({
             ...(documentationReview?{documentationReview}:{}),
             quote: {
+              ...(walletEstimate ? { walletEstimate } : {}),
               title: listing.title,
               startAt,
               endAt,
