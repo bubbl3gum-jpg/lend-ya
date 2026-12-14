@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { SiteHeader } from "@/components/site-header";
 import { ListingsBrowser } from "@/components/listings-browser";
 import { getListingAvailability } from "@/lib/listing-status";
+import { browsePriorityIds } from "@/lib/marketplace/discovery";
 
 export default async function ListingsPage({
   searchParams,
@@ -54,6 +55,7 @@ export default async function ListingsPage({
       reports: { where: { status: "OPEN" }, select: { id: true }, take: 1 },
     },
   });
+  const priorityListingIds = await browsePriorityIds(records);
   const listings = records.map((listing) => ({
     id: listing.id,
     title: listing.title,
@@ -113,6 +115,7 @@ export default async function ListingsPage({
             key={initialCategory}
             initialCategory={initialCategory}
             listings={listings}
+            priorityListingIds={priorityListingIds}
             categories={categories}
             stations={stations}
           />

@@ -16,6 +16,7 @@ export type RentalBilling = {
   extraHours: number;
   dailyPrice: string;
   billed: boolean;
+  ownerCutoffAt: string | null;
   pickupAt: string | null;
   receivedAt: string | null;
   state: "REQUESTED" | "HELD" | "CANCELLED" | "REVIEW" | "PENDING_APPROVAL" | "PAID";
@@ -42,6 +43,7 @@ export type RentalBill = {
   canPay: boolean;
   eligible: boolean;
   held: boolean;
+  ownerCutoffAt: string | null;
   pickupAt: string;
   receivedAt: string;
   extraHours: number;

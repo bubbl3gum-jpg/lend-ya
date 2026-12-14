@@ -6,6 +6,7 @@ import type { Client } from "pg";
 export async function installRentalBilling(client: Pick<Client, "query">, runtime: string) {
   if (runtime !== "lendya_staging_app" && !/^professor_app_[0-9a-f]{24}$/.test(runtime))
     throw new Error("Unexpected billing role.");
+  const staging = runtime === "lendya_staging_app";
   await client.query(`
     CREATE TABLE IF NOT EXISTS manual_panel.rental_terms (
       booking_id integer PRIMARY KEY REFERENCES public."Booking"(id),
@@ -28,6 +29,13 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
       extra_hours integer NOT NULL CHECK (extra_hours >= 0 AND extra_hours < 24),
       fee numeric(20,2) NOT NULL CHECK (fee >= 0)
     );
+
+    ${staging ? `
+    -- No old invoice is rewritten. Existing unbilled rentals keep their
+    -- Booking end time. New requests freeze it with their agreed price.
+    ALTER TABLE manual_panel.rental_terms ADD COLUMN IF NOT EXISTS scheduled_end_at timestamp;
+    ALTER TABLE manual_panel.rental_bill ADD COLUMN IF NOT EXISTS owner_cutoff_at timestamp;
+    ` : ""}
 
     -- Use verified physical receipts. Waiting on inspection or Admin never
     -- adds time. Divide only once, then round the final amount to cents.
@@ -90,7 +98,8 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
     GRANT EXECUTE ON FUNCTION manual_panel.wallet_available(int) TO ${runtime};
 
     CREATE OR REPLACE VIEW manual_panel.rental_state AS
-      SELECT t.*, c.status, c."openCase" AS disputed, c.inspected,
+      SELECT t.booking_id, t.owner_id, t.renter_id, t.daily_price, t.quoted_hours, t.quoted_fee, t.deposit,
+        c.status, c."openCase" AS disputed, c.inspected,
         (c.status = 'COMPLETED' AND c.enrolled AND c."pickupAt" IS NOT NULL AND c."receivedAt" IS NOT NULL
          AND c."inspectionAccepted" AND NOT c.ambiguous AND NOT c."openCase"
          AND (i.booking_id IS NULL OR (i.pickup_at = c."pickupAt" AND i.received_at = c."receivedAt"))
@@ -100,6 +109,7 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
         coalesce(i.fee,t.quoted_fee) AS fee, coalesce(i.days,t.quoted_hours / 24) AS days,
         coalesce(i.extra_hours,mod(t.quoted_hours,24)) AS extra_hours, i.pickup_at, i.received_at,
         i.completed_at, p.recorded_at AS approved_at, p.actor_id AS approved_by
+        ${staging ? ", i.owner_cutoff_at" : ""}
       FROM manual_panel.rental_terms t JOIN public."RentalCustody" c ON c."bookingId" = t.booking_id
         JOIN public."Booking" b ON b.id = t.booking_id
         LEFT JOIN manual_panel.rental_event a ON a.booking_id=t.booking_id AND a.kind='ACCEPTED'
@@ -113,13 +123,14 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
     CREATE OR REPLACE FUNCTION manual_panel.record_rental()
     RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog, pg_temp AS $record$
     DECLARE terms manual_panel.rental_terms%ROWTYPE;
+            owner_cutoff timestamp;
     BEGIN
       IF TG_OP = 'INSERT' THEN
         IF NEW.status = 'PENDING' AND (SELECT count(*) FROM manual_panel.wallet_member
               WHERE id IN (NEW."ownerId", NEW."renterId")) = 2 THEN
-          INSERT INTO manual_panel.rental_terms(booking_id, owner_id, renter_id, daily_price, quoted_hours, quoted_fee, deposit)
+          INSERT INTO manual_panel.rental_terms(booking_id, owner_id, renter_id, daily_price, quoted_hours, quoted_fee, deposit${staging ? ", scheduled_end_at" : ""})
             SELECT NEW.id, NEW."ownerId", NEW."renterId", NEW."dailyPrice",
-                   charge.days * 24 + charge.extra_hours, charge.fee, coalesce(NEW.deposit, 0)
+                   charge.days * 24 + charge.extra_hours, charge.fee, coalesce(NEW.deposit, 0)${staging ? ', NEW."endAt"' : ""}
               FROM manual_panel.rental_charge(NEW."dailyPrice",NEW."endAt"-NEW."startAt") charge;
           IF NOT FOUND THEN RAISE EXCEPTION 'Invalid rental terms'; END IF;
         END IF;
@@ -150,10 +161,23 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
           INSERT INTO manual_panel.rental_event(booking_id,kind) VALUES (NEW.id,'RELEASED');
         END IF;
         IF NEW.status = 'COMPLETED' THEN
-          INSERT INTO manual_panel.rental_bill(booking_id,pickup_at,received_at,days,extra_hours,fee)
+          ${staging ? `
+          -- Attendance decisions and completion lock the same booking. Freeze
+          -- the cap once so a later correction never increases a finalized fee.
+          IF EXISTS (SELECT FROM manual_panel.attendance_decision
+                     WHERE booking_id=NEW.id AND stage='RETURN' AND action='OWNER'
+                       AND subject_id=terms.owner_id) THEN
+            owner_cutoff := coalesce(terms.scheduled_end_at, NEW."endAt");
+          END IF;
+          ` : ""}
+          INSERT INTO manual_panel.rental_bill(booking_id,pickup_at,received_at,days,extra_hours,fee${staging ? ",owner_cutoff_at" : ""})
             SELECT NEW.id,c."pickupAt",c."receivedAt",charge.days,charge.extra_hours,charge.fee
+              ${staging ? ', CASE WHEN owner_cutoff < c."receivedAt" THEN owner_cutoff END' : ""}
               FROM public."RentalCustody" c
-              CROSS JOIN LATERAL manual_panel.rental_charge(terms.daily_price,c."receivedAt"-c."pickupAt") charge
+              CROSS JOIN LATERAL manual_panel.rental_charge(terms.daily_price,
+                CASE WHEN owner_cutoff < c."receivedAt"
+                     THEN greatest(owner_cutoff - c."pickupAt", interval '0 seconds')
+                     ELSE c."receivedAt" - c."pickupAt" END) charge
              WHERE c."bookingId"=NEW.id;
           IF NOT FOUND THEN RAISE EXCEPTION 'Missing rental duration'; END IF;
         END IF;
@@ -215,7 +239,10 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
                 jsonb_build_object('billing','PENDING_APPROVAL','available',available::text),
                 jsonb_build_object('billing','PAID','available',(available + bill.deposit - bill.fee)::text,
                   'amount',bill.fee::text,'renterId',bill.renter_id,'ownerId',bill.owner_id,
-                  'depositReleased',bill.deposit::text,'days',bill.days,'extraHours',bill.extra_hours),
+                  'depositReleased',bill.deposit::text,'days',bill.days,'extraHours',bill.extra_hours)
+                  ${staging ? `|| CASE WHEN bill.owner_cutoff_at IS NOT NULL
+                    THEN jsonb_build_object('ownerCutoffAt',bill.owner_cutoff_at AT TIME ZONE 'UTC')
+                    ELSE '{}'::jsonb END` : ""},
                 at_time AT TIME ZONE 'UTC');
       RETURN QUERY SELECT 'created', bill.fee::text;
     END $approve$;

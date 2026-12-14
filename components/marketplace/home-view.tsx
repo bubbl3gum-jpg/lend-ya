@@ -8,6 +8,7 @@ import { formatMoney } from "@/lib/i18n/core";
 export type HomeData = {
   categories: { category: string }[];
   category?: string;
+  featured: boolean;
   listings: {
     id: number;
     title: string;
@@ -77,7 +78,7 @@ export function MarketplaceHomeView({
           <h2 className="section-title">
             {data.category
               ? categoryLabel(locale, data.category)
-              : t("home.recent")}
+              : t(data.featured ? "home.browseListings" : "home.recent")}
           </h2>
           <Link href="/listings">{t("home.browseAll")}</Link>
         </div>

@@ -12,10 +12,11 @@ export const trustEnabled = cache(async () =>
   Boolean(stagingOrigin()) && await verifiedStagingWorkspace(prisma)
 );
 
-export async function memberTrustScores(ids: number[]) {
+export async function memberTrustScores(ids: number[], db: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma) {
   const scores = new Map<number, TrustSummary>();
-  if (!ids.length || !(await trustEnabled())) return scores;
-  const rows = await prisma.$queryRaw<{ id: number; base: number | null; changes: number[] }[]>`
+  if (!ids.length || !stagingOrigin()) return scores;
+  if (!(db === prisma ? await trustEnabled() : await verifiedStagingWorkspace(db))) return scores;
+  const rows = await db.$queryRaw<{ id: number; base: number | null; changes: number[] }[]>`
     SELECT u.id, u."trustScore" AS base,
       COALESCE(array_agg(e.points ORDER BY e.at, e.booking_id, e.stage)
         FILTER (WHERE e.points IS NOT NULL), ARRAY[]::int[]) AS changes
@@ -45,6 +46,8 @@ async function handoffs(ids: number[]) {
       statement_timestamp() AS "asOf", n.note,
       (h.stage='RETURN' AND h.active) AS "returnOutstanding",
       h.disputed AS "disputeOpen",
+      CASE WHEN h.stage='RETURN' AND h.action IN ('OWNER','RENTER') THEN h.action END AS "returnMissedBy",
+      plan.details AS reschedule,
       CASE WHEN h.action IS NULL THEN NULL
            WHEN h.subject_id=${user.id} THEN
              CASE WHEN h.action='REVERSE' THEN 'REVERSED' ELSE 'MISSED' END
@@ -55,6 +58,8 @@ async function handoffs(ids: number[]) {
       FROM manual_panel.attendance_schedule s FULL JOIN manual_panel.attendance_decision d
         USING (booking_id,stage)
     ) h ON h.booking_id=b.id
+    LEFT JOIN manual_panel.return_plan plan ON plan.booking_id=b.id AND h.stage='RETURN'
+      AND h.action IN ('OWNER','RENTER')
     LEFT JOIN manual_panel.attendance_action n ON n.booking_id=b.id AND n.stage=h.stage
       AND n.action='NOTE' AND n.actor_id=${user.id}
     WHERE b.id IN (${Prisma.join(ids)}) AND ${user.id} IN (b."ownerId", b."renterId")
@@ -103,7 +108,7 @@ export async function adminTrustQueue(page = 1) {
          ORDER BY recorded_at DESC, booking_id, stage LIMIT ${size + 1} OFFSET ${offset})
     )
     SELECT b.id AS "bookingId", q.stage, l.title,
-      q.outstanding AS "returnOutstanding", q.open_dispute_id AS "openDisputeId",
+      plan.details AS reschedule, q.outstanding AS "returnOutstanding", q.open_dispute_id AS "openDisputeId",
       CASE WHEN q.stage='PICKUP' THEN b."startAt" ELSE b."endAt" END AS "dueAt",
       o.name AS owner, r.name AS renter, q.action AS decision, q.note AS reason, q.recorded_at AS "decidedAt",
       onote.note AS "ownerNote", rnote.note AS "renterNote",
@@ -111,6 +116,8 @@ export async function adminTrustQueue(page = 1) {
       (SELECT max("createdAt") FROM "MeetupCheckIn" WHERE "bookingId"=b.id AND purpose=q.stage AND "userId"=r.id) AS "renterCheckIn"
     FROM queue q JOIN "Booking" b ON b.id=q.booking_id JOIN "Listing" l ON l.id=b."listingId"
     JOIN "User" o ON o.id=b."ownerId" JOIN "User" r ON r.id=b."renterId"
+    LEFT JOIN manual_panel.return_plan plan ON plan.booking_id=b.id AND q.stage='RETURN'
+      AND q.action IN ('OWNER','RENTER')
     LEFT JOIN manual_panel.attendance_action onote ON onote.booking_id=b.id AND onote.stage=q.stage
       AND onote.action='NOTE' AND onote.actor_id=o.id
     LEFT JOIN manual_panel.attendance_action rnote ON rnote.booking_id=b.id AND rnote.stage=q.stage

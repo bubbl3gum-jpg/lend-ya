@@ -1,6 +1,7 @@
 "use client";
 
 import { useLocale } from "@/components/i18n/locale";
+import { browseOrder } from "@/lib/marketplace/discovery-order";
 import { formatNumber } from "@/lib/i18n/core";
 import { categoryLabel } from "@/lib/i18n/listings";
 import { useState, useSyncExternalStore } from "react";
@@ -13,6 +14,7 @@ const readyServer = () => false;
 
 type Props = {
   listings: ListingCardData[];
+  priorityListingIds: number[];
   categories: string[];
   stations: string[];
   initialCategory?: string;
@@ -20,6 +22,7 @@ type Props = {
 
 export function ListingsBrowser({
   listings,
+  priorityListingIds,
   categories,
   stations,
   initialCategory = "ALL",
@@ -31,7 +34,7 @@ export function ListingsBrowser({
   const [status, setStatus] = useState("ALL");
   const [station, setStation] = useState("ALL");
   const normalizedQuery = query.trim().toLowerCase();
-  const filtered = listings.filter((listing) => {
+  const matches = listings.filter((listing) => {
     const matchesQuery =
       !normalizedQuery ||
       [
@@ -46,6 +49,7 @@ export function ListingsBrowser({
       station === "ALL" || listing.pickupStations.includes(station);
     return matchesQuery && matchesCategory && matchesStatus && matchesStation;
   });
+  const filtered = browseOrder(matches, priorityListingIds, normalizedQuery);
 
   return (
     <div className="browse-layout">

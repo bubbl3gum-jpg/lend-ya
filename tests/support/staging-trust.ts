@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import type { Client } from "pg";
 import { activateNewBooking } from "../../lib/meetup/enrollment";
-import { GRACE_MINUTES, NO_SHOW_POINTS, REWARD_POINTS, type Stage } from "../../lib/trust/policy";
+import { GRACE_MINUTES, NO_SHOW_POINTS, OWNER_RETURN_POINTS, REWARD_POINTS, type Stage } from "../../lib/trust/policy";
 import { readWallet, recordGrant } from "../../lib/wallet/ledger";
 import { historicalMeetupProof } from "./historical-meetup-proof";
 import { withPreparationPhoto } from "./preparation-photo";
@@ -167,10 +167,35 @@ export async function exerciseTrust(db: PrismaClient, app: Client) {
   await pickup(missed);
   assert.deepEqual(await stage(missed), [{ stage: "RETURN", due_at: new Date(+late + hour), reviewable: true }]);
   assert.deepEqual(await queue(missed), [{ stage: "RETURN", outstanding: true, action: null, disputed: false }]);
+  const proposeAt = new Date(Date.now() + hour).toISOString();
+  const plan = async (actor: Actor, action: string, version: number, at: string | null = null) => {
+    const [row] = await db.$queryRaw<{ result: string }[]>`
+      SELECT manual_panel.set_return_plan(${actor.token}::text,${actor.id}::int,${missed}::int,
+        ${action}::text,${version}::int,${at}::timestamptz) AS result`;
+    return row.result;
+  };
+  assert.equal(await plan(owner, "PROPOSE", 0, proposeAt), "unavailable");
   const inUse = await snapshot(missed);
   assert.equal(await record(admin, missed, "PICKUP", "RENTER", "both:00"), "unavailable");
   assert.equal(await record(admin, missed, "RETURN", "OWNER", "both:00"), "created");
-  assert.deepEqual(await points(missed), [{ stage: "RETURN", user_id: ownerId, points: -NO_SHOW_POINTS }]);
+  assert.deepEqual(await points(missed), [{ stage: "RETURN", user_id: ownerId, points: -OWNER_RETURN_POINTS }]);
+  assert.equal(await plan(stranger, "PROPOSE", 0, proposeAt), "denied");
+  assert.equal(await plan(renter, "PROPOSE", 0, proposeAt), "denied");
+  assert.equal(await plan(owner, "PROPOSE", 0, late.toISOString()), "invalid");
+  assert.equal(await plan(owner, "PROPOSE", 0, proposeAt), "created");
+  assert.equal(await plan(owner, "PROPOSE", 0, proposeAt), "replayed");
+  assert.equal(await plan(owner, "ACCEPT", 1), "denied");
+  assert.equal(await plan(renter, "DECLINE", 1), "created");
+  assert.equal(await plan(renter, "ACCEPT", 2), "conflict");
+  assert.equal(await plan(owner, "PROPOSE", 2, new Date(Date.now() + 2*hour).toISOString()), "created");
+  assert.equal(await plan(renter, "ACCEPT", 1), "conflict");
+  assert.deepEqual((await Promise.all([plan(renter, "ACCEPT", 3), plan(renter, "ACCEPT", 3)])).sort(),
+    ["created", "replayed"]);
+  assert.equal(await plan(owner, "PROPOSE", 4, proposeAt), "conflict");
+  assert.equal(await plan(renter, "DECLINE", 4), "conflict");
+  const detail = await app.query("SELECT details FROM manual_panel.return_plan WHERE booking_id=$1", [missed]);
+  assert.equal(detail.rows[0].details.accepted, true);
+  assert.equal(detail.rows[0].details.version, 4);
   assert.deepEqual(await snapshot(missed), inUse);
   assert.deepEqual(await queue(missed), [{ stage: "RETURN", outstanding: true, action: "OWNER", disputed: false }]);
   // Reporting the return cannot clear the item. A verified physical receipt can,
@@ -183,8 +208,9 @@ export async function exerciseTrust(db: PrismaClient, app: Client) {
   assert.deepEqual(await queue(missed), [{ stage: "RETURN", outstanding: true, action: "OWNER", disputed: false }]);
   await historicalMeetupProof(app, missed, ownerId, renterId, "RETURN", pgClock(returned));
   await db.booking.update({ where: { id: missed }, data: { status: "INSPECTION" } });
+  assert.equal(await plan(owner, "PROPOSE", 4, proposeAt), "unavailable");
   assert.deepEqual(await queue(missed), [{ stage: "RETURN", outstanding: false, action: "OWNER", disputed: false }]);
-  assert.deepEqual(await points(missed), [{ stage: "RETURN", user_id: ownerId, points: -NO_SHOW_POINTS }]);
+  assert.deepEqual(await points(missed), [{ stage: "RETURN", user_id: ownerId, points: -OWNER_RETURN_POINTS }]);
 
   const dismissed = await request("Dismissed pickup");
   await accept(dismissed);

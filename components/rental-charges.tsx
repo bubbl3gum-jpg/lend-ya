@@ -26,9 +26,9 @@ function feeStatus(bill: RentalBilling, owner: boolean) {
 }
 
 type Rates = Pick<RentalBilling, "days" | "dailyPrice"> &
-  Partial<Pick<RentalBilling, "billed" | "extraHours" | "pickupAt" | "receivedAt">>;
+  Partial<Pick<RentalBilling, "billed" | "extraHours" | "pickupAt" | "receivedAt" | "ownerCutoffAt">>;
 
-export function DailyRateBreakdown({ days, dailyPrice, billed, extraHours = 0, pickupAt, receivedAt }: Rates) {
+export function DailyRateBreakdown({ days, dailyPrice, billed, extraHours = 0, pickupAt, receivedAt, ownerCutoffAt }: Rates) {
   return (
     <Disclosure title="Daily rate breakdown">
       <div className="space-y-2">
@@ -43,8 +43,10 @@ export function DailyRateBreakdown({ days, dailyPrice, billed, extraHours = 0, p
         </p>
         {!billed && <p>The estimate uses your booked dates and times.</p>}
         <p>
-          Billing runs from verified pickup to verified return receipt. Each started hour
-          costs 1/24 of the daily rate. Inspection and Admin review time are free.
+          {ownerCutoffAt
+            ? "Billing starts at verified pickup. Time after the scheduled return is free."
+            : "Billing uses the verified pickup and return receipts."}{" "}
+          Each started hour costs 1/24 of the daily rate. Inspection and Admin review time are free.
         </p>
       </div>
     </Disclosure>
@@ -73,6 +75,11 @@ export function RentalCharges({ bill, owner, detailed = false }: {
         </strong>
         {" · "}{feeStatus(bill, owner)}
       </p>
+      {bill.ownerCutoffAt && (
+        <p className="font-medium text-ink">
+          Billing capped at the scheduled return · <time dateTime={bill.ownerCutoffAt}>{formatRentalTime(bill.ownerCutoffAt)}</time>
+        </p>
+      )}
       {detailed && bill.approvedAt && (
         <p>Approved {formatRentalTime(bill.approvedAt)}</p>
       )}

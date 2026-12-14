@@ -18,6 +18,11 @@ function BillBreakdown({ bill }: { bill: RentalBill }) {
       <div>
         <p>Verified pickup · <time dateTime={bill.pickupAt}>{adminDate(bill.pickupAt)}</time></p>
         <p>Verified return · <time dateTime={bill.receivedAt}>{adminDate(bill.receivedAt)}</time></p>
+        {bill.ownerCutoffAt && (
+          <p className="font-medium text-ink">
+            Billing capped at the scheduled return · <time dateTime={bill.ownerCutoffAt}>{adminDate(bill.ownerCutoffAt)}</time>
+          </p>
+        )}
         <p>{rentalDuration(bill.pickupAt, bill.receivedAt, bill.days, bill.extraHours)}</p>
       </div>
       <div>
@@ -101,7 +106,9 @@ export function RentalBills({ bills }: { bills: RentalBill[] }) {
       {pending.length ? (
         <>
           <p className="mt-2 text-sm text-muted">
-            {pending.length} awaiting approval · Billing ends at verified return. Each started hour costs 1/24 of the daily rate.
+            {pending.length} awaiting approval · {pending.some(bill => bill.ownerCutoffAt)
+              ? "Capped bills exclude time after the scheduled return."
+              : "Billing ends at verified return."} Each started hour costs 1/24 of the daily rate.
           </p>
           <ol className="mt-4 divide-y divide-line border-t border-line">
             {pending.map(bill => {

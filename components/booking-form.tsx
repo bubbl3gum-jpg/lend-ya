@@ -7,6 +7,7 @@ import { useRef, useState, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import { taipeiInputInstant, formatRentalTime, formatRentalPeriod } from "@/lib/booking-time";
 import { bookingPolicyError, type BookingPolicy } from "@/lib/booking-policy";
+import { DEPOSIT_DISCOUNT_PERCENT } from "@/lib/trust/policy";
 import { formatCredits } from "@/lib/wallet/types";
 
 import { Disclosure } from "./contextual-ui";
@@ -56,6 +57,7 @@ export function BookingForm({ listing, policy, walletBilling = false, documentat
     dailyPrice: string;
     totalPrice: string;
     deposit: string;
+    standardDeposit?: string;
     walletEstimate?: { fee: string; days: number; extraHours: number };
   } | null>(null);
   const [reviewed, setReviewed] = useState("");
@@ -215,6 +217,11 @@ export function BookingForm({ listing, policy, walletBilling = false, documentat
               {Number(quote.deposit) > 0 ? (
                 <p>
                   <strong>Deposit: {formatCredits(quote.deposit)} credits.</strong>{" "}
+                  {quote.standardDeposit && (
+                    <span className="font-medium text-brand">
+                      Your trust score reduced the deposit by {DEPOSIT_DISCOUNT_PERCENT}% from {formatCredits(quote.standardDeposit)} credits.{" "}
+                    </span>
+                  )}
                   The hold starts when the owner accepts. We release it on
                   Admin approval or cancellation. Disputes pause billing.
                 </p>

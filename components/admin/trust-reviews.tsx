@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition, type FormEvent } from "react";
-import { NO_SHOW_POINTS, type TrustRow } from "@/lib/trust/policy";
+import { noShowPoints, type Stage, type TrustRow } from "@/lib/trust/policy";
 import { AdminRecordLink, adminDate } from "./ui";
 
 function rowId(row: TrustRow) {
@@ -15,13 +15,44 @@ function canReview(row: TrustRow) {
   return row.openDisputeId == null;
 }
 
+function missedLabel(stage: Stage, role: "OWNER" | "RENTER") {
+  const participant = role === "OWNER" ? "Owner" : "Renter";
+  return `${participant} missed ${stage.toLowerCase()} · −${noShowPoints(stage, role)} points`;
+}
+
 function decisionSummary(row: TrustRow) {
   switch (row.decision) {
-    case "OWNER": return `Owner missed ${row.stage.toLowerCase()} · −${NO_SHOW_POINTS} points`;
-    case "RENTER": return `Renter missed ${row.stage.toLowerCase()} · −${NO_SHOW_POINTS} points`;
+    case "OWNER":
+    case "RENTER": return missedLabel(row.stage, row.decision);
     case "DISMISS": return "Dismissed · No points deducted";
     case "REVERSE": return "Reversed · No-show deduction removed";
   }
+}
+
+function ReturnPlan({ row }: { row: TrustRow }) {
+  const { decision, reschedule } = row;
+  if (row.stage !== "RETURN" || (decision !== "OWNER" && decision !== "RENTER")) return null;
+  const proposer = decision === "OWNER" ? "owner" : "renter";
+  const approver = decision === "OWNER" ? "renter" : "owner";
+  const active = row.returnOutstanding && row.openDisputeId == null;
+  if (!reschedule && !active) return null;
+  return (
+    <div className="mt-3 rounded-xl bg-wash p-3 text-sm">
+      {reschedule && (
+        <p>
+          <strong>Return proposal #{reschedule.version}</strong> · {reschedule.accepted ? "Accepted" : reschedule.declined ? "Declined" : "Proposed"}
+          <time className="block" dateTime={reschedule.at}>{adminDate(reschedule.at)}</time>
+        </p>
+      )}
+      {active && (
+        <p>
+          {reschedule?.accepted ? "Both participants agreed on the time. The return still needs a receipt."
+            : reschedule && !reschedule.declined ? `Waiting for the ${approver} to approve the ${proposer}’s proposal.`
+            : `The ${proposer} needs to suggest a new return time for the ${approver} to approve.`}
+        </p>
+      )}
+    </div>
+  );
 }
 
 function Participant({ role, name, checkIn, note }: {
@@ -47,7 +78,8 @@ function ReviewForm({ row, cancel, finish }: {
   finish: (message: string) => void;
 }) {
   const { bookingId, stage } = row;
-  const reversing = row.decision === "OWNER" || row.decision === "RENTER";
+  const prior = row.decision === "OWNER" || row.decision === "RENTER" ? row.decision : null;
+  const reversing = prior !== null;
   const [decision, setDecision] = useState<TrustRow["decision"]>(reversing ? "REVERSE" : null);
   const [reason, setReason] = useState("");
   const [checked, setChecked] = useState(false);
@@ -98,7 +130,13 @@ function ReviewForm({ row, cancel, finish }: {
         <Participant role="Renter" name={row.renter} checkIn={row.renterCheckIn} note={row.renterNote} />
       </div>
       {reversing ? (
-        <p>Reverse the {row.decision?.toLowerCase()}’s {NO_SHOW_POINTS}-point deduction? You can reverse this decision only once.</p>
+        <div className="space-y-2">
+          <p>Reverse the {prior.toLowerCase()}’s {noShowPoints(stage, prior)}-point deduction? You can reverse this decision only once.</p>
+          <p className="text-sm">
+            {stage === "RETURN" && prior === "OWNER" && "Reversing removes the cap on hourly charges for this missed return. "}
+            If the bill has already been calculated at completion, the amount stays the same.
+          </p>
+        </div>
       ) : (
         <>
           <p className="text-sm">
@@ -115,10 +153,20 @@ function ReviewForm({ row, cancel, finish }: {
                   onChange={() => { setDecision(choice); setChecked(false); }}
                 />
                 {choice === "DISMISS" ? "Dismiss · No deduction" :
-                  `${choice === "OWNER" ? "Owner" : "Renter"} missed ${stage.toLowerCase()} · −${NO_SHOW_POINTS} points`}
+                  missedLabel(stage, choice)}
               </label>
             ))}
           </fieldset>
+          {confirming && stage === "RETURN" && (
+            <div className="space-y-1 text-sm" role="status">
+              {decision === "OWNER" && (
+                <p>Confirming an owner no-show caps hourly billing at the scheduled return time.</p>
+              )}
+              {row.returnOutstanding && (
+                <p>The {decision === "OWNER" ? "owner" : "renter"} will need to propose a new return time for the {decision === "OWNER" ? "renter" : "owner"} to approve.</p>
+              )}
+            </div>
+          )}
           {confirming && (
             <label className="flex cursor-pointer items-start gap-3 text-sm">
               <input
@@ -227,8 +275,12 @@ export function TrustReviews({ outstanding = [], pending, reviewed }: {
                       {row.decision && (
                         <div className="mt-3 text-sm">
                           <p className="font-medium">{decisionSummary(row)}</p>
+                          {row.stage === "RETURN" && row.decision === "OWNER" && (
+                            <p>Hourly billing is capped at the scheduled return time.</p>
+                          )}
                           <p className="text-muted">Admin reviewed · {adminDate(row.decidedAt)}</p>
                           <p className="mt-1 whitespace-pre-wrap" dir="auto">{row.reason}</p>
+                          <ReturnPlan row={row} />
                         </div>
                       )}
                     </div>

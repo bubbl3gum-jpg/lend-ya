@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { Prisma } from "@prisma/client";
+import { trustDeposit } from "../lib/trust/deposit";
 import { parseGrant } from "../lib/wallet/input";
 import { formatCredits, rentalDuration } from "../lib/wallet/types";
 
@@ -28,4 +30,19 @@ test("receipt display explains a started hour even one millisecond past the boun
   const start = "2038-01-01T02:00:00.000Z";
   assert.equal(rentalDuration(start, "2038-01-02T03:00:00.001Z", 1, 2), "Elapsed 25h 0m 0.001s · 26 hours billed");
   assert.equal(rentalDuration(start, "2038-01-01T02:03:04.000Z", 0, 1), "Elapsed 0h 3m 4s · 1 hour billed");
+});
+
+test("only eligible renters receive 10% off the deposit, rounded once to cents", () => {
+  const listed = new Prisma.Decimal("500.05");
+  for (const score of [undefined, null, 80, 89, 101, Number.NaN])
+    assert.equal(trustDeposit(listed, score), listed);
+  for (const score of [90, 100]) {
+    assert.equal(trustDeposit(listed, score)?.toFixed(2), "450.05");
+    assert.equal(trustDeposit(new Prisma.Decimal("500"), score)?.toFixed(2), "450.00");
+    assert.equal(trustDeposit(new Prisma.Decimal("9999999999.99"), score)?.toFixed(2), "8999999999.99");
+    assert.equal(trustDeposit(new Prisma.Decimal("0.01"), score)?.toFixed(2), "0.01");
+    assert.equal(trustDeposit(new Prisma.Decimal("0"), score)?.toFixed(2), "0.00");
+    assert.equal(trustDeposit(null, score), null);
+  }
+  assert.equal(listed.toFixed(2), "500.05");
 });

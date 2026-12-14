@@ -263,6 +263,7 @@ export const en = {
   "listing.noReviews": "No verified reviews",
   "listing.chatHint": "No booking required.",
   "listing.deposit": "Deposit",
+  "listing.trustDeposit": "{percent}% off for your trust score",
   "listing.stations": "Pickup stations",
   "listing.paused":
     "Booking is paused while this item has an open report or dispute.",
@@ -707,6 +708,7 @@ export const zhTW: Record<MessageId, string> = {
   "listing.noReviews": "尚無已驗證的評價",
   "listing.chatHint": "無須先預訂，聊天介面為英文。",
   "listing.deposit": "押金",
+  "listing.trustDeposit": "您的信用評分可享押金減免 {percent}%",
   "listing.stations": "取件車站",
   "listing.paused": "此物品有尚未結案的檢舉或爭議，暫停接受租借申請。",
   "listing.restricted": "此物品或你的帳號目前受到限制，無法接受新的租借申請。",

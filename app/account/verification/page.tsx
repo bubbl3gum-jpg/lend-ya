@@ -6,9 +6,12 @@ import { identityActor } from "@/lib/identity/service";
 import Link from "next/link";
 import { getOwnTrustProfile } from "@/lib/trust-profile";
 import {
+  DEPOSIT_DISCOUNT_PERCENT,
   GRACE_MINUTES,
   NO_SHOW_POINTS,
+  OWNER_RETURN_POINTS,
   REWARD_POINTS,
+  TRUST_BENEFIT_SCORE,
   type TrustSummary,
 } from "@/lib/trust/policy";
 import { TrustProfile } from "@/components/trust-profile";
@@ -20,6 +23,12 @@ function ScoreDetails({ scoring }: { scoring: TrustSummary }) {
         How your trust score works
       </summary>
       <div className="space-y-3 border-t border-line py-4 text-sm">
+        <div className="rounded-xl bg-wash p-4">
+          <h2 className="font-semibold">Benefits at {TRUST_BENEFIT_SCORE} points or more</h2>
+          <p className="mt-1">
+            Your listings get a boost in the default Browse results. When you rent, your deposit is {DEPOSIT_DISCOUNT_PERCENT}% lower on new bookings.
+          </p>
+        </div>
         <dl className="grid gap-3 sm:grid-cols-3">
           <div>
             <dt className="text-muted">Starting score</dt>
@@ -31,7 +40,9 @@ function ScoreDetails({ scoring }: { scoring: TrustSummary }) {
           </div>
           <div>
             <dt className="text-muted">Confirmed no-shows</dt>
-            <dd className="font-semibold">{scoring.misses} · −{NO_SHOW_POINTS} each</dd>
+            <dd className="font-semibold">{scoring.misses} total</dd>
+            <dd>Missed returns as owner · {scoring.ownerReturnMisses} (−{OWNER_RETURN_POINTS} each)</dd>
+            <dd>Other no-shows · {scoring.misses - scoring.ownerReturnMisses} (−{NO_SHOW_POINTS} each)</dd>
           </div>
         </dl>
         <p>
@@ -41,9 +52,14 @@ function ScoreDetails({ scoring }: { scoring: TrustSummary }) {
           late. The owner must also accept the return after inspection.
         </p>
         <p>
-          Rentals with disputes, confirmed no-shows or test locations earn no
-          points. A report alone does not lower your score. We apply changes in
-          order, keeping your score between 0 and 100 after each change.
+          Rentals with disputes, confirmed no-shows or test locations earn no points.
+          Admin reviews both sides before confirming a no-show. A report alone does not lower your score.
+          We apply changes in order, keeping your score between 0 and 100 after each change.
+        </p>
+        <p>
+          If Admin confirms that the owner missed the return, hourly charges stop at the scheduled end time.
+          Reversing a decision after the rental ends does not change a bill already calculated at completion.
+          If the item still needs to be returned and there’s no open dispute, the participant who missed the return proposes a new time for the other person to approve.
         </p>
       </div>
     </details>

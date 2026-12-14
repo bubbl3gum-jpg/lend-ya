@@ -38,3 +38,27 @@ export async function recordAttendance(actor: number, id: number, stage: unknown
     throw new AdminInputError("This handoff isn’t open for review. Refresh to see its current status.", 409);
   return { ok: true, replayed: row.result === "replayed" };
 }
+
+export async function setReturnPlan(actor: number, id: number, body: Record<string, unknown>) {
+  const { action, version, at } = body;
+  const propose = action === "PROPOSE";
+  if ((!propose && action !== "ACCEPT" && action !== "DECLINE") ||
+      typeof version !== "number" || !Number.isInteger(version) || version < 0 || version >= 2147483647 ||
+      Object.keys(body).some(key => key !== "action" && key !== "version" && !(propose && key === "at")))
+    throw new AdminInputError("Check the return proposal.");
+  const instant = typeof at === "string" ? new Date(at) : null;
+  if (propose && (!instant || !Number.isFinite(+instant) || instant.toISOString() !== at ||
+      instant.getUTCFullYear() > 9999))
+    throw new AdminInputError("Choose a new return time.");
+  const token = await currentSessionToken();
+  if (!token) throw new AdminInputError("Sign in again.", 401);
+  const [row] = await prisma.$queryRaw<{ result: string }[]>`
+    SELECT manual_panel.set_return_plan(${token}::text,${actor}::int,${id}::int,
+      ${action}::text,${version}::int,${instant?.toISOString() ?? null}::timestamptz) AS result`;
+  if (row.result === "denied") throw new AdminInputError("Only the correct participant can take this step.", 403);
+  if (row.result === "invalid") throw new AdminInputError("Choose a return time in the future.");
+  if (row.result === "expired") throw new AdminInputError("That time has passed. Ask for another time.", 409);
+  if (row.result !== "created" && row.result !== "replayed")
+    throw new AdminInputError("The return changed. Refresh the booking before trying again.", 409);
+  return { ok: true, replayed: row.result === "replayed" };
+}

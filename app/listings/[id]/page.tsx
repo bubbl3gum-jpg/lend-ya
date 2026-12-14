@@ -29,7 +29,9 @@ import { prisma } from "@/lib/prisma";
 import { memberWalletEnabled } from "@/lib/wallet/service";
 import { formatCredits } from "@/lib/wallet/types";
 import { getOwnerReviewSummary } from "@/lib/trust-profile";
-import { memberTrust } from "@/lib/trust/service";
+import { memberTrustScores } from "@/lib/trust/service";
+import { trustDeposit } from "@/lib/trust/deposit";
+import { DEPOSIT_DISCOUNT_PERCENT } from "@/lib/trust/policy";
 
 export default async function ListingDetailPage({
   params,
@@ -114,11 +116,14 @@ export default async function ListingDetailPage({
   const price = (value: string) => walletBilling
     ? <T id="wallet.amount" values={{ amount: formatCredits(value) }} />
     : <Money value={value} />;
-  const [ownerReviews, ownerTrust] = await Promise.all([
+  const renterId = walletBilling && !isOwner && currentUser?.accountStatus === "ACTIVE" && listing.deposit?.gt(0)
+    ? currentUser.id : null;
+  const [ownerReviews, scores] = await Promise.all([
     getOwnerReviewSummary(listing.owner.id),
-    memberTrust(listing.owner.id),
+    memberTrustScores(renterId ? [listing.owner.id, renterId] : [listing.owner.id]),
   ]);
-  const ownerScore = ownerTrust?.score ?? listing.owner.trustScore;
+  const ownerScore = scores.get(listing.owner.id)?.score ?? listing.owner.trustScore;
+  const deposit = trustDeposit(listing.deposit, renterId ? scores.get(renterId)?.score : null);
   const canChat =
     !isOwner &&
     currentUser?.accountStatus === "ACTIVE" &&
@@ -139,13 +144,18 @@ export default async function ListingDetailPage({
           </dt>
           <dd className="mt-1 text-muted">{listing.condition}</dd>
         </div>
-        {listing.deposit && Number(listing.deposit) > 0 ? (
+        {deposit?.gt(0) ? (
           <div>
             <dt className="font-medium text-ink">
               <T id="listing.deposit" />
             </dt>
             <dd className="mt-1 text-muted">
-              {price(listing.deposit.toString())}
+              {price(deposit.toString())}
+              {listing.deposit && deposit.lt(listing.deposit) && (
+                <span className="ml-2 font-medium text-brand">
+                  <T id="listing.trustDeposit" values={{ percent: DEPOSIT_DISCOUNT_PERCENT }} />
+                </span>
+              )}
             </dd>
           </div>
         ) : null}

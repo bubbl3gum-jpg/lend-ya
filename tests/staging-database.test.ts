@@ -40,8 +40,9 @@ test("staging setup validates its private owner, app, project and environment bi
 
 test("trust starts at 80, counts only scored events and clips after each change", () => {
   assert.deepEqual([GRACE_MINUTES, REWARD_POINTS, NO_SHOW_POINTS], [30, 2, 10]);
-  assert.deepEqual(scoreHistory(null, []), { base: 80, score: 80, rewarded: 0, misses: 0 });
-  assert.deepEqual(scoreHistory(null, [2, -10]), { base: 80, score: 72, rewarded: 1, misses: 1 });
+  assert.deepEqual(scoreHistory(null, []), { base: 80, score: 80, rewarded: 0, misses: 0, ownerReturnMisses: 0 });
+  assert.deepEqual(scoreHistory(null, [2, -10]), { base: 80, score: 72, rewarded: 1, misses: 1, ownerReturnMisses: 0 });
+  assert.deepEqual(scoreHistory(null, [2, -7, -10]), { base: 80, score: 65, rewarded: 1, misses: 2, ownerReturnMisses: 1 });
   assert.equal(scoreHistory(110, []).score, 100);
   assert.equal(scoreHistory(-1, []).score, 0);
   assert.equal(scoreHistory(99, [2, 2, -10]).score, 90);

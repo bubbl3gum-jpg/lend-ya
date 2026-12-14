@@ -1,3 +1,4 @@
+import { exerciseTrustBilling } from "./support/trust-billing";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -12,6 +13,7 @@ import { requireActiveAccounts } from "../lib/marketplace-permissions";
 import { exerciseStagingMail } from "./support/staging-mail";
 import { exerciseRentalBilling } from "./support/staging-rental";
 import { exerciseTrust } from "./support/staging-trust";
+import { exerciseTrustDeposit } from "./support/staging-deposit";
 import { exerciseStagingWallet } from "./support/staging-wallet";
 import { recordPhotoAcknowledgement } from "../lib/identity/portrait-workspace";
 import { PrismaClient } from "@prisma/client";
@@ -145,6 +147,8 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
       assert.equal((await app.query("SELECT fee FROM manual_panel.rental_charge(100, interval '3 hours')")).rows[0].fee, "12.50");
       await exerciseRentalBilling(runtime, app);
       await exerciseTrust(runtime, app);
+      await exerciseTrustBilling(runtime, app);
+      await exerciseTrustDeposit(runtime);
       const history = () => app.query(`SELECT booking_id, held, days, extra_hours, fee, completed_at, approved_at
         FROM manual_panel.rental_state ORDER BY booking_id`);
       const saved = (await history()).rows;

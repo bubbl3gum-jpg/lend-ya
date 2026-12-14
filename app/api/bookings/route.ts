@@ -20,6 +20,8 @@ import {
   readJsonObject,
 } from "@/lib/api-response";
 import { getCurrentUser } from "@/lib/auth";
+import { trustDeposit } from "@/lib/trust/deposit";
+import { memberTrustScores } from "@/lib/trust/service";
 import { walletEnabled } from "@/lib/wallet/service";
 import { prisma } from "@/lib/prisma";
 import { parsePathId } from "@/lib/api-validation";
@@ -283,7 +285,16 @@ export async function POST(request: Request): Promise<Response> {
           throw new Error("BOOKING_OVERLAP");
         }
 
-        const documentationTerms={listingId,borrowerId:currentUser.id,startAt:startAt.toISOString(),endAt:endAt.toISOString(),stationId:meetingStationId,dailyPrice:listing.price.toString(),totalPrice:totalPrice.toString(),deposit:listing.deposit?.toString()??null,notes:notes||null};
+        // Only ordinary staging members have a score projection. Determine the
+        // renter's benefit inside the same serializable snapshot as the price.
+        const scores = listing.deposit?.gt(0)
+          ? await memberTrustScores([currentUser.id, listing.ownerId], transaction)
+          : null;
+        const deposit = trustDeposit(
+          listing.deposit,
+          scores?.has(listing.ownerId) ? scores.get(currentUser.id)?.score : null,
+        );
+        const documentationTerms={listingId,borrowerId:currentUser.id,startAt:startAt.toISOString(),endAt:endAt.toISOString(),stationId:meetingStationId,dailyPrice:listing.price.toString(),totalPrice:totalPrice.toString(),deposit:deposit?.toString()??null,notes:notes||null};
         if (body.quote === true) {
           // The booked dates estimate the eventual hourly bill. Keep the
           // existing quote identity and documentation snapshots unchanged.
@@ -306,7 +317,9 @@ export async function POST(request: Request): Promise<Response> {
               days: totalDays,
               dailyPrice: listing.price,
               totalPrice,
-              deposit: listing.deposit ?? "0",
+              deposit: deposit ?? "0",
+              ...(deposit && listing.deposit && deposit.lt(listing.deposit)
+                ? { standardDeposit: listing.deposit } : {}),
               meetingStationId,
             },
           });
@@ -314,10 +327,12 @@ export async function POST(request: Request): Promise<Response> {
         if (
           body.expectedQuote !== undefined &&
           body.expectedQuote !==
-            `${listing.price}:${totalPrice}:${listing.deposit ?? "0"}`
+            `${listing.price}:${totalPrice}:${deposit ?? "0"}`
         )
           return apiError(
-            "The listing price changed. Review a new quotation before submitting.",
+            scores?.size
+              ? "The price or deposit changed. Review a new quotation before submitting."
+              : "The listing price changed. Review a new quotation before submitting.",
             409,
           );
         const documentationBinding=await bindDocumentationRequest(transaction,currentUser.id,request,documentationTerms,body.documentation,body);
@@ -338,7 +353,7 @@ export async function POST(request: Request): Promise<Response> {
             status: "PENDING",
             totalPrice,
             dailyPrice: listing.price,
-            deposit: listing.deposit ?? null,
+            deposit,
             notes: notes && notes.length > 0 ? notes : null,
           },
           select: bookingSelect,

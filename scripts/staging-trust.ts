@@ -1,5 +1,6 @@
+import { installStagingReturnPlan } from "./staging-return-plan";
 import type { Client } from "pg";
-import { GRACE_MINUTES, NO_SHOW_POINTS, REWARD_POINTS } from "../lib/trust/policy";
+import { GRACE_MINUTES, NO_SHOW_POINTS, OWNER_RETURN_POINTS, REWARD_POINTS } from "../lib/trust/policy";
 
 // Provisioned in the same transaction as the other isolated Railway features.
 // There is no grant to change a User's trustScore or edit a submitted event.
@@ -89,7 +90,9 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
         AND EXISTS (SELECT FROM public."BookingEvidencePhoto" p
           WHERE p."bookingId"=b.id AND p."uploaderId"=member.user_id AND p.stage=member.return_photo)
       UNION ALL
-      SELECT booking_id, stage, subject_id, -${NO_SHOW_POINTS}::int, recorded_at AT TIME ZONE 'UTC'
+      SELECT booking_id, stage, subject_id,
+        CASE WHEN stage='RETURN' AND action='OWNER' THEN -${OWNER_RETURN_POINTS} ELSE -${NO_SHOW_POINTS} END,
+        recorded_at AT TIME ZONE 'UTC'
         FROM manual_panel.attendance_decision WHERE action IN ('OWNER','RENTER');
 
     REVOKE ALL ON manual_panel.attendance_action, manual_panel.attendance_stage,
@@ -178,4 +181,5 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
     REVOKE ALL ON FUNCTION manual_panel.record_attendance(text,int,int,text,text,text,text) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION manual_panel.record_attendance(text,int,int,text,text,text,text) TO lendya_staging_app;
   `);
+  await installStagingReturnPlan(client);
 }
