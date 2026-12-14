@@ -1,7 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { build } from "esbuild";
+import { faceRect, guides, photoDocuments } from "../lib/identity/practice-camera-frames";
 import { launchBrowser } from "./support/browser";
+
+test("selfies give the face more space while keeping both guides separate and preserving ID proportions", () => {
+  for (const type of photoDocuments) {
+    for (const vertical of type === "student" ? [true, false] : [false]) {
+      const { card, held } = guides(type, vertical);
+      assert.ok(faceRect.w >= 1.5 * Math.max(held.w, held.h));
+      assert.ok(faceRect.x + faceRect.w < held.x);
+      assert.ok(Math.abs((held.w / held.h) / (card.w / card.h) - 1) < 0.01);
+      for (const box of [faceRect, card, held]) {
+        assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.w <= 800 && box.y + box.h <= 600);
+      }
+    }
+  }
+});
 
 test("the portrait crops match the unmirrored guide on landscape and portrait cameras", async t => {
   const browser = await launchBrowser();

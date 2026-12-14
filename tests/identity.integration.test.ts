@@ -110,7 +110,11 @@ test("13C real sessions, isolated synthetic transitions, forged success refusal,
  assert.equal((await response).status(), 200);
  await page.waitForURL(base + "/dashboard", { waitUntil: "commit" });
  assert.equal((await (await page.request.get(base + "/api/auth/me")).json()).user.id, owner.id);
- await page.goto(base + "/account/verification"); await page.getByRole("link", { name: /Identity assurance simulation/ }).click(); await expect(page.locator('[data-testid="identity-state"]')).toHaveText("Not started");
+ await page.goto(base + "/account/verification");
+ await page.getByRole("link", { name: /Identity assurance simulation/ }).click();
+ // Wait for the cold dev route to compile before timing its initial status.
+ await page.waitForURL(base + "/account/identity");
+ await expect(page.locator('[data-testid="identity-state"]')).toHaveText("Not started");
  await page.getByRole("button", { name: "Begin synthetic attempt", exact: true }).click();
  for (let i = 0; i < 3; i++) { await expect(page.getByRole("button", { name: "Run next scripted step", exact: true })).toBeEnabled(); await page.getByRole("button", { name: "Run next scripted step", exact: true }).click(); }
  await expect(page.locator('[data-testid="identity-state"]')).toHaveText(/Simulated verified/);
@@ -127,7 +131,12 @@ test("13C real sessions, isolated synthetic transitions, forged success refusal,
  await context.close();
  await db.query('UPDATE "User" SET "accountStatus"=\'SUSPENDED\' WHERE id=$1', [owner.id]); assert.equal((await read(owner.token)).status, 403);
  await db.query('UPDATE "User" SET "accountStatus"=\'ACTIVE\' WHERE id=$1', [owner.id]);
- await db.query('UPDATE "AuthSession" SET "expiresAt"=NOW()-interval \'1 minute\' WHERE "tokenHash"=$1', [createHash("sha256").update(other.token).digest("hex")]); assert.equal((await read(other.token)).status, 401);
+ // Prisma stores this timestamp as UTC even when PostgreSQL runs in Asia/Taipei.
+ const expired = await db.query(`UPDATE "AuthSession"
+   SET "expiresAt"=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '1 minute'
+   WHERE "tokenHash"=$1`, [createHash("sha256").update(other.token).digest("hex")]);
+ assert.equal(expired.rowCount, 1);
+ assert.equal((await read(other.token)).status, 401);
  assert.equal((await fetch(base + "/api/auth/logout", { method: "POST", headers: { Cookie: "p2p_session=" + owner.token, Origin: base } })).status, 200); assert.equal((await read(owner.token)).status, 401);
  assert.equal((await fetch(base + "/api/listings")).status, 200); // Unverified anonymous browse remains available.
  assert.deepEqual((await db.query('SELECT "identityVerified","verificationStatus" FROM "User" WHERE id=$1', [owner.id])).rows[0], userBefore);
@@ -266,7 +275,7 @@ test("Traditional Chinese camera instructions follow the preview on a narrow scr
   const guidance = async (step: string, action: string, image: string) => {
     await expect(panel.locator('li[aria-current="step"]')).toContainText(step);
     await expect(hint).toHaveAttribute("data-state", "ready", { timeout: 15000 });
-    await expect(hint).toContainText(action);
+    await expect(hint).toContainText("1 秒");
     await expect(btn(action)).toBeEnabled();
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await panel.screenshot({ path: path.join(process.env.MRT_TEST_ARTIFACT_DIR!, image + "-zh.png") });
@@ -277,19 +286,19 @@ test("Traditional Chinese camera instructions follow the preview on a narrow scr
   await paintCameraFrame(page, "arc", "a-front");
   await btn("開啟相機").click();
   await guidance("證件", "拍攝證件", "guide-id");
-  await btn("拍攝證件").click();
   await expect(btn("開啟自拍相機").or(panel.getByRole("alert"))).toBeVisible({ timeout: 60000 });
   await expect(panel.getByRole("alert")).toHaveCount(0);
   await paintCameraFrame(page, "arc", "a-front", "a-selfie");
   await btn("開啟自拍相機").click();
   await guidance("自拍", "開始動作檢查", "guide-selfie");
-  await btn("開始動作檢查").click();
   await expect(hint).toHaveAttribute("data-state", "move", { timeout: 15000 });
   const side = await panel.locator("[data-direction]").getAttribute("data-direction");
   assert(side === "left" || side === "right");
   await expect(hint).toContainText(side === "left" ? "左" : "右");
   await paintCameraFrame(page, "arc", "a-front", side === "left" ? "a-left" : "a-right");
   await guidance("移動", "拍下動作", "guide-move");
+  await expect(btn("比對人臉")).toBeVisible({ timeout: 60000 });
+  await expect(panel.getByRole("img")).toHaveCount(2);
   await btn("離開比對").click();
   await expect.poll(() => retainedCaptures(page)).toEqual({ liveTracks: 0, imageUrls: 0 });
 });

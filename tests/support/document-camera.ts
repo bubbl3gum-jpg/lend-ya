@@ -1,11 +1,12 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, type Page } from "playwright/test";
-import { guides, type PhotoDocument } from "../../lib/identity/practice-camera-frames";
+import { faceRect, guides, type PhotoDocument, type FrameRect } from "../../lib/identity/practice-camera-frames";
 
 type VirtualCamera = {
   canvas: HTMLCanvasElement;
   tracks: MediaStreamTrack[];
+  regions?: FrameRect[];
   images: Set<string>;
   denyNext: boolean;
   busyNext?: boolean;
@@ -99,7 +100,7 @@ export async function paintCameraFrame(
   if (person) sources.push(await load(person));
   const vertical = kind === "student" && !horizontalStudent;
   const moving = person === "a-left" || person === "a-right";
-  await page.evaluate(async ({ urls, kind, boxes, vertical, moving }) => {
+  await page.evaluate(async ({ urls, kind, boxes, face, vertical, moving }) => {
     const [portrait, selfie] = await Promise.all(urls.map(async src => {
       const img = new Image();
       img.src = src;
@@ -127,7 +128,8 @@ export async function paintCameraFrame(
     const frame = window.portraitTestCamera.canvas.getContext("2d")!;
     frame.fillStyle = "#363533";
     frame.fillRect(0, 0, 800, 600);
-    if (selfie) frame.drawImage(selfie, 24, 80, 390, 390);
+    window.portraitTestCamera.regions = selfie ? [face, boxes.held] : [boxes.card];
+    if (selfie) frame.drawImage(selfie, face.x, face.y, face.w, face.h);
     const rect = selfie ? boxes.held : boxes.card;
     if (selfie && handheld) {
       // A hand-held ID extends just beyond the camera's right edge, with the
@@ -142,7 +144,7 @@ export async function paintCameraFrame(
     } else {
       frame.drawImage(doc, rect.x, rect.y, rect.w, rect.h);
     }
-  }, { urls: sources, kind, boxes: guides(kind, vertical), vertical, moving });
+  }, { urls: sources, kind, boxes: guides(kind, vertical), face: faceRect, vertical, moving });
   await presentFrame(page);
 }
 
@@ -164,7 +166,9 @@ export async function presentFrame(page: Page) {
     ctx.drawImage(decoded, 0, 0);
     const input = source.getContext("2d")!;
     let worst = 0;
-    for (const [x, y, w, h] of [[429, 202, 350, 200], [24, 80, 390, 390]]) {
+    const regions = window.portraitTestCamera.regions;
+    if (!regions?.length) throw Error("The fixture has no active capture region");
+    for (const { x, y, w, h } of regions) {
       // Compare at native resolution. Downscaling a video and a canvas separately
       // can alias the document's edges differently even with identical input.
       const expected = input.getImageData(x, y, w, h).data;

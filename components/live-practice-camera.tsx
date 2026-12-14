@@ -5,7 +5,7 @@ import { useLocale } from "@/components/i18n/locale";
 import { comparisonText } from "@/lib/i18n/face-comparison";
 import { practiceText } from "@/lib/i18n/identity-practice";
 import { cameraFailureKind } from "@/lib/still-camera";
-import { faceRect, type FrameRect } from "@/lib/identity/practice-camera-frames";
+import { captureReferenceFrame, clearFrame, faceRect, type FrameRect } from "@/lib/identity/practice-camera-frames";
 import { useCameraGuidance, type GuideSource } from "./use-camera-guidance";
 
 type Words = ReturnType<typeof comparisonText>;
@@ -37,16 +37,17 @@ function CameraGuide({ rect, label, good }: { rect: FrameRect; label: string; go
 }
 
 export function LivePracticeCamera({ shot, guide, action, onCapture, cancel, onInterrupt, checkFraming, pixels,
-  direction, idBox, busy, feedback, restart }: {
+  direction, idBox, busy, feedback, manualOnly, restart }: {
   shot: "card" | "selfie";
   guide: string;
   action: string;
   direction: "left" | "right" | null;
   idBox: FrameRect;
   busy: string | null;
+  manualOnly: boolean;
   feedback: string | null;
   restart: () => void;
-  onCapture: (video: HTMLVideoElement, active: () => boolean) => void | Promise<void>;
+  onCapture: (frame: HTMLCanvasElement, active: () => boolean) => void | Promise<void>;
   cancel: () => void;
   onInterrupt: () => void;
   checkFraming: GuideSource["aligned"];
@@ -60,7 +61,13 @@ export function LivePracticeCamera({ shot, guide, action, onCapture, cancel, onI
   const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState(false);
-  const hint = useCameraGuidance(preview, ready && !saving, direction ?? shot, checkFraming, pixels);
+  const [error, setError] = useState<ReturnType<typeof cameraFailureKind> | "captureFailed" | null>(null);
+  const inFlight = useRef(false);
+  const hint = useCameraGuidance(preview, ready && !saving && !busy && !manualOnly && !error, direction ?? shot, checkFraming, pixels,
+    (step, frame) => {
+      if (manualOnly || error || step !== (direction ?? shot)) clearFrame(frame);
+      else void capture(frame);
+    });
   const positioned = hint.position === "ready";
   // Further movement cannot repair a missing or off-center starting selfie.
   const needsRestart = !!direction && hint.position === "recenter";
@@ -69,10 +76,9 @@ export function LivePracticeCamera({ shot, guide, action, onCapture, cancel, onI
   let title = hints.adjustTitle;
   if (needsRestart) title = hints.restart;
   else if (checking) title = hints.looking;
-  else if (hint.aligned && hint.position === "unavailable") title = hints.manualTitle;
+  else if (hint.position === "unavailable") title = hints.manualTitle;
   else if (hint.aligned && hint.position === "move") title = direction === "left" ? hints.moveLeft : hints.moveRight;
   else if (linedUp) title = shot === "card" ? hints.readyCard : direction ? hints.readyMove : hints.readySelfie;
-  const [error, setError] = useState<ReturnType<typeof cameraFailureKind> | "captureFailed" | null>(null);
 
   useEffect(() => {
     const video = preview.current!;
@@ -88,6 +94,7 @@ export function LivePracticeCamera({ shot, guide, action, onCapture, cancel, onI
     };
     function stop() {
       ++generation.current;
+      inFlight.current = false;
       for (const track of stream?.getTracks() ?? []) {
         track.removeEventListener("ended", interrupted);
         track.stop();
@@ -128,36 +135,48 @@ export function LivePracticeCamera({ shot, guide, action, onCapture, cancel, onI
     };
   }, [shot, attempt, onInterrupt]);
 
-  async function capture() {
-    if (!ready || saving || !preview.current) return;
+  async function capture(frame?: HTMLCanvasElement) {
+    if (!ready || saving || busy || inFlight.current || !preview.current?.srcObject || document.hidden) {
+      clearFrame(frame ?? null);
+      return;
+    }
+    inFlight.current = true;
     const current = generation.current;
     setSaving(true);
     setError(null);
     try {
-      await onCapture(preview.current, () => generation.current === current);
+      await onCapture(frame ?? captureReferenceFrame(preview.current), () => generation.current === current);
     } catch {
       if (generation.current === current) setError("captureFailed");
     } finally {
-      if (generation.current === current) setSaving(false);
+      if (generation.current === current) {
+        inFlight.current = false;
+        setSaving(false);
+      }
     }
   }
 
   return <div className="grid min-w-0 items-start gap-4 @min-[42rem]:grid-cols-[minmax(0,1.85fr)_minmax(15rem,1fr)] @min-[42rem]:gap-6">
     <div className={error && !ready ? "hidden" : "relative mx-auto aspect-[4/3] w-full max-w-[min(100%,70vh)] overflow-hidden rounded-xl bg-black"}>
-      <video ref={preview} muted playsInline aria-label={t.camera} className="block size-full object-cover" />
+      <video ref={preview} muted playsInline aria-label={t.camera} className="block size-full transform-none scale-none object-cover" />
       <CameraGuide rect={idBox} label={shot === "card" ? hints.card : hints.held}
         good={!!hint.aligned && (shot !== "card" || positioned)} />
       {shot === "selfie" && <CameraGuide rect={faceRect} label={hints.person} good={positioned} />}
+      {linedUp && <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[2.5%] max-h-2 bg-black/60">
+        <div className="h-full bg-emerald-300 motion-safe:transition-[width] motion-safe:duration-200"
+          style={{ width: hint.progress * 100 + "%" }} />
+      </div>}
       {direction && !busy && !needsRestart && <span aria-hidden="true"
-        className="absolute bottom-[3%] left-[27%] -translate-x-1/2 rounded-full bg-black/85 px-5 text-2xl font-bold text-white">
-        {positioned ? "✓" : direction === "left" ? "←" : "→"}
+        style={{ left: (faceRect.x + faceRect.w / 2) / 8 + "%" }}
+        className="absolute bottom-[3%] flex h-[10%] max-h-12 -translate-x-1/2 items-center justify-center rounded-full bg-black/85 px-5 text-xl leading-none font-bold text-white sm:text-2xl">
+        {linedUp ? "✓" : direction === "left" ? "←" : "→"}
       </span>}
     </div>
     <div className={"grid min-w-0 gap-3 " + (error && !ready ? "col-span-full" : "")}>
-      {!busy && !needsRestart && <p className="@min-[42rem]:min-h-[4.65em]">{direction && positioned ? hints.holdGuide : guide}</p>}
+      {!busy && !needsRestart && <p className="@min-[42rem]:min-h-[4.65em]">{direction && linedUp ? hints.holdGuide : guide}</p>}
       {error && <p role="alert" className="text-danger">{t[error]}</p>}
       {!ready && !error && <p role="status">{t.opening}</p>}
-      {ready && !error && (busy
+      {ready && !error && !manualOnly && (busy
         ? <p role="status" className="rounded-xl bg-surface p-4 font-semibold text-brand">{busy}</p>
         : <div role="status" aria-atomic="true" data-testid="camera-coach"
             data-state={!needsRestart && hint.aligned === false ? "adjust" : hint.position}
@@ -171,7 +190,7 @@ export function LivePracticeCamera({ shot, guide, action, onCapture, cancel, onI
       {feedback && <p className="text-sm font-medium text-danger" role="alert">{feedback}</p>}
       {ready && needsRestart && <button type="button" className="action-primary" onClick={restart}>{hints.restart}</button>}
       {ready
-        ? !needsRestart && <button type="button" className="action-primary disabled:opacity-60" onClick={capture} disabled={saving}>{action}</button>
+        ? !needsRestart && <button type="button" className="action-primary disabled:opacity-60" onClick={() => void capture()} disabled={saving || !!busy}>{action}</button>
         : error && <button type="button" className="action-primary" onClick={() => {
           setError(null);
           setSaving(false);

@@ -1,60 +1,103 @@
 "use client";
 
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useState, type RefObject } from "react";
+import { CameraHold, maxGapMs } from "@/lib/identity/camera-hold";
+import { captureReferenceFrame, clearFrame } from "@/lib/identity/practice-camera-frames";
 
 export type GuideStep = "card" | "selfie" | "left" | "right";
 export type GuideSource = {
   aligned: (video: HTMLVideoElement) => boolean;
-  pixels: (video: HTMLVideoElement) => ImageData[];
+  pixels: (video: HTMLVideoElement | HTMLCanvasElement) => ImageData[];
 };
 const results = ["missing", "multiple", "too-close", "center-left", "center-right", "move", "recenter", "ready"] as const;
 type Position = typeof results[number] | "unavailable" | "checking";
-type Guidance = { step: GuideStep; aligned: boolean | null; position: Position };
+type Guidance = { step: GuideStep; aligned: boolean | null; position: Position; progress: number };
 
-// Hints are disposable. A capture always checks the clicked frame independently.
-// The detector sees one sample at a time and never receives an account identifier.
+// One sample at a time. The detector never receives an account identifier.
+// A hint can trigger the shutter, but never replaces the capture checks.
 export function useCameraGuidance(
   preview: RefObject<HTMLVideoElement | null>, running: boolean, step: GuideStep,
   aligned: GuideSource["aligned"], pixels: GuideSource["pixels"],
+  onReady: (step: GuideStep, frame: HTMLCanvasElement) => void,
 ) {
   const [hint, setHint] = useState<Guidance | null>(null);
+  const shutter = useEffectEvent(onReady);
 
   useEffect(() => {
     const video = preview.current;
     if (!running || !video) return;
+    const track = (video.srcObject as MediaStream | null)?.getVideoTracks()[0];
+    const hold = new CameraHold();
     let disposed = false;
+    let stalled = 0;
     let worker: Worker | null = null;
     let timer: number | undefined;
     let timeout: number | undefined;
-    let waiting = false;
-    let position: Position = "checking";
+    let pending: { sampled: number; frame: number; aligned: boolean } | null = null;
+    let candidate: HTMLCanvasElement | null = null;
 
+    function reset() {
+      hold.reset();
+      clearFrame(candidate);
+      candidate = null;
+      if (pending) pending.aligned = false;
+      stalled = 0;
+      setHint(null);
+    }
     function stop() {
       window.clearInterval(timer);
       window.clearTimeout(timeout);
       worker?.terminate();
       worker = null;
-      waiting = false;
+      pending = null;
+      clearFrame(candidate);
+      candidate = null;
+      hold.reset();
     }
     function failed() {
-      window.clearTimeout(timeout);
-      worker?.terminate();
-      worker = null;
-      waiting = false;
-      position = "unavailable";
+      stop();
+      // Document alignment can still guide a manual shot if the detector fails.
+      function manual() {
+        if (!video || !live()) return;
+        let inFrame = false;
+        try { inFrame = aligned(video); } catch { /* Await a readable frame. */ }
+        setHint(last => last?.step === step && last.position === "unavailable" && last.aligned === inFrame
+          ? last : { step, aligned: inFrame, position: "unavailable", progress: 0 });
+      }
+      timer = window.setInterval(manual, 400);
+      manual();
+    }
+    function live() {
+      return !document.hidden && video && !video.paused && !video.ended &&
+        video.readyState >= video.HAVE_CURRENT_DATA && track?.readyState === "live" && track.enabled && !track.muted;
     }
     function sample() {
-      if (disposed || document.hidden || !video || video.readyState < video.HAVE_CURRENT_DATA) return;
-      let inFrame = false;
-      try { inFrame = aligned(video); } catch { /* Camera may be switching. */ }
-      setHint(last => last?.step === step && last.position === position && last.aligned === inFrame
-        ? last : { step, position, aligned: inFrame });
-      if (!worker || waiting) return;
+      if (disposed || !worker || !video) return;
+      if (!live()) return reset();
+      if (pending) {
+        if (performance.now() - pending.sampled > maxGapMs) {
+          hold.reset();
+          clearFrame(candidate);
+          candidate = null;
+          setHint(null);
+        }
+        return;
+      }
       let images: ImageData[] = [];
       try {
-        images = pixels(video);
+        const sampled = performance.now();
+        const frame = video.getVideoPlaybackQuality?.().totalVideoFrames || video.currentTime;
+        const inFrame = aligned(video);
+        if (!inFrame) hold.reset();
+        // Framing is available before a cold detector finishes loading.
+        setHint(last => last?.step === step && last.aligned === inFrame
+          ? last : { step, aligned: inFrame, position: "checking", progress: 0 });
+        // Check the exact still that will be passed to the shutter. Never
+        // grab a different frame after waiting for the detector to respond.
+        if (inFrame && hold.due(sampled)) candidate = captureReferenceFrame(video);
+        images = pixels(candidate ?? video);
         const movement = step === "left" || step === "right";
-        waiting = true;
+        pending = { sampled, frame, aligned: inFrame };
         timeout = window.setTimeout(failed, 15000);
         worker.postMessage({
           mode: "guide", step: movement ? "movement" : step,
@@ -68,38 +111,61 @@ export function useCameraGuidance(
     }
     function start() {
       if (disposed || document.hidden) return;
-      position = "checking";
+      setHint(null);
+      stalled = 0;
       try {
         const current = new Worker("/practice-face/worker.mjs", { type: "module", name: "camera-position" });
         worker = current;
         current.onmessage = ({ data }) => {
-          if (current !== worker || disposed) return;
+          if (current !== worker || disposed || !pending) return;
           if (!results.includes(data)) return failed();
           window.clearTimeout(timeout);
-          position = data;
-          waiting = false;
-          setHint(last => last?.step === step && last.position !== position ? { ...last, position } : last);
+          const shot = pending;
+          pending = null;
+          if (!live()) return reset();
+          const progress = hold.observe(shot.sampled, performance.now(), shot.frame, shot.aligned && data === "ready");
+          // A slow phone may recognize the pose but never receive fresh
+          // samples fast enough. Offer manual capture instead of looping.
+          stalled = data === "ready" && shot.aligned && progress === 0 ? stalled + 1 : 0;
+          if (stalled >= 4) return failed();
+          if (candidate && progress === 1) {
+            const frame = candidate;
+            candidate = null;
+            // The next step or busy state will stop this worker. Reset
+            // here as well if the capture is synchronously rejected.
+            reset();
+            shutter(step, frame);
+            return;
+          }
+          clearFrame(candidate);
+          candidate = null;
+          setHint(last => last?.step === step && last.position === data && last.aligned === shot.aligned &&
+            last.progress === progress ? last : { step, position: data, aligned: shot.aligned, progress });
         };
         current.onerror = () => { if (current === worker) failed(); };
-      } catch { failed(); }
+      } catch { return failed(); }
+      timer = window.setInterval(sample, 250);
       sample();
-      timer = window.setInterval(sample, 400);
     }
     function visibility() {
       stop();
       setHint(null);
       start();
     }
+    video.addEventListener("pause", reset);
+    track?.addEventListener("mute", reset);
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("pagehide", stop);
     queueMicrotask(start);
     return () => {
       disposed = true;
       stop();
+      video.removeEventListener("pause", reset);
+      track?.removeEventListener("mute", reset);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", stop);
     };
   }, [preview, running, step, aligned, pixels]);
 
-  return running && hint?.step === step ? hint : { step, position: "checking" as const, aligned: null };
+  return running && hint?.step === step ? hint : { step, position: "checking" as const, aligned: null, progress: 0 };
 }

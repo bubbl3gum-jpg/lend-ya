@@ -6,7 +6,7 @@ import { LivePracticeCamera } from "./live-practice-camera";
 import { documentInFrame } from "@/lib/identity/document-continuity";
 import { comparisonText } from "@/lib/i18n/face-comparison";
 import {
-  captureReferenceFrame, clearFrame, cropFrame, faceRect, guides, photoDocuments,
+  clearFrame, cropFrame, faceRect, guides, photoDocuments,
   portraitPixels, type PhotoDocument,
 } from "@/lib/identity/practice-camera-frames";
 
@@ -25,7 +25,7 @@ function PhotoPreview({ frame, label }: { frame: RefObject<HTMLCanvasElement | n
     canvas.getContext("2d")?.drawImage(source, 0, 0);
     return () => clearFrame(canvas);
   }, [frame]);
-  return <figure className="min-w-0"><canvas ref={dest} aria-label={label} role="img" className="w-full rounded-lg" />
+  return <figure className="min-w-0"><canvas ref={dest} aria-label={label} role="img" className="w-full transform-none scale-none rounded-lg" />
     <figcaption>{label}</figcaption></figure>;
 }
 function inFrame(first: HTMLCanvasElement, held: HTMLCanvasElement | HTMLVideoElement | null, boxes: ReturnType<typeof guides>) {
@@ -101,7 +101,7 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
     return () => { window.removeEventListener("pagehide", exit); clearCaptures(); };
   }, [leave, clearCaptures]);
 
-  // The hint never authorizes a capture. Recheck the actual frames on every click.
+  // Both automatic and manual shots must pass the same document checks.
   const checkFraming = useCallback((video: HTMLVideoElement) => {
     if (!kind) return false;
     const rects = guides(kind, vertical);
@@ -115,7 +115,7 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
     return aligned;
   }, [kind, vertical, stage]);
 
-  const previewPixels = useCallback((video: HTMLVideoElement) => {
+  const previewPixels = useCallback((video: HTMLVideoElement | HTMLCanvasElement) => {
     if (stage === "card" && kind) return [portraitPixels(video, guides(kind, vertical).card)];
     if (!direction || !center.current) return [portraitPixels(video, faceRect)];
     const before = portraitPixels(center.current, faceRect);
@@ -133,16 +133,15 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
     setFeedback(null);
     setStage(card.current && selfie.current ? "review" : card.current ? "selfie-ready" : "consent");
   }
-  async function capture(video: HTMLVideoElement, active: () => boolean) {
-    if (!consent || !kind || operation.current) return;
+  async function capture(shot: HTMLCanvasElement, active: () => boolean) {
+    if (!consent || !kind || operation.current) { clearFrame(shot); return; }
     const controller = new AbortController();
     cancelOperation();
     operation.current = controller;
     const current = () => active() && !controller.signal.aborted;
-    let frame: HTMLCanvasElement | null = null;
+    let frame: HTMLCanvasElement | null = shot;
     setFeedback(null);
     try {
-      frame = captureReferenceFrame(video);
       if (stage === "card") {
         if (!inFrame(frame, null, boxes)) {
           if (current()) setFeedback("firstCardRetry");
@@ -294,7 +293,7 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
       <LivePracticeCamera key={stage} shot={stage} onInterrupt={interrupt} cancel={cancelCapture} onCapture={capture}
         direction={direction} idBox={stage === "card" ? boxes.card : boxes.held}
         checkFraming={checkFraming} pixels={previewPixels} restart={() => beginCapture("selfie")}
-        busy={busy && t[busy]} feedback={feedback && t[feedback]}
+        busy={busy && t[busy]} feedback={feedback && t[feedback]} manualOnly={feedback === "unavailable"}
         guide={stage === "card" ? (kind === "passport" ? t.passportGuide : t.cardGuide) : direction ? t.moveGuide : t.selfieGuide}
         action={stage === "card" ? t.cardTake : direction ? t.move : t.neutral} />
     </div>}

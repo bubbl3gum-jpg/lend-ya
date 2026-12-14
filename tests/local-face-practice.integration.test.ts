@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { expect, type Page } from "playwright/test";
 import { launchBrowser } from "./support/browser";
-import type { PhotoDocument } from "../lib/identity/practice-camera-frames";
+import { faceRect, guides, type PhotoDocument } from "../lib/identity/practice-camera-frames";
 import { professorApp } from "./support/professor-app";
 
 async function browserStorage(page: Page) {
@@ -34,7 +34,10 @@ for (const onboarding of [false, true]) test(onboarding
   await expect(admin.getByRole("button", { name: "Start face comparison" })).toHaveCount(0);
   await admin.close();
 
-  const page = await browser.newPage({ serviceWorkers: "block" });
+  const page = await browser.newPage({
+    serviceWorkers: "block",
+    ...(onboarding ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {}),
+  });
   page.setDefaultTimeout(15000);
   const signup = { name: "New participant", email: "new@example.test", password: crypto.randomUUID() };
   let userId = ids.RENTER;
@@ -125,6 +128,21 @@ for (const onboarding of [false, true]) test(onboarding
     await expect(coach).toContainText(instruction);
     if (screenshot) await panel.screenshot({ path: path.join(workspace.dir, screenshot) });
   };
+  const expectUnmirrored = async (selector: string, count: number) => {
+    const media = panel.locator(selector);
+    await expect(media).toHaveCount(count);
+    // Drawing a video on a canvas ignores CSS. Check the actual preview,
+    // review canvases and their wrappers for both ways CSS can flip them.
+    const flipped = await media.evaluateAll(nodes => nodes.some(node => {
+      for (let el: Element | null = node; el; el = el.parentElement) {
+        const style = getComputedStyle(el);
+        if (style.transform !== "none" && new DOMMatrixReadOnly(style.transform).a < 0) return true;
+        if (Number.parseFloat(style.scale) < 0) return true;
+      }
+      return false;
+    }));
+    assert.equal(flipped, false, selector + " should preserve left and right");
+  };
   const begin = async (kind: PhotoDocument, horizontalStudent = false) => {
     await start.click();
     await expect(panel.getByRole("radio")).toHaveCount(4);
@@ -158,6 +176,7 @@ for (const onboarding of [false, true]) test(onboarding
     assert.equal(acknowledgements, 0);
     assert.equal(await finished(), onboarding ? false : undefined);
     const horizontalStudent = outcome === "handheld-student";
+    const automatic = outcome === "same" || horizontalStudent;
     const card = await begin(outcome === "interrupted" ? "national" : outcome === "unavailable" ? "arc" :
       outcome === "different" || outcome === "passport" ? "passport" :
       onboarding || horizontalStudent ? "student" : "national", horizontalStudent);
@@ -165,43 +184,63 @@ for (const onboarding of [false, true]) test(onboarding
     const paint = (person?: "a-selfie" | "a-left" | "a-right") =>
       paintCameraFrame(page, card, portrait, person, horizontalStudent);
     await paint();
+    const cardStart = await page.evaluate(() => performance.now());
     await button("Open camera").click();
     await expect(button("Take ID photo")).toBeEnabled();
     await presentFrame(page);
-    if (horizontalStudent) await expectCoach("ready", "Take ID photo", "card-guide.png");
-    await button("Take ID photo").click();
+    if (automatic) {
+      await expectUnmirrored("video", 1);
+      await expectCoach("ready", "1 second", horizontalStudent ? "card-guide.png" : undefined);
+    } else {
+      await button("Take ID photo").click();
+    }
     await modelResult("Open selfie camera", card);
+    if (automatic) assert(await page.evaluate(() => performance.now()) - cardStart >= 1000, "ID captured too soon");
     await paint("a-selfie");
     modelUnavailable = outcome === "unavailable";
     await button("Open selfie camera").click();
     await expect(button("Start movement challenge")).toBeEnabled();
     await presentFrame(page);
     const aligned = panel.getByRole("status").filter({ hasText: /ID lined up/i });
-    await expect(aligned).toBeVisible();
-    if (horizontalStudent) await expectCoach("ready", "Start movement challenge", "selfie-guide.png");
+    await expect(aligned).toBeVisible({ timeout: 15000 });
+    if (automatic) await expectUnmirrored("video", 1);
+    if (horizontalStudent) await expectCoach("ready", "1 second", "selfie-guide.png");
     if (outcome === "unavailable") {
       await expect(panel.getByTestId("camera-coach")).toContainText(/live hints unavailable/i, { timeout: 20000 });
       await expect(button("Start movement challenge")).toBeEnabled();
     }
-    if (outcome === "interrupted") {
+    const challenge = panel.locator("[data-direction]");
+    if (outcome === "interrupted" || outcome === "same") {
       // The printed portrait is still visible when the participant leaves the frame.
-      await expectCoach("ready", "Start movement challenge");
-      await page.evaluate(() => {
+      await expectCoach("ready", "1 second");
+      await page.evaluate(({ x, y, w, h }) => {
         const ctx = window.portraitTestCamera.canvas.getContext("2d")!;
         ctx.fillStyle = "#363533";
-        ctx.fillRect(24, 80, 390, 390);
-      });
+        ctx.fillRect(x, y, w, h);
+      }, faceRect);
       await presentFrame(page);
       await expectCoach("missing", /face/i);
-      await expect(aligned).toBeVisible();
+      await expect(aligned).toBeVisible({ timeout: 15000 });
       await expect(button("Start movement challenge")).toBeEnabled();
+      // Keep the face absent beyond the full capture window. Restoring
+      // it must start a new hold, not resume or finish the previous one.
+      await page.waitForTimeout(1100);
+      await expect(challenge).toHaveCount(0);
+      await expectCoach("missing", /face/i);
+      const restored = await page.evaluate(() => performance.now());
       await paint("a-selfie");
-      await expectCoach("ready", "Start movement challenge");
-      await page.evaluate(() => {
+      await expectCoach("ready", "1 second", onboarding && automatic ? "selfie-phone.png" : undefined);
+      if (automatic) {
+        await challenge.waitFor({ state: "visible", timeout: 60000 });
+        assert(await page.evaluate(() => performance.now()) - restored >= 1000, "lost face did not reset the hold");
+      }
+    }
+    if (outcome === "interrupted") {
+      await page.evaluate(({ x, y, w, h }) => {
         const ctx = window.portraitTestCamera.canvas.getContext("2d")!;
         ctx.fillStyle = "#363533";
-        ctx.fillRect(429, 190, 350, 220);
-      });
+        ctx.fillRect(x, y, w, h);
+      }, guides(card, false).held);
       await presentFrame(page);
       await expect(panel.getByRole("status").filter({ hasText: /move it back/i })).toBeVisible();
       await button("Start movement challenge").click();
@@ -209,14 +248,14 @@ for (const onboarding of [false, true]) test(onboarding
       await expect(button("Capture movement")).toHaveCount(0);
       assert.deepEqual(await account(), before);
       await paint("a-selfie");
-      await expect(aligned).toBeVisible();
+      await expect(aligned).toBeVisible({ timeout: 15000 });
       await expect(panel.getByRole("alert")).toHaveCount(0);
       // Deliberately click too soon. An off-center starting image cannot
       // be repaired by following the arrow from the wrong starting pose.
       await paint("a-left");
       await expectCoach("center-right", /right on screen/i);
     }
-    await button("Start movement challenge").click();
+    if (!automatic) await button("Start movement challenge").click();
     if (outcome === "interrupted") {
       await expectCoach("recenter", /restart selfie/i);
       await expect(button("Capture movement")).toHaveCount(0);
@@ -225,7 +264,7 @@ for (const onboarding of [false, true]) test(onboarding
       await paint("a-selfie");
       await expect(button("Capture movement")).toHaveCount(0);
       await expect(panel.locator("[data-direction]")).toHaveCount(0);
-      await expectCoach("ready", "Start movement challenge");
+      await expectCoach("ready", "1 second");
       await button("Start movement challenge").click();
       await expect(button("Capture movement")).toBeVisible();
       await page.evaluate(() => {
@@ -240,7 +279,7 @@ for (const onboarding of [false, true]) test(onboarding
       await noCaptures();
       continue;
     }
-    if (outcome === "same") {
+    if (outcome === "different") {
       // Hold perfectly still for the first challenge; motion needs observed evidence.
       await button("Capture movement").click();
       await expect(panel.getByRole("alert")).toContainText(/requested movement was unclear/i, { timeout: 60000 });
@@ -248,22 +287,30 @@ for (const onboarding of [false, true]) test(onboarding
       assert.deepEqual(await account(), before);
       await button("Start movement challenge").click();
     }
-    const challenge = panel.locator("[data-direction]");
-    await expect(challenge).toBeVisible();
+    await expect(challenge).toBeVisible({ timeout: 60000 });
     const direction = await challenge.getAttribute("data-direction");
     assert(["left", "right"].includes(direction ?? ""), "visible movement challenge has a supported direction");
-    if (horizontalStudent) await expectCoach("move", direction === "left" ? /\bleft\b/i : /\bright\b/i, "move-guide.png");
+    if (horizontalStudent || (onboarding && automatic)) {
+      await expectCoach("move", direction === "left" ? /\bleft\b/i : /\bright\b/i, "move-guide.png");
+      const arrow = await panel.getByText(direction === "left" ? "←" : "→", { exact: true }).boundingBox();
+      const video = await panel.locator("video").boundingBox();
+      const coach = await panel.getByTestId("camera-coach").boundingBox();
+      assert(arrow && video && coach);
+      assert(arrow.y >= video.y + video.height * (faceRect.y + faceRect.h) / 600 - 0.5, "arrow overlaps face");
+      assert(arrow.y + arrow.height <= video.y + video.height, "arrow outside preview");
+      if (onboarding) {
+        assert(coach.y + coach.height - video.y <= page.viewportSize()!.height, "camera and instructions should fit together on a phone");
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+    }
+    const moveStart = await page.evaluate(() => performance.now());
     await paint(direction === "left" ? "a-left" : "a-right");
-    if (horizontalStudent) {
-      await expectCoach("ready", "Capture movement", "handheld-student.png");
+    if (automatic) {
+      await expectCoach("ready", "1 second", horizontalStudent ? "handheld-student.png" : "movement.png");
       await expect(panel.getByText(/Hold still. Keep facing the camera/)).toBeVisible();
       await expect(panel.getByText(/lean sideways/i)).toHaveCount(0);
     }
-    if (outcome === "same") {
-      // Only the generated character and fictional document appear here.
-      await panel.screenshot({ path: path.join(workspace.dir, "movement.png") });
-    }
-    await button("Capture movement").click();
+    if (!automatic) await button("Capture movement").click();
     if (outcome === "unavailable") {
       await expect(panel.getByRole("alert")).toContainText(/unavailable/i, { timeout: 60000 });
       assert(failedModelLoads > 0, "the app requested the unavailable local model");
@@ -275,8 +322,16 @@ for (const onboarding of [false, true]) test(onboarding
     }
     await modelResult("Compare faces", card);
     await expect(panel.getByRole("img")).toHaveCount(2);
-    if (outcome === "same") {
+    if (automatic) {
+      assert(await page.evaluate(() => performance.now()) - moveStart >= 1000, "movement captured too soon");
+      await expectUnmirrored('canvas[role="img"]', 2);
+      await expect.poll(() => retainedCaptures(page)).toEqual({ liveTracks: 0, imageUrls: 0 });
       await panel.screenshot({ path: path.join(workspace.dir, "photo-review.png") });
+      assert.equal(acknowledgements, 0, "review must wait for an explicit comparison");
+      assert.equal(await finished(), onboarding ? false : undefined);
+      assert.deepEqual(await account(), before);
+    }
+    if (outcome === "different") {
       await button("Retake selfie").click();
       await expect(button("Start movement challenge")).toBeVisible();
       await button("Cancel camera").click();

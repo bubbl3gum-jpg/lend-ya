@@ -2,7 +2,9 @@
 export type FrameRect = { x: number; y: number; w: number; h: number };
 export const photoDocuments = ["national", "arc", "passport", "student"] as const;
 export type PhotoDocument = (typeof photoDocuments)[number];
-export const faceRect = { x: 24, y: 80, w: 390, h: 390 };
+// Keep the full-size document shot for detail. During the selfie give
+// the face room to move while keeping the held ID in its own region.
+export const faceRect = { x: 20, y: 72, w: 448, h: 448 };
 
 function centered(x: number, y: number, w: number, h: number): FrameRect {
   return { x: x - w / 2, y: y - h / 2, w, h };
@@ -11,9 +13,9 @@ function centered(x: number, y: number, w: number, h: number): FrameRect {
 // These describe framing, never proof of document type, issuer or validity.
 export function guides(kind: PhotoDocument, vertical: boolean) {
   if (kind === "student" && vertical)
-    return { card: centered(400, 300, 290, 460), held: centered(604, 300, 180, 286) };
+    return { card: centered(400, 300, 290, 460), held: centered(632, 300, 180, 286) };
   const page = kind === "passport";
-  return { card: centered(400, 300, 630, page ? 444 : 396), held: centered(604, 300, 350, page ? 246 : 220) };
+  return { card: centered(400, 300, 630, page ? 444 : 396), held: centered(632, 300, 292, page ? 206 : 184) };
 }
 
 export function clearFrame(frame: HTMLCanvasElement | null) {

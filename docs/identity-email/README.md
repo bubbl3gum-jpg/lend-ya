@@ -21,7 +21,7 @@ Use your saved **professor** resume command to keep your existing accounts and b
 
 New owners and renters see this step at first sign-in on the configured app. An existing participant can open **Account → Face comparison & trust → Start face comparison**. The screens below are from Chromium using fictional camera inputs. You do not need to make or print a card.
 
-A green check means the position looks right. You still press each button yourself. Keep an eye on the message beside the camera or just below it on a narrow screen.
+The preview and the photo both preserve left and right, so ID text reads normally. Once the guides turn green, hold still for one second. The bar fills as the camera confirms your position and resets if you move out of place. The shutter buttons still work manually. Keep an eye on the message beside the camera or just below it on a narrow screen.
 
 Select your document type, choose vertical for a portrait-format student ID, review the privacy notice and open the camera.
 
@@ -29,13 +29,13 @@ Select your document type, choose vertical for a portrait-format student ID, rev
 
 ### 1. Photograph your ID
 
-Hold up just the front of the card or the photo page of your passport. Keep all four corners visible and tilt the document slightly if there’s glare. When you see **Portrait in view**, check the text is clear and press **Take ID photo**. If the preview is blurry, retake it before continuing.
+Hold up just the front of the card or the photo page of your passport. Keep all four corners visible and tilt the document slightly if there’s glare. When you see **Portrait in view**, hold still for automatic capture. If the preview is blurry, retake it before continuing.
 
 ![The camera finds a fictional student ID portrait](card-guide.png)
 
 ### 2. Take the selfie
 
-Open the selfie camera. Look straight ahead in the left box and hold the same ID in the right box, photo facing the camera. If its edges are cut off, move just the ID a little farther away. Wait for **ID lined up · Face centered**. Press **Start movement challenge** to take the selfie.
+Open the selfie camera. Look straight ahead in the larger left box and hold the same ID in the smaller right box, photo facing the camera. If its edges are cut off, move just the ID a little farther away. Wait for **ID lined up · Face centered**. Keep both in place for one second to take the selfie automatically.
 
 ![Separate green ticks on the face and ID guides](selfie-guide.png)
 
@@ -45,7 +45,7 @@ Keep the ID still. Lean sideways a little while looking straight ahead. Watch wh
 
 ![Direction to move in the preview](move-guide.png)
 
-When the arrow becomes a tick, hold still and press **Capture movement**. If you started too far off center, choose **Restart selfie** to try again with the same ID photo.
+When the arrow becomes a tick, hold the pose for one second. The movement frame is checked and discarded. If you started too far off center, choose **Restart selfie** to try again with the same ID photo.
 
 ![The hold prompt when the movement is far enough](movement.png)
 
