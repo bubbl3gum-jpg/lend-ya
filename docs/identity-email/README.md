@@ -8,11 +8,12 @@ Stop the previous launcher with Control-C. In Terminal, run each line separately
 cd ~/lend-ya-professor-demo
 git fetch origin feature/stephen/identity-email
 git switch -c feature/stephen/identity-email FETCH_HEAD
+npm ci
 npm run db:generate
 npm run face:prepare
 ```
 
-If you already have this branch locally, replace the third line with `git switch feature/stephen/identity-email` followed by `git merge --ff-only FETCH_HEAD`. A new checkout needs `npm ci` before generating the client. The [desktop guide](../professor-desktop-demo.md) covers PostgreSQL and changing Docker ports.
+If you already have this branch locally, replace the third line with `git switch feature/stephen/identity-email` followed by `git merge --ff-only FETCH_HEAD`. Run `npm ci` even on a previous checkout to install the Gmail dependency. The [desktop guide](../professor-desktop-demo.md) covers PostgreSQL and changing Docker ports.
 
 Use your saved **professor** resume command to keep your existing accounts and bookings. `npm run demo:professor` without a resume ID creates a separate workspace. Open the **/login** address printed in Terminal. The port belongs to that workspace. Keep the launcher running.
 
@@ -66,6 +67,6 @@ An appearance match cannot establish ownership, age, issuer, document validity o
 
 ## Receive a real reset email
 
-[Configure Resend once](resend.md). Use a mailbox you control, registered in this same workspace. Choose **Forgot your password?** on the login screen. With the Mac launcher, open the emailed link on that Mac while the launcher is running. Hosted apps use their configured HTTPS origin. The app does not offer local folder delivery as a fallback. Reserved addresses such as `bob@example.test` cannot receive real email.
+[Configure Gmail or Resend once](resend.md). Use a mailbox you control, registered in this same workspace. Choose **Forgot your password?** on the login screen. With the Mac launcher, open the emailed link on that Mac while the launcher is running. Hosted apps use their configured HTTPS origin. The app does not offer local folder delivery as a fallback. Reserved addresses such as `bob@example.test` cannot receive real email.
 
 [Verification record](checks.md)

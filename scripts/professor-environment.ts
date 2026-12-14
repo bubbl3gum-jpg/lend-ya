@@ -2,17 +2,31 @@ import { hkdfSync } from "node:crypto";
 import { readFile, lstat } from "node:fs/promises";
 import { parse } from "dotenv";
 import { parseEmail } from "../lib/api-validation";
-import { readEmailConfig, validPersonalSender, validResendSender } from "../lib/email/config";
+import { readEmailConfig, validGmailSender, validPersonalSender, validResendSender } from "../lib/email/config";
 import { childEnvironment } from "./local-app-process";
 import { DemoError, type Workspace } from "./testing-panel/workspace";
 
-type Mail = { from: string; key: string; testRecipient?: string };
+type Mail = { from: string } & (
+  | { key: string; testRecipient?: string; gmailAppPassword?: never }
+  | { gmailAppPassword: string; key?: never; testRecipient?: never }
+);
+
+export function workerMailEnv(mail: Mail | null) {
+  return { RESEND_API_KEY: mail?.key ?? "", RECOVERY_GMAIL_APP_PASSWORD: mail?.gmailAppPassword ?? "" };
+}
 
 export const mailFile = ".env.professor.local";
 
 export function parseProfessorMail(settings: Record<string, string>): Mail {
   const from = parseEmail(settings.RECOVERY_EMAIL_FROM);
   const key = settings.RESEND_API_KEY;
+  const gmailAppPassword = settings.RECOVERY_GMAIL_APP_PASSWORD;
+  if (settings.RECOVERY_EMAIL_MODE === "professor-gmail") {
+    if (from && !key && !settings.RECOVERY_EMAIL_TEST_RECIPIENT && validGmailSender(from, gmailAppPassword))
+      return { from, gmailAppPassword };
+    throw new DemoError("Use a dedicated Gmail address and its 16-letter Google app password.");
+  }
+  if (gmailAppPassword) throw new DemoError("Choose one email provider in npm run mail:setup.");
   if (settings.RECOVERY_EMAIL_MODE === "professor-resend-personal") {
     const testRecipient = parseEmail(settings.RECOVERY_EMAIL_TEST_RECIPIENT);
     if (from && testRecipient && validPersonalSender(from, testRecipient, key))
@@ -36,7 +50,7 @@ export async function professorMailSettings(): Promise<Mail | null> {
     return parseProfessorMail(settings);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new DemoError("Check .env.professor.local, its private permissions (600), delivery mode, sender and API key. Run npm run mail:setup to update settings.");
+    throw new DemoError("Check .env.professor.local, its private permissions (600), delivery mode, sender and credentials. Run npm run mail:setup to update settings.");
   }
 }
 
@@ -50,14 +64,14 @@ export async function professorEnvironment(w: Workspace, origin: string, mail: M
     MEETUP_STATION_RADII_JSON: "{}", MEETUP_STATION_RADIUS_M: "200", MEETUP_INTERCHANGE_RADIUS_M: "350",
     MEETUP_MAX_ACCURACY_M: "100", MEETUP_TEST_LOCATION_ENABLED: "admin-controlled", MEETUP_TEST_LOCATION_USER_IDS: "",
     MEETUP_PREVIEW_USER_IDS: "", PROFESSOR_DEMO_ORIGIN: origin,
-    RECOVERY_EMAIL_MODE: !mail ? "disabled" : mail.testRecipient ? "professor-resend-personal" : "professor-resend",
+    RECOVERY_EMAIL_MODE: !mail ? "disabled" : mail.gmailAppPassword ? "professor-gmail" : mail.testRecipient ? "professor-resend-personal" : "professor-resend",
     RECOVERY_APP_ORIGIN: origin,
     RECOVERY_EMAIL_FROM: mail?.from ?? "",
-    RECOVERY_EMAIL_TEST_RECIPIENT: mail?.testRecipient ?? "", RECOVERY_TRUSTED_IP_HEADER: "", RESEND_API_KEY: "",
+    RECOVERY_EMAIL_TEST_RECIPIENT: mail?.testRecipient ?? "", RECOVERY_TRUSTED_IP_HEADER: "", ...workerMailEnv(null),
     RECOVERY_EMAIL_ENCRYPTION_KEY: Buffer.from(hkdfSync("sha256", Buffer.from(w.keys.qr, "hex"), w.id, "professor-recovery-outbox", 32)).toString("base64"),
   };
   try {
-    readEmailConfig({ ...env, RESEND_API_KEY: mail?.key ?? "" });
+    readEmailConfig({ ...env, ...workerMailEnv(mail) });
   } catch {
     throw new DemoError("Invalid professor recovery configuration. Check the sender domain, key and local workspace.");
   }

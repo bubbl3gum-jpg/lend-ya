@@ -9,6 +9,7 @@ import path from "node:path";
 import { deliveryHealthId, readEmailConfig, recipientAllowed } from "../lib/email/config";
 import { encryptEmail, decryptEmail } from "../lib/email/crypto";
 import { recoveryEmail, passwordChangedEmail } from "../lib/email/templates";
+import { sendWithGmail, verifyGmail } from "../lib/email/gmail";
 import { sendWithResend } from "../lib/email/resend";
 
 const validEnv = () => ({
@@ -147,6 +148,8 @@ test("professor mail preflight requires private opt-in and never prints the send
   const file = path.join(cwd, ".env.professor.local");
   const key = "re_" + randomUUID();
   const from = "security@fictional.demo";
+  const googleUser = "setup.fixture@gmail.com";
+  const googlePass = "abcdefghijklmnop";
   const check = (status: number) => {
     const run = spawnSync(process.execPath, ["--import", pathToFileURL(require.resolve("tsx")).href,
       path.resolve("scripts/professor-demo.ts"), "--check-mail"], {
@@ -155,6 +158,7 @@ test("professor mail preflight requires private opt-in and never prints the send
     });
     const message = run.stdout + run.stderr;
     assert.ok(!message.includes(key) && !message.includes(from));
+    assert.ok(!message.includes(googleUser) && !message.includes(googlePass));
     assert.equal(run.status, status);
     return message;
   };
@@ -168,6 +172,11 @@ test("professor mail preflight requires private opt-in and never prints the send
   assert.match(check(1), /Check .env.professor.local/);
   await writeFile(file, [...personal, "RECOVERY_EMAIL_TEST_RECIPIENT=" + from].join("\n"));
   assert.match(check(0), /Personal inbox only/);
+  const gmail = ["RECOVERY_EMAIL_MODE=professor-gmail", "RECOVERY_EMAIL_FROM=" + googleUser];
+  await writeFile(file, gmail.join("\n"));
+  assert.match(check(1), /Check .env.professor.local/);
+  await writeFile(file, [...gmail, "RECOVERY_GMAIL_APP_PASSWORD=" + googlePass].join("\n"));
+  assert.match(check(0), /Gmail for all eligible registered accounts/);
   if (process.platform !== "win32") {
     await chmod(file, 0o644);
     assert.match(check(1), /private permissions/);
@@ -194,4 +203,60 @@ test("personal Resend is restricted to one external inbox in the owned professor
     { RECOVERY_EMAIL_TEST_RECIPIENT: "a,b@fictional.demo" }, { RECOVERY_EMAIL_FROM: "sender@fictional.demo" },
     { RECOVERY_EMAIL_MODE: "professor-resend" }, { RESEND_API_KEY: "bad" },
   ]) assert.throws(() => readEmailConfig({ ...env, ...override }));
+});
+
+test("Gmail requires a private app password in the worker and refuses production or overlapping providers", async () => {
+  const url = "postgresql://127.0.0.1/hustlen_test_professor_" + "a".repeat(24);
+  const env = {
+    NODE_ENV: "development", RECOVERY_EMAIL_MODE: "professor-gmail", RECOVERY_EMAIL_FROM: "sender@gmail.com",
+    DATABASE_URL: url, MRT_TEST_DATABASE_URL: url, MRT_TEST_RUN_ID: "a".repeat(24),
+    PROFESSOR_DEMO_ORIGIN: "http://127.0.0.1:3400", RECOVERY_APP_ORIGIN: "http://127.0.0.1:3400",
+    RECOVERY_EMAIL_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+  };
+  const worker = { ...env, RECOVERY_GMAIL_APP_PASSWORD: "abcdefghijklmnop" };
+  assert.throws(() => readEmailConfig(env));
+  assert.throws(() => readEmailConfig(worker, false));
+  const web = readEmailConfig(env, false)!;
+  assert.equal(web.gmail, undefined);
+  assert.equal(deliveryHealthId(readEmailConfig(worker)!), deliveryHealthId(web));
+  assert.equal(recipientAllowed(web, "renter+account@fictional.demo"), true);
+  for (const address of ["a,b@fictional.demo", "display(name)@fictional.demo", "a@fictional.demo\r\nBcc: b@fictional.demo", "fake@example.test"])
+    assert.equal(recipientAllowed(web, address), false);
+  for (const override of [
+    { NODE_ENV: "production" }, { MRT_TEST_RUN_ID: "" }, { PROFESSOR_DEMO_ORIGIN: "" },
+    { RECOVERY_EMAIL_FROM: "sender@fictional.demo" }, { RECOVERY_EMAIL_TEST_RECIPIENT: "one@fictional.demo" },
+    { RESEND_API_KEY: "re_test" }, { RECOVERY_GMAIL_APP_PASSWORD: "too short" },
+    { RECOVERY_APP_ORIGIN: "https://foreign.invalid" },
+  ]) assert.throws(() => readEmailConfig({ ...worker, ...override }));
+  assert.equal(await verifyGmail("sender@fictional.demo", worker.RECOVERY_GMAIL_APP_PASSWORD), false);
+});
+
+test("Gmail retries explicit temporary refusals, suppresses ambiguous replays and never exposes SMTP details", async () => {
+  const credentials = { user: "sender@gmail.com", appPassword: "abcdefghijklmnop" };
+  const mail = { ...message(), from: "Hustlen' <sender@gmail.com>", to: ["member@fictional.demo"] };
+  const id = randomUUID();
+  for (const [error, outcome, code] of [
+    [{ responseCode: 535 }, "unavailable", "PROVIDER_AUTH"],
+    [{ responseCode: 451 }, "temporary", "SMTP_TEMPORARY"],
+    [{ responseCode: 550 }, "permanent", "SMTP_REJECTED"],
+    [{ code: "ECONNRESET" }, "permanent", "SMTP_DELIVERY_UNKNOWN"],
+    [{ code: "EABORT" }, "permanent", "SMTP_DELIVERY_UNKNOWN"],
+  ] as const) {
+    const result = await sendWithGmail(credentials, id, mail, async () => {
+      throw { ...error, message: credentials.appPassword + mail.to[0] + mail.text };
+    });
+    assert.equal(result.outcome, outcome);
+    assert.ok("code" in result && result.code === code);
+    for (const sensitive of [credentials.appPassword, mail.to[0], "#token="])
+      assert.ok(!JSON.stringify(result).includes(sensitive));
+  }
+  let attempts = 0;
+  for (const to of [["a@fictional.demo", "b@fictional.demo"], ["bob@example.test"], ["a,b@fictional.demo"]]) {
+    const result = await sendWithGmail(credentials, id, { ...mail, to }, async () => {
+      attempts++;
+      return { accepted: to, rejected: [] };
+    });
+    assert.deepEqual(result, { outcome: "permanent", code: "SMTP_ADDRESS_BLOCKED" });
+  }
+  assert.equal(attempts, 0);
 });

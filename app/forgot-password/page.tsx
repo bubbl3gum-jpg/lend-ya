@@ -36,15 +36,19 @@ export default async function ForgotPasswordPage() {
   if (!mode || mode === "setup") return <RecoveryShell>
     <h1>Password reset email is unavailable</h1>
     {mode === "setup" ? <>
-      <p>Email is switched off for this workspace. Connect Resend once to send real reset links.</p>
+      <p>Email is switched off for this workspace. Connect Gmail or Resend once to send real reset links.</p>
       <p className="rounded-xl bg-wash p-4 text-sm">
         In the project folder, run <code>npm run mail:setup</code> and restart this workspace.
-        You can try your own inbox without a verified domain.
+        Choose option 3 for Gmail if you don’t own a domain.
       </p>
     </> : <p>We can’t send reset links right now. Please try again later.</p>}
     <div className="auth-form-footer"><Link href="/login">← Back to sign in</Link></div>
   </RecoveryShell>;
   return <RecoveryShell>
+    {mode === "professor-gmail" && <p className="rounded-xl bg-wash p-4 text-sm">
+      Use the address registered in this workspace. Any email provider is welcome.
+      Open the reset link on this computer while the app is running.
+    </p>}
     {(mode === "professor-resend" || mode === "professor-resend-personal") && <p className="rounded-xl bg-wash p-4 text-sm">
       {mode === "professor-resend-personal"
         ? "Personal inbox mode. Only the Resend account email chosen during setup can receive mail. It must also be registered in this workspace."

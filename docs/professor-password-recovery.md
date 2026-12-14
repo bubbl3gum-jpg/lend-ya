@@ -1,6 +1,6 @@
 # Password recovery in the professor demo
 
-Use the [current Resend setup and acceptance steps](identity-email/resend.md). The launcher no longer delivers messages to a folder. The following history describes the isolated test adapter and the earlier recovery implementation.
+Use the [current Gmail and Resend setup steps](identity-email/resend.md). The launcher no longer delivers messages to a folder. The following history describes the isolated test adapter and the earlier recovery implementation.
 
 ## Implementation and acceptance
 

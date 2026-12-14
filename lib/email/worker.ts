@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { PrismaClient, EmailOutbox } from "@prisma/client";
 import { deliveryHealthId, recipientAllowed, type EmailConfig } from "./config";
 import { decryptEmail } from "./crypto";
+import { sendWithGmail, type GmailTransport } from "./gmail";
 import { sendWithResend, type DeliveryResult } from "./resend";
 import type { EmailMessage } from "./templates";
 
@@ -26,8 +27,10 @@ export async function purgeExpiredEmails(database: PrismaClient): Promise<void> 
   `;
 }
 
-/** Process at most one email; leases and provider idempotency make restarts safe. */
-export async function processNextEmail(database: PrismaClient, config: EmailConfig, sender: Sender = sendWithResend): Promise<string> {
+/** Process at most one email. Only Resend can safely replay a lost acknowledgement. */
+export async function processNextEmail(
+  database: PrismaClient, config: EmailConfig, resend: Sender = sendWithResend, gmail?: GmailTransport,
+): Promise<string> {
   await assertRecoveryWorkspace(database, config);
   const healthId = deliveryHealthId(config);
   await emailWorkerHeartbeat(database, healthId);
@@ -38,13 +41,19 @@ export async function processNextEmail(database: PrismaClient, config: EmailConf
   `;
   if (health?.paused) return "paused";
   const job = await database.$transaction(async (transaction) => {
-    const [candidate] = await transaction.$queryRaw<{ id: string }[]>`
-      SELECT id FROM "EmailOutbox"
+    const [candidate] = await transaction.$queryRaw<{ id: string; status: string }[]>`
+      SELECT id, status::text AS status FROM "EmailOutbox"
       WHERE "expiresAt" > clock_timestamp() AND "nextAttemptAt" <= clock_timestamp()
       AND (status = 'PENDING' OR (status = 'PROCESSING' AND "leaseUntil" <= clock_timestamp()))
       ORDER BY "nextAttemptAt", id FOR UPDATE SKIP LOCKED LIMIT 1
     `;
     if (!candidate) return null;
+    if (config.mode === "professor-gmail" && candidate.status === "PROCESSING") {
+      return transaction.emailOutbox.update({ where: { id: candidate.id }, data: {
+        status: "FAILED", lastErrorCode: "SMTP_DELIVERY_UNKNOWN", encryptedPayload: null,
+        leaseToken: null, leaseUntil: null,
+      } });
+    }
     const [clock] = await transaction.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
     return transaction.emailOutbox.update({ where: { id: candidate.id }, data: {
       status: "PROCESSING", leaseToken: randomUUID(),
@@ -52,6 +61,7 @@ export async function processNextEmail(database: PrismaClient, config: EmailConf
     } });
   });
   if (!job) return "idle";
+  if (job.status === "FAILED") return "failed";
   const ownership = { id: job.id, status: "PROCESSING" as const, leaseToken: job.leaseToken };
   const clearLease = { leaseToken: null, leaseUntil: null };
   async function finish(status: "CANCELLED" | "FAILED", code?: string) {
@@ -91,9 +101,13 @@ export async function processNextEmail(database: PrismaClient, config: EmailConf
   let result: DeliveryResult;
   try {
     result = config.mode === "local-inbox" ? await deliverLocalMessage(config, job.id, message)
-      : await sender(config.apiKey, job.id, message);
+      : config.mode === "professor-gmail" ? await sendWithGmail(config.gmail, job.id, message, gmail)
+      : await resend(config.apiKey, job.id, message);
+  } catch {
+    result = config.mode === "professor-gmail"
+      ? { outcome: "permanent", code: "SMTP_DELIVERY_UNKNOWN" }
+      : { outcome: "unavailable", code: "PROVIDER_NETWORK", retryAfterMs: 30_000 };
   }
-  catch { result = { outcome: "unavailable", code: "PROVIDER_NETWORK", retryAfterMs: 30_000 }; }
   if (result.outcome === "accepted") {
     await database.emailOutbox.updateMany({ where: ownership, data: {
       status: "ACCEPTED", providerId: result.providerId, encryptedPayload: null, lastErrorCode: null, ...clearLease,

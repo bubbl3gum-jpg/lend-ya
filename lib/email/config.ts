@@ -3,9 +3,10 @@ import { disposableDatabaseUrl } from "../disposable-database-url";
 import { parseEmail } from "../api-validation";
 
 export type EmailConfig = {
-  mode: "local-inbox" | "professor-resend" | "professor-resend-personal" | "resend-test" | "resend-production";
+  mode: "local-inbox" | "professor-gmail" | "professor-resend" | "professor-resend-personal" | "resend-test" | "resend-production";
   workspace?: { runId: string; database: string };
   apiKey: string;
+  gmail?: { user: string; appPassword: string };
   encryptionKey: Buffer;
   origin: string;
   from: string;
@@ -13,13 +14,15 @@ export type EmailConfig = {
   clientIpHeader?: string;
 };
 
-export function readEmailConfig(env: Record<string, string | undefined> = process.env, requireApiKey = true): EmailConfig | null {
+export function readEmailConfig(env: Record<string, string | undefined> = process.env, requireCredentials = true): EmailConfig | null {
   if (!env.RECOVERY_EMAIL_MODE || env.RECOVERY_EMAIL_MODE === "disabled") return null;
   const mode = env.RECOVERY_EMAIL_MODE;
   const fail = () => { throw new Error("Recovery email configuration is invalid."); };
-  const professor = mode === "professor-resend" || mode === "professor-resend-personal";
+  const gmail = mode === "professor-gmail";
+  const professor = gmail || mode === "professor-resend" || mode === "professor-resend-personal";
   if (mode !== "local-inbox" && !professor && mode !== "resend-test" && mode !== "resend-production") return fail();
-  if ((mode !== "local-inbox" && requireApiKey && !env.RESEND_API_KEY) || /[\r\n]/.test(env.RESEND_API_KEY ?? "")) return fail();
+  if (!gmail && env.RECOVERY_GMAIL_APP_PASSWORD) return fail();
+  if ((!gmail && mode !== "local-inbox" && requireCredentials && !env.RESEND_API_KEY) || /[\r\n]/.test(env.RESEND_API_KEY ?? "")) return fail();
   const encodedKey = env.RECOVERY_EMAIL_ENCRYPTION_KEY ?? "";
   const encryptionKey = Buffer.from(encodedKey, "base64");
   if (encryptionKey.length !== 32 || encryptionKey.toString("base64") !== encodedKey) return fail();
@@ -31,12 +34,14 @@ export function readEmailConfig(env: Record<string, string | undefined> = proces
   const fromEmail = parseEmail(env.RECOVERY_EMAIL_FROM);
   if (!fromEmail || /[<>\r\n]/.test(fromEmail)) return fail();
   const testRecipient = parseEmail(env.RECOVERY_EMAIL_TEST_RECIPIENT);
+  if (gmail && (env.RESEND_API_KEY || env.RECOVERY_EMAIL_TEST_RECIPIENT ||
+      !validGmailSender(fromEmail, env.RECOVERY_GMAIL_APP_PASSWORD, requireCredentials))) return fail();
   if (mode === "resend-test" && !testRecipient) return fail();
   if (mode === "professor-resend-personal" &&
-      !validPersonalSender(fromEmail, testRecipient, env.RESEND_API_KEY, requireApiKey)) return fail();
+      !validPersonalSender(fromEmail, testRecipient, env.RESEND_API_KEY, requireCredentials)) return fail();
   if (mode === "resend-production" && loopback) return fail();
   if (mode === "resend-production" || mode === "professor-resend") {
-    if (env.RECOVERY_EMAIL_TEST_RECIPIENT || !validResendSender(fromEmail, env.RESEND_API_KEY, requireApiKey)) return fail();
+    if (env.RECOVERY_EMAIL_TEST_RECIPIENT || !validResendSender(fromEmail, env.RESEND_API_KEY, requireCredentials)) return fail();
   }
   const clientIpHeader = env.RECOVERY_TRUSTED_IP_HEADER?.toLowerCase();
   if (clientIpHeader && !["x-real-ip", "cf-connecting-ip"].includes(clientIpHeader)) return fail();
@@ -55,6 +60,7 @@ export function readEmailConfig(env: Record<string, string | undefined> = proces
     workspace = { runId, database: url.pathname.slice(1) };
   }
   return { mode, workspace, apiKey: env.RESEND_API_KEY ?? "", encryptionKey, origin: appUrl.origin,
+    gmail: gmail && requireCredentials ? { user: fromEmail, appPassword: env.RECOVERY_GMAIL_APP_PASSWORD! } : undefined,
     from: `Hustlen' <${fromEmail}>`, testRecipient: testRecipient ?? undefined, clientIpHeader };
 }
 
@@ -66,6 +72,17 @@ function externalRecipient(email: string) {
     !/(^|[.])(example[.](com|net|org)|test|example|localhost|invalid|local)$/.test(domain);
 }
 
+export function validGmailSender(from: string, password: string | undefined, requirePassword = true) {
+  return /^[a-z0-9]+(?:\.[a-z0-9]+)*@gmail\.com$/.test(from) &&
+    (requirePassword ? /^[a-z]{16}$/.test(password ?? "") : !password);
+}
+
+// Use a single bare mailbox in both the SMTP envelope and the visible To header.
+// Reject address-list syntax and comments that mail parsers could reinterpret.
+export function gmailRecipient(email: string) {
+  return externalRecipient(email) && /^[a-z0-9.!#$%&'*+/=?^_{}|~-]+@/.test(email);
+}
+
 export const personalSender = "onboarding@resend.dev";
 
 function validKey(key: string | undefined) {
@@ -74,15 +91,15 @@ function validKey(key: string | undefined) {
 
 // Resend's built-in sender can only email the Resend account holder.
 // Restrict delivery here and in the worker even if the provider changes its policy.
-export function validPersonalSender(from: string, recipient: string | null, apiKey: string | undefined, requireApiKey = true) {
+export function validPersonalSender(from: string, recipient: string | null, apiKey: string | undefined, requireCredentials = true) {
   return from === personalSender && !!recipient && externalRecipient(recipient)
-    && !recipient.endsWith("@resend.dev") && (!requireApiKey || validKey(apiKey));
+    && !recipient.endsWith("@resend.dev") && (!requireCredentials || validKey(apiKey));
 }
 
-export function validResendSender(from: string | undefined, apiKey: string | undefined, requireApiKey = true) {
+export function validResendSender(from: string | undefined, apiKey: string | undefined, requireCredentials = true) {
   const address = parseEmail(from);
   return !!address && !address.endsWith("@resend.dev") && externalRecipient(address)
-    && (!requireApiKey || validKey(apiKey));
+    && (!requireCredentials || validKey(apiKey));
 }
 
 // A stale local worker or a worker with a different encryption key cannot
@@ -93,6 +110,7 @@ export function deliveryHealthId(config: EmailConfig) {
 }
 
 export function recipientAllowed(config: EmailConfig, email: string) {
+  if (config.mode === "professor-gmail") return gmailRecipient(email);
   if (config.mode === "resend-production" || config.mode === "professor-resend") return externalRecipient(email);
   if (config.mode === "professor-resend-personal") return config.testRecipient === email && externalRecipient(email);
   return config.testRecipient === email;

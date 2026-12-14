@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { spawn, type ChildProcess } from "node:child_process";
 import { cameraAssetsReady } from "../lib/identity/portrait-workspace";
-import { professorEnvironment, professorMailSettings } from "./professor-environment";
+import { professorEnvironment, professorMailSettings, workerMailEnv } from "./professor-environment";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -28,9 +28,9 @@ async function main(args: string[]) {
   if (args.length === 1 && args[0] === "--check-mail") {
     const mail = await professorMailSettings();
     if (!mail)
-      throw new DemoError("Reset email is off. Run npm run mail:setup to connect Resend.");
-    console.log(mail.testRecipient ? "Personal inbox only." : "Verified-domain mode for all eligible accounts.");
-    console.log("Private Resend settings passed local checks. No mail sent. Confirm delivery by requesting a reset for a registered address.");
+      throw new DemoError("Reset email is off. Run npm run mail:setup to connect Gmail or Resend.");
+    console.log(mail.gmailAppPassword ? "Gmail for all eligible registered accounts." : mail.testRecipient ? "Personal inbox only." : "Verified-domain mode for all eligible accounts.");
+    console.log("Private mail settings passed local checks. No mail sent. Confirm delivery by requesting a reset for a registered address.");
     return;
   }
   if (args.length && (args.length !== 2 || args[0] !== "--resume" || !/^[a-f0-9]{24}$/.test(args[1])))
@@ -67,7 +67,7 @@ async function main(args: string[]) {
     if (stopped.signal.aborted) return;
     start("Web server", ["node_modules/next/dist/bin/next", "dev", ...nextDevBundlerArgs(), "--hostname", "127.0.0.1", "--port", String(port)]);
     if (mail) start("Recovery worker", ["--import", "tsx", "scripts/email-worker.ts"],
-      { ...env, RESEND_API_KEY: mail.key });
+      { ...env, ...workerMailEnv(mail) });
     const deadline = Date.now() + 120_000;
     while (!stopped.signal.aborted) {
       const probe = await fetch(origin + "/api/auth/me", { redirect: "manual", signal: AbortSignal.timeout(3000) }).catch(() => null);
@@ -78,6 +78,7 @@ async function main(args: string[]) {
     if (!stopped.signal.aborted) {
       console.log(`Open ${origin}/login in separate browser profiles. Initial logins in ${signIns}.`);
       console.log(!mail ? "Reset email is off. Run npm run mail:setup and resume this workspace to enable it."
+        : mail.gmailAppPassword ? "Gmail configured for eligible registered accounts. Open reset links on this computer."
         : mail.testRecipient ? "Personal Resend mode. Only the registered address matching your Resend account can receive a link on this Mac."
         : "Resend configured. Register with a real mailbox and open reset links on this computer.");
       console.log(`Tent: ${origin}/listings/${listing}. Ctrl-C preserves this workspace.`);
