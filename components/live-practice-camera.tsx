@@ -46,7 +46,7 @@ export function LivePracticeCamera({ shot, guide, action, children, onCapture, c
     async function start() {
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: shot === "card" ? "environment" : "user" } },
+          video: { width: { ideal: 1920 }, height: { ideal: 1440 }, facingMode: { ideal: shot === "card" ? "environment" : "user" } },
           audio: false,
         });
         if (generation.current !== current) {
@@ -81,6 +81,7 @@ export function LivePracticeCamera({ shot, guide, action, children, onCapture, c
     if (!ready || saving || !preview.current) return;
     const current = generation.current;
     setSaving(true);
+    setError(null);
     try {
       await onCapture(preview.current, () => generation.current === current);
     } catch {
@@ -90,9 +91,9 @@ export function LivePracticeCamera({ shot, guide, action, children, onCapture, c
     }
   }
 
-  return <div className="grid gap-3">
+  return <div className="grid min-w-0 gap-3">
     <p>{guide}</p>
-    <div className={error && !ready ? "hidden" : children ? "relative mx-auto aspect-[4/3] w-full max-w-2xl overflow-hidden rounded-xl bg-black" : ""}>
+    <div className={error && !ready ? "hidden" : children ? "relative mx-auto aspect-[4/3] w-full max-w-[min(100%,68vh)] overflow-hidden rounded-xl bg-black" : ""}>
       <video ref={preview} muted playsInline aria-label={t.camera}
         className={children ? "block size-full object-cover" : "max-h-80 w-full rounded-xl bg-black object-contain"} />
       {children}

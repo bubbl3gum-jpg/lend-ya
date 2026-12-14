@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { readEmailConfig } from "../lib/email/config";
+import { spawnSync } from "node:child_process";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
+import path from "node:path";
+import { deliveryHealthId, readEmailConfig, recipientAllowed } from "../lib/email/config";
 import { encryptEmail, decryptEmail } from "../lib/email/crypto";
 import { recoveryEmail, passwordChangedEmail } from "../lib/email/templates";
 import { sendWithResend } from "../lib/email/resend";
@@ -30,7 +35,27 @@ test("email stays disabled by default; invalid configuration fails without leaki
   ]) {
     assert.throws(() => readEmailConfig({ ...env, ...overrides }), { message: "Recovery email configuration is invalid." });
   }
-  assert.ok(readEmailConfig({ ...env, RECOVERY_EMAIL_MODE: "resend-production", RECOVERY_APP_ORIGIN: "https://hustlen.example", RECOVERY_EMAIL_FROM: "security@hustlen.example", RECOVERY_TRUSTED_IP_HEADER: "x-real-ip" }));
+});
+
+test("public web process needs no sending key and cannot report a different worker as available", () => {
+  const env = { ...validEnv(), RECOVERY_EMAIL_MODE: "resend-production", RECOVERY_APP_ORIGIN: "https://app.fictional.demo",
+    RECOVERY_EMAIL_FROM: "security@fictional.demo", RECOVERY_TRUSTED_IP_HEADER: "x-real-ip",
+    RESEND_API_KEY: "re_" + randomUUID(), RECOVERY_EMAIL_TEST_RECIPIENT: "" };
+  const worker = readEmailConfig(env)!;
+  const web = readEmailConfig({ ...env, RESEND_API_KEY: "" }, false)!;
+  assert.equal(web.apiKey, "");
+  assert.equal(deliveryHealthId(web), deliveryHealthId(worker));
+  for (const changed of [{ origin: "http://localhost" }, { from: "changed" }, { mode: "local-inbox" as const },
+    { encryptionKey: randomBytes(32) }, { testRecipient: "someone@example.test" }])
+    assert.notEqual(deliveryHealthId(web), deliveryHealthId({ ...worker, ...changed }));
+  assert.equal(recipientAllowed(worker, "renter+home@fictional.demo"), true);
+  for (const address of ["bob@example.test", "abc@localhost", "name@example.com", "a,b@fictional.demo"])
+    assert.equal(recipientAllowed(worker, address), false);
+  for (const changed of [{ RESEND_API_KEY: "" }, { RESEND_API_KEY: "invalid" }, { RECOVERY_EMAIL_TEST_RECIPIENT: "other@fictional.demo" },
+    { RECOVERY_APP_ORIGIN: "http://app.fictional.demo" }, { RECOVERY_APP_ORIGIN: "https://127.0.0.1" },
+    { RECOVERY_EMAIL_FROM: "test@example.test" }, { RECOVERY_EMAIL_FROM: "onboarding@resend.dev" },
+    { RECOVERY_TRUSTED_IP_HEADER: "" }])
+    assert.throws(() => readEmailConfig({ ...env, ...changed }), { message: "Recovery email configuration is invalid." });
 });
 
 test("email payload encryption is randomized, authenticated and bound to its job", () => {
@@ -114,4 +139,32 @@ test("local inbox requires a loopback development workspace and one synthetic re
     { DATABASE_URL: "postgresql://127.0.0.1/other" }, { RECOVERY_APP_ORIGIN: "https://example.test" },
     { RECOVERY_EMAIL_TEST_RECIPIENT: "person@example.com" }, { RECOVERY_TRUSTED_IP_HEADER: "x-real-ip" },
   ]) assert.throws(() => readEmailConfig({ ...local, ...overrides }));
+});
+
+test("professor mail preflight requires private opt-in and never prints the sender or key", async t => {
+  const cwd = await mkdtemp(path.join(tmpdir(), "recovery-preflight-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const file = path.join(cwd, ".env.professor.local");
+  const key = "re_" + randomUUID();
+  const from = "security@fictional.demo";
+  const check = (status: number) => {
+    const run = spawnSync(process.execPath, ["--import", pathToFileURL(require.resolve("tsx")).href,
+      path.resolve("scripts/professor-demo.ts"), "--check-mail"], {
+      cwd, encoding: "utf8", env: { NODE_ENV: "test", PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, RESEND_API_KEY: key, RECOVERY_EMAIL_FROM: from,
+        RECOVERY_EMAIL_MODE: "professor-resend" },
+    });
+    const message = run.stdout + run.stderr;
+    assert.ok(!message.includes(key) && !message.includes(from));
+    assert.equal(run.status, status);
+    return message;
+  };
+  assert.match(check(1), /Reset email is off/);
+  await writeFile(file, "RECOVERY_EMAIL_MODE=local-inbox", { mode: 0o600 });
+  assert.match(check(1), /Reset email is off/);
+  await writeFile(file, ["RECOVERY_EMAIL_MODE=professor-resend", "RECOVERY_EMAIL_FROM=" + from, "RESEND_API_KEY=" + key].join("\n"));
+  assert.match(check(0), /No mail sent/);
+  if (process.platform !== "win32") {
+    await chmod(file, 0o644);
+    assert.match(check(1), /private permissions/);
+  }
 });

@@ -228,7 +228,7 @@ async function professorPermissions(w: Workspace) {
   await w.verify();
   await w.db.query("BEGIN");
   try {
-    // Local launcher metadata only. Neither table exists in the shared application schema.
+    // The location switch remains exclusively in the owned launcher schema.
     await w.db.query(`CREATE TABLE IF NOT EXISTS manual_panel.location_event (
       id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
       revision text UNIQUE NOT NULL DEFAULT replace(gen_random_uuid()::text, '-', ''),
@@ -236,12 +236,17 @@ async function professorPermissions(w: Workspace) {
       recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(), CHECK (actor_id IS NOT NULL OR NOT enabled)
     )`);
     await w.db.query('INSERT INTO manual_panel.location_event(enabled) VALUES(false)');
-    await w.db.query(`CREATE TABLE IF NOT EXISTS manual_panel.onboarding (
-      user_id int PRIMARY KEY REFERENCES public."User", completed_at timestamptz
-    )`);
+    // Carry forward only unfinished first sign-ins. The old walkthrough
+    // never supplied an identity result and its historical rows stay intact.
+    if ((await w.db.query("SELECT to_regclass('manual_panel.onboarding') AS legacy")).rows[0].legacy) {
+      await w.db.query(`INSERT INTO "PhotoOnboarding" ("userId")
+        SELECT user_id FROM manual_panel.onboarding WHERE completed_at IS NULL
+        ON CONFLICT ("userId") DO NOTHING`);
+      await w.db.query('REVOKE SELECT, INSERT(user_id), UPDATE(completed_at) ON manual_panel.onboarding FROM ' + runtime);
+    }
     await w.db.query('GRANT USAGE ON SCHEMA manual_panel TO ' + runtime);
     await w.db.query('GRANT SELECT, INSERT(enabled,actor_id) ON manual_panel.location_event TO ' + runtime);
-    await w.db.query('GRANT SELECT, INSERT(user_id), UPDATE(completed_at) ON manual_panel.onboarding TO ' + runtime);
+    await w.db.query('GRANT SELECT, INSERT("userId"), UPDATE("completedAt") ON "PhotoOnboarding" TO ' + runtime);
     await w.db.query('ALTER TABLE "User" ENABLE ROW LEVEL SECURITY');
     for (const policy of ["demo_read_accounts", "demo_update_credentials", "demo_register_ordinary"])
       await w.db.query('DROP POLICY IF EXISTS ' + policy + ' ON "User"');

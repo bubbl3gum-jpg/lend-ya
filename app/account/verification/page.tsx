@@ -1,7 +1,7 @@
 import { T } from "@/components/i18n/locale";
-import { IdentityPhotoPractice } from "@/components/identity-photo-practice";
-import { portraitPracticeAvailable } from "@/lib/identity/portrait-workspace";
-import { prisma } from "@/lib/prisma";
+import { FaceComparison } from "@/components/face-comparison";
+import { photoComparisonEnabled, professorStep } from "@/lib/identity/professor-onboarding";
+import { readLocale } from "@/lib/i18n/server";
 import { identityActor } from "@/lib/identity/service";
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth";
@@ -12,6 +12,9 @@ export default async function VerificationPage() {
   if (!user) return null;
   const profile = await getTrustProfile(user.id);
   if (!profile) return null;
+  const participant = user.role === "USER" && user.accountStatus === "ACTIVE";
+  const enabled = participant && await photoComparisonEnabled(user);
+  const zh = await readLocale() === "zh-TW";
   let identityCandidate = false;
   try { await identityActor(); identityCandidate = true; } catch { /* Optional owned-development entry only. */ }
   return (
@@ -19,7 +22,10 @@ export default async function VerificationPage() {
       <h1 className="mb-4 text-3xl font-semibold">
         <T id="account.trust" />
       </h1>
-      <IdentityPhotoPractice portraitPracticeAvailable={await portraitPracticeAvailable(user, prisma)} />
+      {enabled && <FaceComparison onboardingStep={await professorStep(user) ?? undefined} />}
+      {participant && !enabled && <p className="context-panel mb-6" role="status">
+        {zh ? "目前無法使用人臉比對，請稍後再試。" : "Face comparison is currently unavailable. Please try again later."}
+      </p>}
       {identityCandidate && <p className="mb-6"><Link href="/account/identity" className="underline">Identity assurance simulation / 身分驗證模擬（僅限開發測試）</Link></p>}
       <TrustProfile profile={profile} />
       <Link href="/customer-service" className="underline">

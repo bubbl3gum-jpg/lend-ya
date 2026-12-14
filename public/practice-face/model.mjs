@@ -8,7 +8,7 @@ const template = [
   [41.5493, 92.3655],
   [70.7299, 92.2041],
 ];
-const cosineCutoff = 0.363; // OpenCV SFace's published LFW operating point, for this demo only.
+const cosineCutoff = 0.363; // OpenCV SFace's published LFW operating point, a similarity heuristic only.
 
 function squareCanvas(side) {
   const context = new OffscreenCanvas(side, side).getContext("2d", { willReadFrequently: true });
@@ -145,7 +145,7 @@ export async function extract(image, detector, recognizer, ort) {
   sample.dispose();
   if (!feature.length || feature.some((v) => !Number.isFinite(v)) || !feature.some((v) => v !== 0))
     return { issue: "retake" };
-  return { feature, center: (face.x + face.w / 2) / detectorSize };
+  return { feature, width: face.w / detectorSize, height: face.h / detectorSize, center: (face.x + face.w / 2) / detectorSize };
 }
 export async function evaluate(request, detector, recognizer, ort) {
   const features = [];
@@ -157,6 +157,10 @@ export async function evaluate(request, detector, recognizer, ort) {
           ? "retry"
           : result.issue + "-" + ["card", "selfie", "held"][index];
       features.push(result);
+      // A close-up of a person's face filling the page is not a framed ID.
+      if (request.mode === "document")
+        return result.width > 0.59 || result.height > 0.73 ? "retake-card" : "portrait";
+
     }
     const [a, b, held] = features;
     if (request.mode === "challenge") {

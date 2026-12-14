@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { spawn, type ChildProcess } from "node:child_process";
+import { cameraAssetsReady } from "../lib/identity/portrait-workspace";
 import { professorEnvironment, professorMailSettings } from "./professor-environment";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -24,9 +25,18 @@ async function savedPort(dir: string) {
 }
 
 async function main(args: string[]) {
+  if (args.length === 1 && args[0] === "--check-mail") {
+    if (!await professorMailSettings())
+      throw new DemoError("Reset email is off. Configure Resend in .env.professor.local using docs/identity-email/resend.md.");
+    console.log("Private Resend settings passed local checks. No mail sent. Domain verification, key permissions and delivery still need a live test.");
+    return;
+  }
   if (args.length && (args.length !== 2 || args[0] !== "--resume" || !/^[a-f0-9]{24}$/.test(args[1])))
     throw new DemoError("Use npm run demo:professor or append -- --resume ID.");
   const mail = await professorMailSettings();
+  if (!await cameraAssetsReady()) {
+    console.warn("Camera comparison is unavailable. Run npm run face:prepare before launch to enable it.");
+  }
   const w = await openWorkspace(args[1], "professor");
   console.log(`Workspace ${w.id}. Resume this database with npm run demo:professor -- --resume ${w.id}`);
   const children: ChildProcess[] = [];
@@ -54,8 +64,8 @@ async function main(args: string[]) {
     }
     if (stopped.signal.aborted) return;
     start("Web server", ["node_modules/next/dist/bin/next", "dev", ...nextDevBundlerArgs(), "--hostname", "127.0.0.1", "--port", String(port)]);
-    start("Recovery worker", ["--import", "tsx", "scripts/email-worker.ts"],
-      { ...env, RESEND_API_KEY: mail?.key ?? "" });
+    if (mail) start("Recovery worker", ["--import", "tsx", "scripts/email-worker.ts"],
+      { ...env, RESEND_API_KEY: mail.key });
     const deadline = Date.now() + 120_000;
     while (!stopped.signal.aborted) {
       const probe = await fetch(origin + "/api/auth/me", { redirect: "manual", signal: AbortSignal.timeout(3000) }).catch(() => null);
@@ -65,8 +75,9 @@ async function main(args: string[]) {
     }
     if (!stopped.signal.aborted) {
       console.log(`Open ${origin}/login in separate browser profiles. Initial logins in ${signIns}.`);
-      console.log(mail ? "Resend enabled for eligible accounts. Open links on this computer." : "Recovery uses the private local inbox only.");
-      console.log(`Tent: ${origin}/listings/${listing}. Bob’s local recovery inbox: ${w.dir}/inbox. Ctrl-C preserves this workspace.`);
+      console.log(mail ? "Resend configured. Register with a real mailbox and open reset links on this computer."
+        : "Reset email is off. Set up a verified sender in .env.professor.local using docs/identity-email/resend.md.");
+      console.log(`Tent: ${origin}/listings/${listing}. Ctrl-C preserves this workspace.`);
       await new Promise<void>((resolve) => stopped.signal.addEventListener("abort", () => resolve(), { once: true }));
     }
     if (failed) throw new DemoError(failed + " stopped. Check the output above. The workspace is preserved.");

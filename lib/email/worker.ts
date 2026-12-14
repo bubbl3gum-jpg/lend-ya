@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PrismaClient, EmailOutbox } from "@prisma/client";
-import { recipientAllowed, type EmailConfig } from "./config";
+import { deliveryHealthId, recipientAllowed, type EmailConfig } from "./config";
 import { decryptEmail } from "./crypto";
 import { sendWithResend, type DeliveryResult } from "./resend";
 import type { EmailMessage } from "./templates";
@@ -12,9 +12,9 @@ import { assertRecoveryWorkspace, deliverLocalMessage } from "./local-inbox";
 const retryDelays = [30_000, 120_000, 300_000, 900_000, 1_800_000, 3_600_000, 10_800_000];
 type Sender = (apiKey: string, id: string, message: EmailMessage) => Promise<DeliveryResult>;
 
-export async function emailWorkerHeartbeat(database: PrismaClient): Promise<void> {
+export async function emailWorkerHeartbeat(database: PrismaClient, healthId: string): Promise<void> {
   await database.$executeRaw`
-    INSERT INTO "EmailDeliveryHealth" (id, "heartbeatAt") VALUES ('resend', clock_timestamp())
+    INSERT INTO "EmailDeliveryHealth" (id, "heartbeatAt") VALUES (${healthId}, clock_timestamp())
     ON CONFLICT (id) DO UPDATE SET "heartbeatAt" = clock_timestamp()
   `;
 }
@@ -29,11 +29,12 @@ export async function purgeExpiredEmails(database: PrismaClient): Promise<void> 
 /** Process at most one email; leases and provider idempotency make restarts safe. */
 export async function processNextEmail(database: PrismaClient, config: EmailConfig, sender: Sender = sendWithResend): Promise<string> {
   await assertRecoveryWorkspace(database, config);
-  await emailWorkerHeartbeat(database);
+  const healthId = deliveryHealthId(config);
+  await emailWorkerHeartbeat(database, healthId);
   // Payload cleanup also runs while the provider is paused. Backups need the same retention policy.
   await purgeExpiredEmails(database);
   const [health] = await database.$queryRaw<{ paused: boolean }[]>`
-    SELECT COALESCE("pausedUntil" > clock_timestamp(), false) AS paused FROM "EmailDeliveryHealth" WHERE id = 'resend'
+    SELECT COALESCE("pausedUntil" > clock_timestamp(), false) AS paused FROM "EmailDeliveryHealth" WHERE id = ${healthId}
   `;
   if (health?.paused) return "paused";
   const job = await database.$transaction(async (transaction) => {
@@ -82,16 +83,12 @@ export async function processNextEmail(database: PrismaClient, config: EmailConf
   // Never redirect a real user's recovery message to a developer's inbox.
   if (message.to.length !== 1 || !recipientAllowed(config, message.to[0]))
     return finish("CANCELLED", "TEST_RECIPIENT_BLOCKED");
-  if (config.mode === "professor-resend") {
-    const user = await database.user.findUnique({ where: { id: job.userId }, select: { email: true } });
-    if (!user || user.email !== message.to[0]) return finish("CANCELLED", "RECIPIENT_CHANGED");
-  }
+  const user = await database.user.findUnique({ where: { id: job.userId }, select: { email: true } });
+  if (!user || user.email !== message.to[0]) return finish("CANCELLED", "RECIPIENT_CHANGED");
 
   let result: DeliveryResult;
   try {
-    const local = config.mode === "local-inbox" ||
-      (config.mode === "professor-resend" && message.to[0] === config.testRecipient);
-    result = local ? await deliverLocalMessage({ ...config, mode: "local-inbox" }, job.id, message)
+    result = config.mode === "local-inbox" ? await deliverLocalMessage(config, job.id, message)
       : await sender(config.apiKey, job.id, message);
   }
   catch { result = { outcome: "unavailable", code: "PROVIDER_NETWORK", retryAfterMs: 30_000 }; }
@@ -108,7 +105,7 @@ export async function processNextEmail(database: PrismaClient, config: EmailConf
     await database.$executeRaw`
       UPDATE "EmailDeliveryHealth" SET
         "pausedUntil" = GREATEST(COALESCE("pausedUntil", clock_timestamp()), clock_timestamp() + (${pause} * interval '1 millisecond')),
-        "lastErrorCode" = ${result.code} WHERE id = 'resend'
+        "lastErrorCode" = ${result.code} WHERE id = ${healthId}
     `;
   }
   if (job.attempts >= 8) return finish("FAILED", "RETRY_EXHAUSTED");

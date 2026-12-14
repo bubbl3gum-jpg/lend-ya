@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { disposableDatabaseUrl } from "../disposable-database-url";
 import { parseEmail } from "../api-validation";
 
@@ -30,21 +31,23 @@ export function readEmailConfig(env: Record<string, string | undefined> = proces
   if (!fromEmail || /[<>\r\n]/.test(fromEmail)) return fail();
   const testRecipient = parseEmail(env.RECOVERY_EMAIL_TEST_RECIPIENT);
   if (mode === "resend-test" && !testRecipient) return fail();
-  if (mode === "resend-production" && (loopback || fromEmail.endsWith("@resend.dev"))) return fail();
+  if (mode === "resend-production" && loopback) return fail();
+  if (mode === "resend-production" || mode === "professor-resend") {
+    if (env.RECOVERY_EMAIL_TEST_RECIPIENT || !validResendSender(fromEmail, env.RESEND_API_KEY, requireApiKey)) return fail();
+  }
   const clientIpHeader = env.RECOVERY_TRUSTED_IP_HEADER?.toLowerCase();
   if (clientIpHeader && !["x-real-ip", "cf-connecting-ip"].includes(clientIpHeader)) return fail();
   if (!loopback && !clientIpHeader) return fail();
   let workspace: EmailConfig["workspace"];
   if (mode === "professor-resend") {
     if (env.PROFESSOR_DEMO_ORIGIN !== appUrl.origin || appUrl.hostname !== "127.0.0.1" ||
-        !appUrl.port || fromEmail.endsWith("@resend.dev") || !externalRecipient(fromEmail) ||
-        (requireApiKey && !/^re_[A-Za-z0-9_-]+$/.test(env.RESEND_API_KEY ?? ""))) return fail();
+        !appUrl.port) return fail();
   }
   if (mode === "local-inbox" || mode === "professor-resend") {
     const runId = env.MRT_TEST_RUN_ID;
     if (env.NODE_ENV !== "development" || !loopback || clientIpHeader ||
-        !runId || !/^[a-f0-9]{24}$/.test(runId) || !testRecipient?.endsWith(".test") ||
-        (mode === "local-inbox" && !fromEmail.endsWith(".test")) || env.DATABASE_URL !== env.MRT_TEST_DATABASE_URL) return fail();
+        !runId || !/^[a-f0-9]{24}$/.test(runId) ||
+        (mode === "local-inbox" && (!fromEmail.endsWith(".test") || !testRecipient?.endsWith(".test"))) || env.DATABASE_URL !== env.MRT_TEST_DATABASE_URL) return fail();
     const url = disposableDatabaseUrl(env.DATABASE_URL, undefined, env);
     workspace = { runId, database: url.pathname.slice(1) };
   }
@@ -54,13 +57,26 @@ export function readEmailConfig(env: Record<string, string | undefined> = proces
 
 // Local-only, reserved and synthetic addresses must never go to a mail provider.
 function externalRecipient(email: string) {
+  if (parseEmail(email) !== email || /[<>,:;"]/.test(email)) return false;
   const domain = email.split("@")[1];
   return !!domain && /^[a-z0-9-]+(?:[.][a-z0-9-]+)*[.][a-z]{2,}$/.test(domain) &&
     !/(^|[.])(example[.](com|net|org)|test|example|localhost|invalid|local)$/.test(domain);
 }
 
+export function validResendSender(from: string | undefined, apiKey: string | undefined, requireApiKey = true) {
+  const address = parseEmail(from);
+  return !!address && !address.endsWith("@resend.dev") && externalRecipient(address)
+    && (!requireApiKey || /^re_[A-Za-z0-9_-]+$/.test(apiKey ?? ""));
+}
+
+// A stale local worker or a worker with a different encryption key cannot
+// advertise availability for the live queue. Never expose the key itself.
+export function deliveryHealthId(config: EmailConfig) {
+  const binding = JSON.stringify([config.mode, config.from, config.origin, config.testRecipient]);
+  return "mail-" + createHmac("sha256", config.encryptionKey).update("recovery-worker-v1:" + binding).digest("hex");
+}
+
 export function recipientAllowed(config: EmailConfig, email: string) {
-  if (config.mode === "resend-production") return true;
-  if (config.mode === "professor-resend" && externalRecipient(email)) return true;
+  if (config.mode === "resend-production" || config.mode === "professor-resend") return externalRecipient(email);
   return config.testRecipient === email;
 }

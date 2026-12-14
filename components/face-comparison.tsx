@@ -3,17 +3,16 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useLocale } from "@/components/i18n/locale";
 import { LivePracticeCamera } from "./live-practice-camera";
-import { PracticeSampleCard } from "./practice-sample-card";
-import { checkPracticeCardFrames, newPracticeCardMarker } from "@/lib/practice-sample-card";
-import { samplePortraitText } from "@/lib/i18n/sample-portrait-practice";
+import { documentInFrame } from "@/lib/identity/document-continuity";
+import { comparisonText } from "@/lib/i18n/face-comparison";
 import {
-  captureReferenceFrame, cardRect, clearFrame, cropPracticeFrame, faceRect, heldRect,
-  portraitPixels, portraitRect, type FrameRect,
+  captureReferenceFrame, clearFrame, cropFrame, faceRect, guides, photoDocuments,
+  portraitPixels, type FrameRect, type PhotoDocument,
 } from "@/lib/identity/practice-camera-frames";
 
 type Stage = "idle" | "consent" | "card" | "selfie-ready" | "selfie" | "review" | "complete";
 type Direction = "left" | "right";
-type Feedback = keyof ReturnType<typeof samplePortraitText>;
+type Feedback = keyof ReturnType<typeof comparisonText>;
 
 function CameraGuide({ rect, label }: { rect: FrameRect; label?: string }) {
   return <span aria-hidden="true" className="pointer-events-none absolute rounded border-2 border-white outline outline-1 outline-black"
@@ -21,7 +20,7 @@ function CameraGuide({ rect, label }: { rect: FrameRect; label?: string }) {
     {label && <span className="absolute bottom-full left-0 whitespace-nowrap rounded-sm bg-black px-1 text-xs text-white">{label}</span>}
   </span>;
 }
-function PracticePreview({ frame, label }: { frame: RefObject<HTMLCanvasElement | null>; label: string }) {
+function PhotoPreview({ frame, label }: { frame: RefObject<HTMLCanvasElement | null>; label: string }) {
   const dest = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = dest.current!;
@@ -35,26 +34,23 @@ function PracticePreview({ frame, label }: { frame: RefObject<HTMLCanvasElement 
   return <figure className="min-w-0"><canvas ref={dest} aria-label={label} role="img" className="w-full rounded-lg" />
     <figcaption>{label}</figcaption></figure>;
 }
-async function cardPresent(first: HTMLCanvasElement, held: HTMLCanvasElement | null, marker: string) {
-  const originalCrop = cropPracticeFrame(first, cardRect);
-  const heldCrop = held ? cropPracticeFrame(held, heldRect) : originalCrop;
-  try { return await checkPracticeCardFrames(originalCrop, heldCrop, marker); }
-  finally {
-    clearFrame(originalCrop);
-    if (heldCrop !== originalCrop) clearFrame(heldCrop);
-  }
+function inFrame(first: HTMLCanvasElement, held: HTMLCanvasElement | null, boxes: ReturnType<typeof guides>) {
+  const original = cropFrame(first, boxes.card);
+  const second = held ? cropFrame(held, boxes.held) : undefined;
+  try { return documentInFrame(original, second); }
+  finally { clearFrame(original); clearFrame(second ?? null); }
 }
 function releasePixels(pixels: ImageData) {
   // A worker may already have taken ownership of the underlying buffer.
   if (pixels.data.byteLength) pixels.data.fill(0);
 }
 
-export function SamplePortraitPractice({ onboardingStep }: { onboardingStep?: string }) {
+export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) {
   const [progress, setProgress] = useState<"saving" | "saved" | "retry" | null>(null);
   async function rememberStep() {
     setProgress("saving");
     try {
-      const response = await fetch("/api/account/portrait-practice", {
+      const response = await fetch("/api/account/photo-onboarding", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ step: onboardingStep }),
       });
@@ -64,13 +60,15 @@ export function SamplePortraitPractice({ onboardingStep }: { onboardingStep?: st
     }
   }
   const { locale } = useLocale();
-  const t = samplePortraitText(locale);
+  const t = comparisonText(locale);
   const [stage, setStage] = useState<Stage>("idle");
   const [consent, setConsent] = useState(false);
-  const [marker, setMarker] = useState("");
+  const [kind, setKind] = useState<PhotoDocument | null>(null);
+  const [vertical, setVertical] = useState(false);
+  const boxes = guides(kind ?? "national", vertical);
   const [direction, setDirection] = useState<Direction | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [busy, setBusy] = useState<"motionBusy" | "comparing" | null>(null);
+  const [busy, setBusy] = useState<"checking" | "motionBusy" | "comparing" | null>(null);
   const card = useRef<HTMLCanvasElement | null>(null);
   const selfie = useRef<HTMLCanvasElement | null>(null);
   const center = useRef<HTMLCanvasElement | null>(null);
@@ -94,7 +92,8 @@ export function SamplePortraitPractice({ onboardingStep }: { onboardingStep?: st
   const leave = useCallback((next: "idle" | "complete") => {
     clearCaptures();
     setConsent(false);
-    setMarker("");
+    setKind(null);
+    setVertical(false);
     setBusy(null);
     setFeedback(null);
     setDirection(null);
@@ -117,20 +116,29 @@ export function SamplePortraitPractice({ onboardingStep }: { onboardingStep?: st
     setStage(card.current && selfie.current ? "review" : card.current ? "selfie-ready" : "consent");
   }
   async function capture(video: HTMLVideoElement, active: () => boolean) {
-    if (!consent || !marker) return;
+    if (!consent || !kind || operation.current) return;
     const controller = new AbortController();
     cancelOperation();
     operation.current = controller;
     const current = () => active() && !controller.signal.aborted;
-    let frame: HTMLCanvasElement | null = captureReferenceFrame(video);
+    let frame: HTMLCanvasElement | null = null;
     setFeedback(null);
     try {
+      frame = captureReferenceFrame(video);
       if (stage === "card") {
-        if (!await cardPresent(frame, null, marker)) {
+        if (!inFrame(frame, null, boxes)) {
           if (current()) setFeedback("firstCardRetry");
           return;
         }
+        setBusy("checking");
+        const { checkDocumentPortrait } = await import("@/lib/identity/practice-face-comparison");
         if (!current()) return;
+        const image = portraitPixels(frame, boxes.card);
+        let portrait;
+        try { portrait = await checkDocumentPortrait(image, controller.signal); }
+        finally { releasePixels(image); }
+        if (!current()) return;
+        if (portrait !== "portrait") { setFeedback(portrait); return; }
         clearFrame(card.current);
         card.current = frame;
         frame = null;
@@ -138,7 +146,7 @@ export function SamplePortraitPractice({ onboardingStep }: { onboardingStep?: st
         return;
       }
       if (stage !== "selfie" || !card.current) return;
-      if (!await cardPresent(card.current, frame, marker)) {
+      if (!inFrame(card.current, frame, boxes)) {
         if (current()) { interrupt(); setFeedback("sameCardRetry"); }
         return;
       }
@@ -159,13 +167,12 @@ export function SamplePortraitPractice({ onboardingStep }: { onboardingStep?: st
       try { observed = await evaluatePracticeChallenge(before, after, direction, controller.signal); }
       finally { releasePixels(before); releasePixels(after); }
       if (!current()) return;
-      clearFrame(center.current);
+      if (observed !== "moved") { interrupt(); setFeedback("motionRetry"); return; }
+      // Compare and display the front-facing selfie. The movement frame is discarded.
+      clearFrame(selfie.current);
+      selfie.current = center.current;
       center.current = null;
       setDirection(null);
-      if (observed !== "moved") { setFeedback("motionRetry"); return; }
-      clearFrame(selfie.current);
-      selfie.current = frame;
-      frame = null;
       setStage("review");
     } catch {
       if (current()) { interrupt(); setFeedback("unavailable"); }
@@ -176,6 +183,8 @@ export function SamplePortraitPractice({ onboardingStep }: { onboardingStep?: st
   }
   async function compare() {
     if (!consent || !card.current || !selfie.current || busy || operation.current) return;
+    // A retaken ID must still correspond to the one in the retained selfie.
+    if (!inFrame(card.current, selfie.current, boxes)) { setFeedback("sameCardRetry"); return; }
     const controller = new AbortController();
     operation.current = controller;
     setBusy("comparing");
@@ -184,9 +193,9 @@ export function SamplePortraitPractice({ onboardingStep }: { onboardingStep?: st
     try {
       const { comparePracticePortraits } = await import("@/lib/identity/practice-face-comparison");
       if (controller.signal.aborted) return;
-      inputs.push(portraitPixels(card.current, portraitRect(cardRect)));
+      inputs.push(portraitPixels(card.current, boxes.card));
       inputs.push(portraitPixels(selfie.current, faceRect));
-      inputs.push(portraitPixels(selfie.current, portraitRect(heldRect)));
+      inputs.push(portraitPixels(selfie.current, boxes.held));
       const verdict = await comparePracticePortraits(inputs[0], inputs[1], controller.signal, inputs[2]);
       if (controller.signal.aborted) return;
       if (verdict === "similar") {
@@ -201,10 +210,17 @@ export function SamplePortraitPractice({ onboardingStep }: { onboardingStep?: st
     }
   }
 
-  return <section data-testid="portrait-practice" lang={locale} aria-labelledby="sample-portrait-title" className="context-panel mb-6 grid gap-4">
-    <h2 id="sample-portrait-title" className="section-title">{stage === "complete" ? t.done : t.title}</h2>
-    {(stage === "idle" || stage === "consent") && <p>{t.intro}</p>}
-    {stage === "idle" && <p>{t.limits}</p>}
+  const step = stage === "review" ? 3 : stage === "selfie" || stage === "selfie-ready" ? 2 : 1;
+  return <section data-testid="face-comparison" lang={locale} aria-labelledby="face-check-title"
+    className="context-panel mb-6 grid min-w-0 gap-4">
+    {stage !== "idle" && stage !== "complete" && <p className="kicker" aria-live="polite">
+      {step} / 3 · {step === 3 ? t.compare : step === 2 ? t.selfie : kind ? t[kind] : t.card}
+    </p>}
+    <h2 id="face-check-title" className="section-title">{stage === "complete" ? t.done : t.title}</h2>
+    {stage === "idle" && <>
+      <p>{t.intro}</p>
+      <p className="text-sm text-[var(--muted-ink)]">{t.limits}</p>
+    </>}
     {stage === "complete" && <p role="status">{t.success}</p>}
     {stage === "complete" && onboardingStep && <>
       {progress === "saving" && <p role="status">{locale === "zh-TW" ? "儲存中…" : "Saving your progress…"}</p>}
@@ -215,16 +231,30 @@ export function SamplePortraitPractice({ onboardingStep }: { onboardingStep?: st
       {progress === "saved" && <button type="button" className="action-primary justify-self-start"
         onClick={() => window.location.reload()}>{locale === "zh-TW" ? "繼續" : "Continue"}</button>}
     </>}
-    {(stage === "idle" || (stage === "complete" && !onboardingStep)) && <button type="button" className={onboardingStep ? "action-primary justify-self-start" : "action-secondary justify-self-start"} onClick={() => {
-      setMarker(newPracticeCardMarker()); setStage("consent");
-    }}>{t.open}</button>}
+    {(stage === "idle" || (stage === "complete" && !onboardingStep)) &&
+      <button type="button" className="action-primary justify-self-start" onClick={() => setStage("consent")}>{t.open}</button>}
     {stage === "consent" && <>
-      <PracticeSampleCard marker={marker} />
-      <label className="flex items-start gap-2"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />{t.consent}</label>
-      <button type="button" className="action-primary justify-self-start" disabled={!consent} onClick={() => beginCapture("card")}>{t.cardOpen}</button>
+      <fieldset className="grid gap-3 sm:grid-cols-2">
+        <legend className="mb-3 font-semibold">{t.choose}</legend>
+        {photoDocuments.map(id => <label key={id}
+          className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-[var(--rule)] bg-[var(--sheet)] px-4 py-3 has-checked:border-[var(--accent)]">
+          <input type="radio" name="document" value={id} checked={kind === id} onChange={() => {
+            setKind(id); setVertical(false);
+          }} />{t[id]}
+        </label>)}
+      </fieldset>
+      {kind === "student" && <label className="flex items-center gap-2">
+        <input type="checkbox" checked={vertical} onChange={e => setVertical(e.target.checked)} />{t.vertical}
+      </label>}
+      <label className="flex items-start gap-3">
+        <input type="checkbox" className="mt-1" checked={consent} onChange={e => setConsent(e.target.checked)} />
+        <span>{t.consent} {onboardingStep && t.recorded}</span>
+      </label>
+      <button type="button" className="action-primary justify-self-start disabled:opacity-60"
+        disabled={!kind || !consent} onClick={() => beginCapture("card")}>{t.cardOpen}</button>
     </>}
     {stage === "selfie-ready" && <>
-      <div className="max-w-sm"><PracticePreview frame={card} label={t.card} /></div>
+      <div className="max-w-sm"><PhotoPreview frame={card} label={t.card} /></div>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="action-primary" onClick={() => beginCapture("selfie")}>{t.selfieOpen}</button>
         <button type="button" className="action-secondary" onClick={() => beginCapture("card")}>{t.retakeCard}</button>
@@ -232,16 +262,20 @@ export function SamplePortraitPractice({ onboardingStep }: { onboardingStep?: st
     </>}
     {(stage === "card" || stage === "selfie") && <div data-direction={direction ?? undefined}>
       <LivePracticeCamera key={stage} shot={stage} onInterrupt={interrupt} cancel={cancelCapture} onCapture={capture}
-        guide={stage === "card" ? t.cardGuide : direction ? t[direction] : t.selfieGuide}
+        guide={stage === "card" ? (kind === "passport" ? t.passportGuide : t.cardGuide) : direction ? t[direction] : t.selfieGuide}
         action={stage === "card" ? t.cardTake : direction ? t.move : t.neutral}>
-        {stage === "card" ? <><CameraGuide rect={cardRect} label={t.card} /><CameraGuide rect={portraitRect(cardRect)} /></> :
-          <><CameraGuide rect={faceRect} label={t.person} /><CameraGuide rect={heldRect} label={t.held} /><CameraGuide rect={portraitRect(heldRect)} /></>}
+        {stage === "card" ? <CameraGuide rect={boxes.card} label={t.card} /> :
+          <><CameraGuide rect={faceRect} label={t.person} /><CameraGuide rect={boxes.held} label={t.held} />
+            {direction && <span aria-hidden="true" className="absolute bottom-3 left-1/4 -translate-x-1/2 rounded-full bg-black/80 px-4 text-3xl text-white">
+              {direction === "left" ? "←" : "→"}
+            </span>}
+          </>}
       </LivePracticeCamera>
     </div>}
     {stage === "review" && <>
       <p>{t.review}</p>
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-        <PracticePreview frame={card} label={t.card} /><PracticePreview frame={selfie} label={t.held} />
+        <PhotoPreview frame={card} label={t.card} /><PhotoPreview frame={selfie} label={t.selfie} />
       </div>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="action-primary" disabled={!!busy} onClick={compare}>{t.compare}</button>
@@ -250,7 +284,7 @@ export function SamplePortraitPractice({ onboardingStep }: { onboardingStep?: st
       </div>
     </>}
     {busy && <p role="status">{t[busy]}</p>}
-    {feedback && <p role="alert">{t[feedback]}</p>}
-    {stage !== "idle" && stage !== "complete" && <button type="button" className="action-secondary justify-self-start" onClick={() => leave("idle")}>{t.exit}</button>}
+    {feedback && <p className="font-medium text-danger" role="alert">{t[feedback]}</p>}
+    {stage !== "idle" && stage !== "complete" && <button type="button" className="min-h-10 justify-self-start text-sm underline" onClick={() => leave("idle")}>{t.exit}</button>}
   </section>;
 }

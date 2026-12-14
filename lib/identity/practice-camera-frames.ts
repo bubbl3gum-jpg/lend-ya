@@ -1,13 +1,21 @@
 // Guides are in the same unmirrored 800 × 600 reference frame as the preview.
 export type FrameRect = { x: number; y: number; w: number; h: number };
-export const cardRect = { x: 85, y: 120, w: 630, h: 360 };
+export const photoDocuments = ["national", "arc", "passport", "student"] as const;
+export type PhotoDocument = (typeof photoDocuments)[number];
 export const faceRect = { x: 24, y: 80, w: 390, h: 390 };
-export const heldRect = { x: 429, y: 202, w: 350, h: 200 };
 
-export function portraitRect(card: FrameRect): FrameRect {
-  const side = card.w * 0.42;
-  return { x: card.x + card.w * 0.04, y: card.y + card.h * 0.13, w: side, h: side };
+function centered(x: number, y: number, w: number, h: number): FrameRect {
+  return { x: x - w / 2, y: y - h / 2, w, h };
 }
+
+// These describe framing, never proof of document type, issuer or validity.
+export function guides(kind: PhotoDocument, vertical: boolean) {
+  if (kind === "student" && vertical)
+    return { card: centered(400, 300, 290, 460), held: centered(604, 300, 180, 286) };
+  const page = kind === "passport";
+  return { card: centered(400, 300, 630, page ? 444 : 396), held: centered(604, 300, 350, page ? 246 : 220) };
+}
+
 export function clearFrame(frame: HTMLCanvasElement | null) {
   if (frame) frame.width = frame.height = 0;
 }
@@ -21,19 +29,34 @@ function makeCanvas(width: number, height: number) {
 }
 export function captureReferenceFrame(video: HTMLVideoElement) {
   if (!video.videoWidth || !video.videoHeight) throw new Error("Camera frame unavailable");
-  const { canvas, context } = makeCanvas(800, 600);
-  const scale = Math.max(800 / video.videoWidth, 600 / video.videoHeight);
+  // Preserve detail on higher resolution cameras, especially the smaller held portrait.
+  const ratio = Math.max(1, Math.min(2, video.videoWidth / 800, video.videoHeight / 600));
+  const { canvas, context } = makeCanvas(Math.round(800 * ratio), Math.round(600 * ratio));
+  const scale = Math.max(canvas.width / video.videoWidth, canvas.height / video.videoHeight);
   const width = video.videoWidth * scale, height = video.videoHeight * scale;
-  context.drawImage(video, (800 - width) / 2, (600 - height) / 2, width, height);
+  context.drawImage(video, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
   return canvas;
 }
-export function cropPracticeFrame(source: HTMLCanvasElement, rect: FrameRect, width = rect.w, height = rect.h) {
-  const { canvas, context } = makeCanvas(Math.round(width), Math.round(height));
-  context.drawImage(source, rect.x, rect.y, rect.w, rect.h, 0, 0, canvas.width, canvas.height);
+export function cropFrame(source: HTMLCanvasElement, rect: FrameRect) {
+  const { canvas, context } = makeCanvas(rect.w, rect.h);
+  drawCrop(context, source, rect, 0, 0, rect.w, rect.h);
   return canvas;
 }
+
+function drawCrop(context: CanvasRenderingContext2D, source: HTMLCanvasElement, rect: FrameRect,
+  x: number, y: number, w: number, h: number) {
+  const sx = source.width / 800, sy = source.height / 600;
+  context.drawImage(source, rect.x * sx, rect.y * sy, rect.w * sx, rect.h * sy, x, y, w, h);
+}
+
+// Search the entire document for the portrait. Letterbox it to preserve face geometry.
 export function portraitPixels(source: HTMLCanvasElement, rect: FrameRect) {
-  const canvas = cropPracticeFrame(source, rect, 320, 320);
-  try { return canvas.getContext("2d")!.getImageData(0, 0, 320, 320); }
-  finally { clearFrame(canvas); }
+  const side = 640;
+  const { canvas, context } = makeCanvas(side, side);
+  try {
+    const scale = side / Math.max(rect.w, rect.h);
+    const w = rect.w * scale, h = rect.h * scale;
+    drawCrop(context, source, rect, (side - w) / 2, (side - h) / 2, w, h);
+    return context.getImageData(0, 0, side, side);
+  } finally { clearFrame(canvas); }
 }

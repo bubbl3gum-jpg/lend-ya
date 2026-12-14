@@ -52,18 +52,21 @@ async function main() {
     await resetPage.getByRole("link", { name: "Forgot your password?" }).click();
     await resetPage.waitForURL("**/forgot-password");
     const form = resetPage.locator('form[data-recovery-ready="true"]');
-    assert.equal(await form.locator(".auth-form-intro strong").textContent(), email);
-    assert.match(await form.locator(".auth-form-intro").innerText(), /delivery is local only/);
+    const initial = await resetPage.locator(".recovery-sheet").innerText();
+    assert.match(initial, /Isolated test inbox only/);
+    assert.ok(!initial.includes(email));
+    assert.match(await form.locator(".auth-form-intro").innerText(), /email you use to sign in/);
     await form.getByLabel("Email address").fill(address);
     const pending = resetPage.waitForResponse(r => r.url().endsWith("/api/auth/forgot-password"));
     await resetPage.getByRole("button", { name: "Request recovery email" }).click();
     const response = await pending;
     assert.equal(response.status(), 202);
     stage = "browser recovery acknowledgment";
-    await resetPage.getByRole("heading", { name: "Check the local demo inbox" }).waitFor();
+    await resetPage.getByRole("heading", { name: "Check your inbox" }).waitFor();
     const sheet = resetPage.locator(".recovery-sheet");
-    assert.match(await sheet.innerText(), /inbox path printed in the demo terminal/);
-    assert.doesNotMatch(await sheet.innerText(), /spam folder|#token=/);
+    assert.match(await sheet.innerText(), /No external email will be sent/);
+    assert.ok(!(await sheet.innerText()).includes(email));
+    assert.doesNotMatch(await sheet.innerText(), /Finder|demo folder|#token=/);
     assert.equal(await sheet.getByRole("link", { name: /inbox/i }).count(), 0);
     console.log("Browser confirmed receipt of the recovery request.");
   }
@@ -131,7 +134,8 @@ async function main() {
       const page = await guest.request.get("/forgot-password");
       assert.equal(page.status(), 200);
       const markup = await page.text();
-      assert.ok(markup.includes("Enter the email you use to sign in."));
+      assert.ok(markup.includes("Password reset email is unavailable"));
+      assert.ok(!markup.includes("Isolated test inbox") && !markup.includes("Request recovery email"));
       assert.ok(!markup.includes(email), "Unverified workspace exposed the synthetic inbox recipient");
     } finally {
       await db.query(`COMMENT ON DATABASE "${database}" IS 'hustlen-mrt-test:${runId}'`);

@@ -28,12 +28,12 @@ export async function POST(request: Request): Promise<Response> {
     { status: 503, headers: { "Cache-Control": "no-store" } },
   );
   try {
-    // The professor web process never receives the provider key.
-    const config = readEmailConfig(process.env, process.env.RECOVERY_EMAIL_MODE !== "professor-resend");
+    // Only the delivery worker needs a provider key.
+    const config = readEmailConfig(process.env, false);
     // Availability is platform-wide, checked before looking up any account.
     if (!config) return unavailable();
     await assertRecoveryWorkspace(prisma, config);
-    if (!(await emailDeliveryAvailable(prisma))) return unavailable();
+    if (!(await emailDeliveryAvailable(prisma, config))) return unavailable();
     // Without a configured trusted proxy, local development shares one conservative IP bucket.
     const ipAddress = config.clientIpHeader
       ? normalizeRecoveryIp(request.headers.get(config.clientIpHeader) ?? "") : "127.0.0.1";

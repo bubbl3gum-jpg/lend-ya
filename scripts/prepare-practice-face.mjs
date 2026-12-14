@@ -48,7 +48,7 @@ async function installModel(model) {
     throw new Error(
       "Could not prepare the verified " +
         model.file +
-        " practice asset. Check the setup network and retry.",
+        " model asset. Check the setup network and retry.",
     );
   } finally {
     await rm(temp, { force: true });
@@ -65,5 +65,5 @@ for (const name of [
   await copyFile(resolve(runtime, name), resolve(output, name));
 }
 console.log(
-  "Practice models verified. Browser inference assets are ready on the application's own origin.",
+  "Face comparison models verified. Browser inference assets are ready on the application's own origin.",
 );

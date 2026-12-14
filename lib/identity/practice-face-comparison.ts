@@ -11,6 +11,7 @@ type Comparison =
   | "multiple-held";
 type Challenge = "moved" | "retry";
 type Request =
+  | { mode: "document"; images: ImageData[] }
   | { mode: "compare"; images: ImageData[] }
   | { mode: "challenge"; images: ImageData[]; direction: Direction };
 
@@ -24,14 +25,14 @@ function runWorker<T extends string>(
   allowed: readonly T[],
 ): Promise<T> {
   return new Promise((resolve, reject) => {
-    const aborted = () => new DOMException("Practice canceled", "AbortError");
+    const aborted = () => new DOMException("Comparison canceled", "AbortError");
     if (signal.aborted) {
       reject(aborted());
       return;
     }
     const worker = new Worker("/practice-face/worker.mjs", {
       type: "module",
-      name: "local-sample-practice",
+      name: "on-device-comparison",
     });
     const timer = window.setTimeout(unavailable, 90_000);
     function dispose() {
@@ -45,7 +46,7 @@ function runWorker<T extends string>(
     }
     function unavailable() {
       dispose();
-      reject(new Error("Local practice comparison unavailable"));
+      reject(new Error("Comparison unavailable"));
     }
     worker.onmessage = ({ data }) => {
       if (!allowed.includes(data)) {
@@ -64,6 +65,12 @@ function runWorker<T extends string>(
       unavailable();
     }
   });
+}
+
+export function checkDocumentPortrait(image: ImageData, signal: AbortSignal) {
+  return runWorker({ mode: "document", images: [image] }, signal, [
+    "portrait", "retake-card", "multiple-card",
+  ] as const);
 }
 
 export function evaluatePracticeChallenge(

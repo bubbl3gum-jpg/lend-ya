@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { recipientAllowed, type EmailConfig } from "./config";
+import { deliveryHealthId, recipientAllowed, type EmailConfig } from "./config";
 import { encryptEmail } from "./crypto";
 import { recoveryEmail, passwordChangedEmail } from "./templates";
 import { preparePasswordRecovery, type PreparedRecovery } from "../password-recovery";
@@ -44,10 +44,10 @@ export async function enqueuePasswordChangedEmail(
   } });
 }
 
-export async function emailDeliveryAvailable(database: PrismaClient): Promise<boolean> {
+export async function emailDeliveryAvailable(database: PrismaClient, config: EmailConfig): Promise<boolean> {
   const [row] = await database.$queryRaw<{ available: boolean }[]>`
     SELECT EXISTS (
-      SELECT 1 FROM "EmailDeliveryHealth" WHERE id = 'resend'
+      SELECT 1 FROM "EmailDeliveryHealth" WHERE id = ${deliveryHealthId(config)}
       AND "heartbeatAt" > clock_timestamp() - interval '30 seconds'
       AND ("pausedUntil" IS NULL OR "pausedUntil" <= clock_timestamp())
     ) AS available

@@ -9,7 +9,7 @@ import { withPreparationPhoto } from "./support/preparation-photo";
 import { connectTestDatabase } from "./support/test-database";
 
 const baseline = "6b8a21f1a08ca0e0494d37748f5dec5c431edef9";
-const additions = ["20261109090000_password_recovery", "20261109100000_recovery_email_outbox"];
+const additions = ["20261109090000_password_recovery", "20261109100000_recovery_email_outbox", "20261214120000_photo_onboarding"];
 
 test("deploying recovery to the populated approved UI preserves credentials, sessions, bookings and evidence bytes", async () => {
   const db = await connectTestDatabase();
@@ -67,7 +67,7 @@ test("deploying recovery to the populated approved UI preserves credentials, ses
     assert.deepEqual(upgraded.filter(row => !additions.includes(row.migration_name)), baselineHistory);
     assert.deepEqual(upgraded.filter(row => additions.includes(row.migration_name)).map(row => row.migration_name), additions);
     assert.equal(await snapshot(), before);
-    for (const table of ["PasswordRecovery", "PasswordRecoveryRequest", "EmailOutbox", "EmailDeliveryHealth"]) {
+    for (const table of ["PasswordRecovery", "PasswordRecoveryRequest", "EmailOutbox", "EmailDeliveryHealth", "PhotoOnboarding"]) {
       assert.equal((await db.query(`SELECT count(*)::int AS entries FROM "${table}"`)).rows[0].entries, 0);
     }
 

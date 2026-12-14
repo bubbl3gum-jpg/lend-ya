@@ -23,7 +23,7 @@ test("the portrait crops match the unmirrored guide on landscape and portrait ca
       // A 4:3 object-cover preview clips the sensor's long axis equally on both sides.
       const pixelScale = Math.min(w / 800, h / 600);
       const clipLeft = (w - 800 * pixelScale) / 2, clipTop = (h - 600 * pixelScale) / 2;
-      const guides = [frames.faceRect, frames.portraitRect(frames.heldRect)];
+      const guides = [frames.faceRect, frames.guides("passport", false).held];
       for (const [i, box] of guides.entries()) {
         draw.fillStyle = i === 0 ? "#ff0000" : "#00ff00";
         draw.fillRect(clipLeft + box.x * pixelScale, clipTop + box.y * pixelScale, box.w * pixelScale, box.h * pixelScale);
@@ -33,7 +33,12 @@ test("the portrait crops match the unmirrored guide on landscape and portrait ca
         const { data, width } = frames.portraitPixels(shot, box);
         // Read an inset near each outer edge, so a center-only hit cannot pass.
         // Leave four source pixels clear of the antialiased guide boundary.
-        return [10, width - 11].map(p => Array.from(data.slice((width * p + p) * 4, (width * p + p) * 4 + 3)));
+        const offset = Math.round(width * (1 - box.h / box.w) / 2);
+        if (offset && data[3] !== 0) throw Error("Missing document padding");
+        return [10, width - 11].map(p => {
+          const row = p === 10 ? p + offset : p - offset;
+          return Array.from(data.slice((width * row + p) * 4, (width * row + p) * 4 + 3));
+        });
       });
       frames.clearFrame(shot);
       return { colors, released: shot.width === 0 && shot.height === 0 };

@@ -1,89 +1,11 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { paintCameraFrame, presentFrame, retainedCaptures, installSyntheticCamera } from "./support/document-camera";
 import path from "node:path";
 import test from "node:test";
 import { expect, type Page } from "playwright/test";
 import { launchBrowser } from "./support/browser";
+import type { PhotoDocument } from "../lib/identity/practice-camera-frames";
 import { professorApp } from "./support/professor-app";
-
-type VirtualCamera = {
-  canvas: HTMLCanvasElement;
-  tracks: MediaStreamTrack[];
-  images: Set<string>;
-  denyNext: boolean;
-  storageWrites: string[];
-};
-
-declare global {
-  interface Window {
-    portraitTestCamera: VirtualCamera;
-  }
-}
-
-// Only the browser's device input is substituted. Model selection, inference,
-// comparison and account rendering go through the real application.
-async function installSyntheticCamera(page: Page) {
-  await page.evaluate(() => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 800;
-    canvas.height = 600;
-    const camera: VirtualCamera = { canvas, tracks: [], images: new Set(), denyNext: false, storageWrites: [] };
-    window.portraitTestCamera = camera;
-    const store = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (key, value) {
-      camera.storageWrites.push("Web Storage");
-      return store.call(this, key, value);
-    };
-    const idbPut = IDBObjectStore.prototype.put;
-    IDBObjectStore.prototype.put = function (...args) {
-      camera.storageWrites.push("IndexedDB put");
-      return idbPut.apply(this, args);
-    };
-    const idbAdd = IDBObjectStore.prototype.add;
-    IDBObjectStore.prototype.add = function (...args) {
-      camera.storageWrites.push("IndexedDB add");
-      return idbAdd.apply(this, args);
-    };
-    const cachePut = Cache.prototype.put;
-    Cache.prototype.put = function (...args) {
-      camera.storageWrites.push("Cache Storage");
-      return cachePut.apply(this, args);
-    };
-    const create = URL.createObjectURL.bind(URL);
-    const revoke = URL.revokeObjectURL.bind(URL);
-    URL.createObjectURL = object => {
-      const url = create(object);
-      if (object instanceof Blob && object.type.startsWith("image/")) camera.images.add(url);
-      return url;
-    };
-    URL.revokeObjectURL = url => { camera.images.delete(url); revoke(url); };
-    navigator.mediaDevices.getUserMedia = async () => {
-      if (camera.denyNext) {
-        camera.denyNext = false;
-        throw new DOMException("Synthetic permission denial", "NotAllowedError");
-      }
-      const output = document.createElement("canvas");
-      output.width = canvas.width;
-      output.height = canvas.height;
-      const context = output.getContext("2d")!;
-      context.drawImage(canvas, 0, 0);
-      const stream = output.captureStream(15);
-      const track = stream.getVideoTracks()[0];
-      const timer = setInterval(() => context.drawImage(canvas, 0, 0), 65);
-      const stop = track.stop.bind(track);
-      track.stop = () => { clearInterval(timer); stop(); };
-      camera.tracks.push(track);
-      return stream;
-    };
-  });
-}
-
-async function retainedCaptures(page: Page) {
-  return page.evaluate(() => ({
-    liveTracks: window.portraitTestCamera.tracks.filter(track => track.readyState === "live").length,
-    imageUrls: window.portraitTestCamera.images.size,
-  }));
-}
 
 async function browserStorage(page: Page) {
   return page.evaluate(async () => ({
@@ -98,90 +20,18 @@ async function login(page: Page, base: string, email: string, password: string) 
   const result = await page.request.post(base + "/api/auth/login", { headers: { Origin: base }, data: { email, password } });
   assert.equal(result.status(), 200);
   await page.goto(base + "/account/verification");
-  await expect(page.getByRole("button", { name: "Start photo practice" })).toBeVisible();
-}
-
-type Portrait = "a-front" | "a-selfie" | "a-left" | "a-right" | "b-front";
-
-async function paintCameraFrame(page: Page, template: string, card: Portrait, person?: Portrait) {
-  const load = async (name: Portrait) => "data:image/png;base64," + (await readFile(
-    path.join("tests", "fixtures", "face-practice", name + ".png"),
-  )).toString("base64");
-  const sources = [template, await load(card)];
-  if (person) sources.push(await load(person));
-  await page.evaluate(async urls => {
-    const [original, portrait, selfie] = await Promise.all(urls.map(async src => {
-      const img = new Image();
-      img.src = src;
-      await img.decode();
-      return img;
-    }));
-    const cardCanvas = document.createElement("canvas");
-    cardCanvas.width = 840;
-    cardCanvas.height = 480;
-    const cardContext = cardCanvas.getContext("2d")!;
-    cardContext.drawImage(original, 0, 0, 840, 480);
-    cardContext.drawImage(portrait, 34, 62, 353, 353);
-    const frame = window.portraitTestCamera.canvas.getContext("2d")!;
-    frame.fillStyle = "#363533";
-    frame.fillRect(0, 0, 800, 600);
-    if (selfie) {
-      frame.drawImage(selfie, 24, 80, 390, 390);
-      frame.drawImage(cardCanvas, 429, 202, 350, 200);
-    } else {
-      frame.drawImage(cardCanvas, 85, 120, 630, 360);
-    }
-  }, sources);
-  await presentFrame(page);
-}
-
-async function presentFrame(page: Page) {
-  // Compare the camera's displayed pixels to its input in both active guides.
-  // A callback alone can still present an older buffered camera frame.
-  const video = page.getByTestId("portrait-practice").locator("video");
-  if (!await video.count()) return;
-  await video.scrollIntoViewIfNeeded();
-  await expect.poll(() => video.evaluate(element => {
-    const decoded = element as HTMLVideoElement;
-    if (decoded.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return Number.POSITIVE_INFINITY;
-    const actual = document.createElement("canvas");
-    const source = window.portraitTestCamera.canvas;
-    if (decoded.videoWidth !== source.width || decoded.videoHeight !== source.height) return Number.POSITIVE_INFINITY;
-    actual.width = source.width;
-    actual.height = source.height;
-    const ctx = actual.getContext("2d", { willReadFrequently: true })!;
-    ctx.drawImage(decoded, 0, 0);
-    const input = source.getContext("2d")!;
-    let worst = 0;
-    for (const [x, y, w, h] of [[429, 202, 350, 200], [24, 80, 390, 390]]) {
-      // Compare at native resolution. Downscaling a video and a canvas separately
-      // can alias the QR's fine edges differently even with identical input.
-      const expected = input.getImageData(x, y, w, h).data;
-      const observed = ctx.getImageData(x, y, w, h).data;
-      let delta = 0;
-      let count = 0;
-      for (let row = 1; row < h; row += 3) {
-        for (let col = 1; col < w; col += 3) {
-          const offset = (row * w + col) * 4;
-          for (let c = 0; c < 3; c++) delta += Math.abs(observed[offset + c] - expected[offset + c]);
-          count += 3;
-        }
-      }
-      worst = Math.max(worst, delta / count);
-    }
-    return worst;
-  }), { message: "the live video now shows the generated card and face in both guides" }).toBeLessThan(5);
+  await expect(page.getByRole("heading", { name: "Face comparison & trust" })).toBeVisible();
 }
 
 for (const onboarding of [false, true]) test(onboarding
-    ? "a new account completes the local camera exercise once without gaining verification"
-    : "ordinary active account compares fictional sample portraits locally and remains unverified", { timeout: 240000 }, async t => {
+    ? "a new account completes the face comparison once without gaining verification"
+    : "ordinary active account compares fictional portraits locally and remains unverified", { timeout: 240000 }, async t => {
   const { workspace, ids, base } = await professorApp(t);
   const browser = await launchBrowser();
   t.after(() => browser.close());
   const admin = await browser.newPage();
   await login(admin, base, workspace.email("ADMIN"), workspace.keys.passwords.ADMIN);
-  await expect(admin.getByRole("button", { name: "Try sample portrait comparison" })).toHaveCount(0);
+  await expect(admin.getByRole("button", { name: "Start face comparison" })).toHaveCount(0);
   await admin.close();
 
   const page = await browser.newPage({ serviceWorkers: "block" });
@@ -196,11 +46,11 @@ for (const onboarding of [false, true]) test(onboarding
     await form.locator('[type="password"]').fill(signup.password);
     await form.locator("button").click();
     await page.waitForURL(base + "/dashboard");
-    await expect(page.getByRole("heading", { name: "Complete your one-time camera practice" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Complete your one-time face comparison" })).toBeVisible();
     await page.screenshot({ path: path.join(workspace.dir, "first-sign-in.png") });
     userId = (await (await page.request.get(base + "/api/auth/me")).json()).user.id;
     assert.notEqual(userId, ids.RENTER);
-    assert.equal((await page.request.post(base + "/api/account/portrait-practice",
+    assert.equal((await page.request.post(base + "/api/account/photo-onboarding",
       { headers: { Origin: base }, data: { step: "invalid" } })).status(), 403);
     await page.reload();
   } else {
@@ -211,14 +61,15 @@ for (const onboarding of [false, true]) test(onboarding
     'SELECT role, "accountStatus", "identityVerified", "verificationStatus" FROM "User" WHERE id=$1', [userId],
   )).rows[0];
   const finished = async () => (await workspace.db.query(
-    "SELECT completed_at IS NOT NULL AS done FROM manual_panel.onboarding WHERE user_id=$1", [userId],
+    'SELECT "completedAt" IS NOT NULL AS done FROM "PhotoOnboarding" WHERE "userId"=$1', [userId],
   )).rows[0]?.done;
   assert.equal(await finished(), onboarding ? false : undefined);
   const before = await account();
   assert.deepEqual(before, { role: "USER", accountStatus: "ACTIVE", identityVerified: false, verificationStatus: "UNVERIFIED" });
-  const panel = page.getByTestId("portrait-practice");
+  const panel = page.getByTestId("face-comparison");
   const button = (name: string | RegExp) => panel.getByRole("button", { name, exact: typeof name === "string" });
-  const start = button("Try sample portrait comparison");
+  const start = button("Start face comparison");
+  await expect(page.getByText(/sample portrait|photo practice/i)).toHaveCount(0);
   await expect(start).toBeVisible();
 
   await installSyntheticCamera(page);
@@ -231,7 +82,7 @@ for (const onboarding of [false, true]) test(onboarding
   await page.context().route(/^https?:/, async route => {
     const req = route.request();
     const url = new URL(req.url());
-    if (onboarding && req.method() === "POST" && req.url() === base + "/api/account/portrait-practice"
+    if (onboarding && req.method() === "POST" && req.url() === base + "/api/account/photo-onboarding"
         && /^\{"step":"[a-f0-9]{64}"\}$/.test(req.postData() ?? "")) {
       acknowledgements++;
       await route.continue();
@@ -260,34 +111,50 @@ for (const onboarding of [false, true]) test(onboarding
     assert.deepEqual(await page.evaluate(() => window.portraitTestCamera.storageWrites), []);
     assert.deepEqual(rejectedRequests, []);
   };
-  const begin = async () => {
+  // Model operations are asynchronous. Wait for the busy state to finish or a
+  // specific alert, then assert the expected screen without hiding failures.
+  const modelResult = async (next: string, kind: PhotoDocument) => {
+    await expect(button(next).or(panel.getByRole("alert"))).toBeVisible({ timeout: 60000 });
+    assert.deepEqual(await panel.getByRole("alert").allTextContents(), [], kind + " camera result");
+    await expect(button(next)).toBeVisible();
+  };
+  const begin = async (kind: PhotoDocument) => {
     await start.click();
-    await panel.getByRole("checkbox").check();
-    const canvas = panel.locator("canvas[data-practice-sample-card]");
-    await expect(canvas).toBeVisible();
-    return canvas.evaluate(element => (element as HTMLCanvasElement).toDataURL());
+    await expect(panel.getByRole("radio")).toHaveCount(4);
+    await expect(panel.getByText(/sample|template|print|QR code/i)).toHaveCount(0);
+    await expect(button("Open camera")).toBeDisabled();
+    await panel.locator('input[value="' + kind + '"]').check();
+    if (kind === "student") await panel.getByLabel("My student ID is vertical").check();
+    await expect(button("Open camera")).toBeDisabled();
+    await panel.getByLabel(/I agree/).check();
+    return kind;
   };
 
-  const template = await begin();
-  await paintCameraFrame(page, template, "a-front");
+  await begin("national");
+  await panel.screenshot({ path: path.join(workspace.dir, "choose-id.png") });
+  await paintCameraFrame(page, "national", "a-front");
   await page.evaluate(() => { window.portraitTestCamera.denyNext = true; });
-  await button("Open card camera").click();
+  await button("Open camera").click();
   await expect(panel.getByRole("alert")).toContainText(/denied|permission/i);
   assert.deepEqual(await account(), before);
   await button("Exit comparison").click();
   await noCaptures();
 
-  for (const outcome of ["interrupted", "unavailable", "different", "same"] as const) {
+  const outcomes = onboarding ? ["interrupted", "unavailable", "different", "same"] :
+    ["interrupted", "unavailable", "different", "passport", "same"];
+  for (const outcome of outcomes) {
+    t.diagnostic("Camera case " + outcome);
     assert.equal(acknowledgements, 0);
     assert.equal(await finished(), onboarding ? false : undefined);
-    const card = await begin();
+    const card = await begin(outcome === "interrupted" ? "national" : outcome === "unavailable" ? "arc" :
+      outcome === "different" || outcome === "passport" ? "passport" : onboarding ? "student" : "national");
     const portrait = outcome === "different" ? "b-front" : "a-front";
     await paintCameraFrame(page, card, portrait);
-    await button("Open card camera").click();
-    await expect(button("Take card photo")).toBeEnabled();
+    await button("Open camera").click();
+    await expect(button("Take ID photo")).toBeEnabled();
     await presentFrame(page);
-    await button("Take card photo").click();
-    await expect(button("Open selfie camera")).toBeVisible();
+    await button("Take ID photo").click();
+    await modelResult("Open selfie camera", card);
     await paintCameraFrame(page, card, portrait, "a-selfie");
     modelUnavailable = outcome === "unavailable";
     await button("Open selfie camera").click();
@@ -297,11 +164,11 @@ for (const onboarding of [false, true]) test(onboarding
       await page.evaluate(() => {
         const ctx = window.portraitTestCamera.canvas.getContext("2d")!;
         ctx.fillStyle = "#363533";
-        ctx.fillRect(429, 202, 350, 200);
+        ctx.fillRect(429, 190, 350, 220);
       });
       await presentFrame(page);
       await button("Start movement challenge").click();
-      await expect(panel.getByRole("alert")).toContainText(/sample card could not be matched/i);
+      await expect(panel.getByRole("alert")).toContainText(/match the held ID/i);
       await expect(button("Capture movement")).toHaveCount(0);
       assert.deepEqual(await account(), before);
       await paintCameraFrame(page, card, portrait, "a-selfie");
@@ -316,7 +183,7 @@ for (const onboarding of [false, true]) test(onboarding
         track.dispatchEvent(new Event("ended"));
       });
       await expect(panel.getByRole("alert")).toContainText(/camera is unavailable/i);
-      await expect(button("Compare sample portraits")).toHaveCount(0);
+      await expect(button("Compare faces")).toHaveCount(0);
       await button("Exit comparison").click();
       await noCaptures();
       continue;
@@ -325,17 +192,18 @@ for (const onboarding of [false, true]) test(onboarding
       // Hold perfectly still for the first challenge; motion needs observed evidence.
       await button("Capture movement").click();
       await expect(panel.getByRole("alert")).toContainText(/requested movement was unclear/i, { timeout: 60000 });
-      await expect(button("Compare sample portraits")).toHaveCount(0);
+      await expect(button("Compare faces")).toHaveCount(0);
       assert.deepEqual(await account(), before);
       await button("Start movement challenge").click();
     }
     const challenge = panel.locator("[data-direction]");
+    await expect(challenge).toBeVisible();
     const direction = await challenge.getAttribute("data-direction");
     assert(["left", "right"].includes(direction ?? ""), "visible movement challenge has a supported direction");
     await paintCameraFrame(page, card, portrait, direction === "left" ? "a-left" : "a-right");
     if (outcome === "same") {
-      // Only the generated character and anonymous sample card appear here.
-      await panel.screenshot({ path: path.join(workspace.dir, "sample-card-movement.png") });
+      // Only the generated character and fictional document appear here.
+      await panel.screenshot({ path: path.join(workspace.dir, "movement.png") });
     }
     await button("Capture movement").click();
     if (outcome === "unavailable") {
@@ -347,14 +215,29 @@ for (const onboarding of [false, true]) test(onboarding
       await noCaptures();
       continue;
     }
-    await button("Compare sample portraits").click();
+    await modelResult("Compare faces", card);
+    await expect(panel.getByRole("img")).toHaveCount(2);
+    if (outcome === "same") {
+      await panel.screenshot({ path: path.join(workspace.dir, "photo-review.png") });
+      await button("Retake selfie").click();
+      await expect(button("Start movement challenge")).toBeVisible();
+      await button("Cancel camera").click();
+      await expect(panel.getByRole("img")).toHaveCount(2);
+      await button("Retake ID photo").click();
+      await paintCameraFrame(page, card, portrait);
+      await button("Take ID photo").click();
+      await modelResult("Compare faces", card);
+      await expect(panel.getByRole("img")).toHaveCount(2);
+    }
+    await button("Compare faces").click();
     if (outcome === "different") {
-      await expect(panel.getByRole("alert")).toContainText(/sample portraits differed/i, { timeout: 60000 });
-      await expect(panel.getByRole("heading", { name: "Practice complete" })).toHaveCount(0);
+      await expect(panel.getByRole("alert")).toContainText(/faces didn’t match/i, { timeout: 60000 });
+      await expect(panel.getByRole("heading", { name: "Faces matched" })).toHaveCount(0);
       assert.deepEqual(await account(), before);
       await button("Exit comparison").click();
     } else {
-      await expect(panel.getByRole("heading", { name: "Practice complete" })).toBeVisible({ timeout: 60000 });
+      await expect(panel.getByRole("heading", { name: "Faces matched" })).toBeVisible({ timeout: 60000 });
+      if (outcome === "passport") assert.equal(acknowledgements, 0);
     }
     await noCaptures();
   }

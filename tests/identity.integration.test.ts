@@ -1,3 +1,4 @@
+import { paintCameraFrame, presentFrame, retainedCaptures, installSyntheticCamera } from "./support/document-camera";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
@@ -132,7 +133,7 @@ test("13C real sessions, isolated synthetic transitions, forged success refusal,
  assert.deepEqual((await db.query('SELECT "identityVerified","verificationStatus" FROM "User" WHERE id=$1', [owner.id])).rows[0], userBefore);
 });
 
-test("ordinary account practices two fresh photos locally, can retry and loses all images on exit", { timeout: 90000 }, async t => {
+test("ordinary account compares fresh camera portraits, can retry and loses all images on exit", { timeout: 90000 }, async t => {
   const base = process.env.TEST_BASE_URL!;
   const db = await connectTestDatabase();
   t.after(() => db.end());
@@ -152,100 +153,95 @@ test("ordinary account practices two fresh photos locally, can retry and loses a
 
   assert.equal((await page.request.get(base + "/account/verification")).status(), 200);
   await page.goto(base + "/account");
-  await page.getByRole("navigation", { name: "Account sections" }).getByRole("link", { name: "ID photo practice & trust" }).click();
+  await page.getByRole("navigation", { name: "Account sections" }).getByRole("link", { name: "Face comparison & trust" }).click();
   await page.waitForURL(base + "/account/verification");
-  await expect(page.getByRole("heading", { name: "ID photo practice & trust" })).toBeVisible();
-  await expect(page.getByText(/Automated identity verification \(eKYC\) is unavailable/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Face comparison & trust" })).toBeVisible();
+  const panel = page.getByTestId("face-comparison");
+  await expect(panel.getByText(/cannot confirm that an ID is genuine/)).toBeVisible();
   await page.waitForLoadState("load");
-  const practice = page.locator('section[aria-labelledby="photo-practice-title"]');
-  const start = practice.getByRole("button", { name: "Start photo practice" });
-  type Probe = { calls: number; tracks: MediaStreamTrack[]; urls: Set<string> };
-  await page.evaluate(() => {
-    const probe: Probe = { calls: 0, tracks: [], urls: new Set() };
-    Object.assign(window, { practiceProbe: probe });
-    const create = URL.createObjectURL.bind(URL);
-    const revoke = URL.revokeObjectURL.bind(URL);
-    URL.createObjectURL = object => {
-      const url = create(object);
-      if (object instanceof Blob && object.type === "image/jpeg") probe.urls.add(url);
-      return url;
-    };
-    URL.revokeObjectURL = url => { probe.urls.delete(url); revoke(url); };
-    // Authored camera frames only. This exercises capture lifecycle, never a physical camera or a face.
-    navigator.mediaDevices.getUserMedia = async () => {
-      probe.calls++;
-      if (probe.calls === 1) throw new DOMException("Test", "NotAllowedError");
-      if (probe.calls === 2) throw new DOMException("Test", "NotReadableError");
-      const canvas = document.createElement("canvas");
-      canvas.width = 320; canvas.height = 240;
-      const context = canvas.getContext("2d")!;
-      const stream = canvas.captureStream(12);
-      const track = stream.getVideoTracks()[0];
-      const timer = setInterval(() => {
-        context.fillStyle = "#d9e3c9"; context.fillRect(0, 0, 320, 240);
-        context.fillStyle = "#143521"; context.font = "32px sans-serif";
-        context.fillText("SAMPLE " + probe.calls, 40, 125);
-      }, 60);
-      const stop = track.stop.bind(track);
-      track.stop = () => { clearInterval(timer); stop(); };
-      probe.tracks.push(track);
-      return stream;
-    };
-  });
-
-  const counts = () => page.evaluate(() => {
-    const p = Reflect.get(window, "practiceProbe") as Probe;
-    return [p.urls.size, p.tracks.filter(track => track.readyState === "live").length];
-  });
+  await installSyntheticCamera(page);
   const storageState = () => page.evaluate(() => [Object.entries(localStorage), Object.entries(sessionStorage)]);
   const storageBefore = await storageState();
   const outboundWrites: string[] = [];
   page.on("request", request => {
     if (!["GET", "HEAD"].includes(request.method())) outboundWrites.push(new URL(request.url()).pathname);
   });
-  const btn = (name: string) => practice.getByRole("button", { name, exact: true });
-  const take = async () => { await btn("Take photo").click(); await expect.poll(async () => (await counts())[1]).toBe(0); };
-  await start.click();
-  await btn("Photograph sample card").click();
-  await expect(practice.getByRole("alert")).toHaveText(/access was denied/);
+  const btn = (name: string) => panel.getByRole("button", { name, exact: true });
+  const start = btn("Start face comparison");
+  const open = async () => {
+    await start.click();
+    await panel.getByLabel("Alien Resident Certificate (ARC)").check();
+    await panel.getByLabel(/I agree/).check();
+    await paintCameraFrame(page, "arc", "a-front");
+    await btn("Open camera").click();
+  };
+  const cleared = async () => {
+    await expect(panel.locator("video,canvas")).toHaveCount(0);
+    await expect.poll(() => retainedCaptures(page)).toEqual({ liveTracks: 0, imageUrls: 0 });
+    assert.deepEqual(await authority(), before);
+  };
+  // A cold model start can outlast Playwright's 5s UI default. Wait for
+  // inference to resolve to either an error or the next confirmed screen.
+  const waitForModel = async (next: ReturnType<typeof btn>) => {
+    await expect(next.or(panel.getByRole("alert"))).toBeVisible({ timeout: 60000 });
+    assert.deepEqual(await panel.getByRole("alert").allTextContents(), []);
+    await expect(next).toBeVisible();
+  };
+  const take = async () => {
+    await expect(btn("Take ID photo")).toBeEnabled();
+    await presentFrame(page);
+    await btn("Take ID photo").click();
+    await waitForModel(panel.getByRole("img", { name: "Photo ID", exact: true }));
+  };
+  const selfie = async () => {
+    await paintCameraFrame(page, "arc", "a-front", "a-selfie");
+    await btn("Start movement challenge").click();
+    const challenge = panel.locator("[data-direction]");
+    await expect(challenge).toBeVisible();
+    const direction = await challenge.getAttribute("data-direction");
+    assert(["left", "right"].includes(direction ?? ""));
+    await paintCameraFrame(page, "arc", "a-front", direction === "left" ? "a-left" : "a-right");
+    await btn("Capture movement").click();
+    await waitForModel(panel.getByRole("img", { name: "Selfie with ID", exact: true }));
+    await expect(panel.getByRole("img")).toHaveCount(2);
+    await expect.poll(() => retainedCaptures(page)).toEqual({ liveTracks: 0, imageUrls: 0 });
+  };
+  await page.evaluate(() => {
+    window.portraitTestCamera.denyNext = true;
+    window.portraitTestCamera.busyNext = true;
+  });
+  await open();
+  await expect(panel.getByRole("alert")).toHaveText(/access was denied/);
   await btn("Try camera again").click();
-  await expect(practice.getByRole("alert")).toHaveText(/camera is busy/);
+  await expect(panel.getByRole("alert")).toHaveText(/camera is busy/);
   await btn("Try camera again").click();
   await take();
-  await btn("Take selfie with sample card").click();
+  await btn("Open selfie camera").click();
+  await selfie();
+  await btn("Retake ID photo").click();
+  await paintCameraFrame(page, "arc", "a-front");
   await take();
-  await expect(page.getByRole("img", { name: "Sample ID", exact: true })).toBeVisible();
-  await expect(page.getByRole("img", { name: "Selfie with sample card", exact: true })).toBeVisible();
-  await expect.poll(counts).toEqual([2, 0]);
-  for (const retake of ["Retake sample card", "Retake selfie"]) {
-    await btn(retake).click();
-    await take();
-    await expect.poll(counts).toEqual([2, 0]);
-  }
+  await expect(panel.getByRole("img")).toHaveCount(2);
   await btn("Retake selfie").click();
-  await expect(btn("Take photo")).toBeVisible();
+  await selfie();
+  await btn("Retake selfie").click();
+  await expect(btn("Start movement challenge")).toBeVisible();
   await btn("Cancel camera").click();
-  await expect.poll(counts).toEqual([2, 0]);
-  await btn("Complete practice").click();
-  await expect(page.getByRole("heading", { name: "Practice complete" })).toBeVisible();
-  await expect.poll(counts).toEqual([0, 0]);
+  await expect(panel.getByRole("img")).toHaveCount(2);
+  await btn("Compare faces").click();
+  await waitForModel(panel.getByRole("heading", { name: "Faces matched" }));
+  await cleared();
 
-  await btn("Practice again").click();
-  await btn("Photograph sample card").click();
-  await take();
-  await btn("Take selfie with sample card").click();
-  await expect(btn("Take photo")).toBeVisible();
-  await btn("Exit practice").click();
-  await expect.poll(counts).toEqual([0, 0]);
-  assert.deepEqual(await authority(), before);
-  await start.click();
-  await btn("Photograph sample card").click();
-  await take();
-  await btn("Take selfie with sample card").click();
-  await expect(btn("Take photo")).toBeVisible();
-  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
-  await expect.poll(counts).toEqual([0, 0]);
-  await expect(start).toBeVisible();
+  for (const method of ["exit", "navigation"]) {
+    await open();
+    await take();
+    await btn("Open selfie camera").click();
+    await expect(btn("Start movement challenge")).toBeVisible();
+    if (method === "exit") await btn("Exit comparison").click();
+    else await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
+    await cleared();
+    await expect(start).toBeVisible();
+  }
   assert.deepEqual(await storageState(), storageBefore);
   assert.deepEqual(outboundWrites, []);
   assert.deepEqual(await authority(), before);

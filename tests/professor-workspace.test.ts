@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash, randomUUID } from "node:crypto";
+import { portraitAvailable, recordPhotoAcknowledgement } from "../lib/identity/portrait-workspace";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { unlink } from "node:fs/promises";
@@ -121,6 +123,63 @@ test("professor listing permissions support publishing and editing media and sta
       await runtime.end();
     }
   } finally {
+    try { await w.cleanup(); await unlink(path.join(w.dir, "private.json")); }
+    finally { await w.db.end().catch(() => {}); await w.admin.end(); }
+  }
+});
+
+test("new and resumed accounts store a one-time camera acknowledgment with no identity authority", async () => {
+  const w = await openWorkspace(undefined, "professor");
+  const orm = new PrismaClient({ adapter: new PrismaPg({ connectionString: w.appUrl.toString() }) });
+  try {
+    await deploy(w);
+    const { ids } = await fixtures(w);
+    const user = await orm.user.create({
+      data: { name: "New member", email: "camera@example.test", passwordHash: "unusable" },
+    });
+    assert.equal(await orm.photoOnboarding.count(), 0);
+    const member = user.id;
+    await orm.photoOnboarding.create({ data: { userId: member } });
+    const receipt = async () => (await orm.photoOnboarding.findUniqueOrThrow({ where: { userId: member } })).completedAt;
+    const env = { NODE_ENV: "production", PHOTO_ONBOARDING_ORIGIN: "https://app.example" } as const;
+    assert.equal(await portraitAvailable(user, orm, env), true);
+    const token = randomUUID();
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    await orm.authSession.create({ data: { userId: member, tokenHash, expiresAt: new Date(0) } });
+    assert.equal(await recordPhotoAcknowledgement(orm, member, token), false);
+    await orm.authSession.update({ where: { tokenHash }, data: { expiresAt: new Date(Date.now() + 60_000) } });
+    assert.equal(await recordPhotoAcknowledgement(orm, member, randomUUID()), false);
+    assert.equal(await recordPhotoAcknowledgement(orm, ids.RENTER, token), false);
+    await w.db.query('INSERT INTO "ChatReviewer"("userId") VALUES ($1)', [member]);
+    assert.equal(await portraitAvailable(user, orm, env), false);
+    assert.equal(await recordPhotoAcknowledgement(orm, member, token), false);
+    await w.db.query('DELETE FROM "ChatReviewer" WHERE "userId" = $1', [member]);
+    assert.equal(await receipt(), null);
+    const finish = () => recordPhotoAcknowledgement(orm, member, token);
+    assert.deepEqual(await Promise.all([finish(), finish()]), [true, true]);
+    const time = await receipt();
+    assert.ok(time instanceof Date);
+    assert.equal(await finish(), true);
+    assert.deepEqual(await receipt(), time);
+    await orm.authSession.delete({ where: { tokenHash } });
+    assert.equal(await finish(), false);
+    assert.deepEqual(await orm.user.findUniqueOrThrow({ where: { id: member } }), user);
+
+    // On resume migrate only legacy pending steps. Neither legacy success nor
+    // a previous acknowledgment may re-enroll someone or change user trust.
+    await w.verify();
+    await w.db.query('CREATE TABLE manual_panel.onboarding(user_id int PRIMARY KEY, completed_at timestamptz)');
+    await w.db.query('INSERT INTO manual_panel.onboarding VALUES ($1, NULL), ($2, now()), ($3, NULL)',
+      [ids.RENTER, ids.OWNER, member]);
+    await fixtures(w);
+    await fixtures(w);
+    assert.deepEqual(await orm.photoOnboarding.findMany({ orderBy: { userId: "asc" } }),
+      [{ userId: ids.RENTER, completedAt: null }, { userId: member, completedAt: time }]);
+    assert.equal((await w.db.query('SELECT user_id FROM manual_panel.onboarding')).rowCount, 3);
+    assert.equal((await w.db.query(`SELECT has_column_privilege($1,'public."PhotoOnboarding"','userId','UPDATE') AS allowed`,
+      [w.runtime])).rows[0].allowed, false);
+  } finally {
+    await orm.$disconnect();
     try { await w.cleanup(); await unlink(path.join(w.dir, "private.json")); }
     finally { await w.db.end().catch(() => {}); await w.admin.end(); }
   }

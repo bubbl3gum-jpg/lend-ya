@@ -1,4 +1,4 @@
-import { startProfessorOnboarding } from "@/lib/identity/professor-onboarding";
+import { startPhotoOnboarding } from "@/lib/identity/professor-onboarding";
 import { authenticationRequestError } from "@/lib/auth-request";
 import { authenticationLimit } from "@/lib/auth-rate-limit";
 import { Prisma } from "@prisma/client";
@@ -63,7 +63,7 @@ export async function POST(request: Request): Promise<Response> {
         select: safeUserSelect,
       });
 
-      await startProfessorOnboarding(transaction, createdUser.id);
+      await startPhotoOnboarding(transaction, createdUser.id);
       await persistSession(createdUser.id, credential, transaction);
       return createdUser;
     });
