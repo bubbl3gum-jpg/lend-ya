@@ -114,9 +114,15 @@ export function MarketplaceHomeView({
         </div>
         {!feature && <p className="surface">{t("home.noListings")}</p>}
       </section>
-      <Link className="text-brand underline" href="/listings/new">
-        {t("home.share")}
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+        <Link className="text-brand underline" href="/listings/new">
+          {t("home.share")}
+        </Link>
+        <a className="install-entry" href="/install">
+          <Image src="/icons/hustlen-180.png" alt="" width={32} height={32} className="rounded-lg" />
+          {t("install.link")}
+        </a>
+      </div>
     </main>
   );
 }

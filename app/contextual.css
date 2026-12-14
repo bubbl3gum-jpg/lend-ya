@@ -429,6 +429,7 @@ html[data-theme="dark"] .header-moon {
 }
 .auth-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   align-content: center;
   gap: 1.5rem;
@@ -510,12 +511,12 @@ html[data-theme="dark"] .header-moon {
 @media (max-width: 560px) {
   .task-progress {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 0.25rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(5.5rem, 100%), 1fr));
+    gap: 0.65rem 0.4rem;
   }
   .task-progress li {
     min-width: 0;
-    font-size: 0.7rem;
+    font-size: 0.8rem;
   }
   .catalogue-index {
     display: flex;
@@ -564,5 +565,29 @@ html[data-theme="dark"] .header-moon {
   }
   .heritage-mobile-navigation {
     display: block;
+  }
+}
+
+.install-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 44px;
+  font-weight: 600;
+  color: var(--accent);
+}
+@media (display-mode: standalone) {
+  .install-entry {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  /* Keep iOS from zooming in on small editable controls. Leave user zoom enabled. */
+  input:is(:not([type]), [type="text"], [type="email"], [type="password"], [type="search"],
+    [type="tel"], [type="url"], [type="number"], [type="date"], [type="datetime-local"]),
+  select, textarea {
+    font-size: max(16px, 1rem);
+    min-width: 0;
+    min-height: 44px;
   }
 }

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <path fill="#213e30" d="M0 0h512v512H0z"/>
+  <g fill="#faf5e9">
+    <path id="stem" d="M90 126h135v13c-31 2-39 8-39 33v168c0 25 8 31 39 33v13H90v-13c31-2 39-8 39-33V172c0-25-8-31-39-33z"/>
+    <use href="#stem" x="143"/>
+    <path d="M177 242h128v19H177z"/>
+  </g>
+  <path fill="#b4d3a5" d="M372 212c33-10 68-53 55-105-48 16-71 46-62 86 17-16 31-33 42-54-6 22-24 50-44 67z"/>
+</svg>

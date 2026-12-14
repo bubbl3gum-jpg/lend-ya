@@ -1,6 +1,6 @@
 import { createServer, request } from "node:http";
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -81,7 +81,8 @@ test("private Railway gate protects every page, media path, static file and muta
   await check("/_staging/health", 200, { host: "healthcheck.railway.app" });
   await check("/", 403, { host: "healthcheck.railway.app" });
   for (const path of ["/", "/login", "/api/auth/me", "/uploads/listings/example.jpg", "/_next/static/test.js",
-    "/practice-face/worker.mjs", "/practice-face/assets/recognizer.onnx"]) {
+    "/manifest.webmanifest", "/icons/hustlen-180.png", "/icons/hustlen-192.png",
+    "/icons/hustlen-512.png", "/icons/hustlen-maskable.png", "/practice-face/worker.mjs", "/practice-face/assets/recognizer.onnx"]) {
     await check(path, 401);
     await check(path, 401, { authorization: "Basic invalid" });
     await check(path, 204, { authorization });
@@ -94,4 +95,27 @@ test("private Railway gate protects every page, media path, static file and muta
   await check("/api/auth/register", 204, { authorization, origin }, "POST");
   await check("/api/account/photo-onboarding", 403, { authorization, origin: "https://foreign.test" }, "POST");
   await check("/api/account/photo-onboarding", 204, { authorization, origin }, "POST");
+});
+
+test("mobile installation launches the marketplace with local, correctly sized icons", async () => {
+  const manifest = JSON.parse(await readFile("public/manifest.webmanifest", "utf8"));
+  assert.equal(manifest.name, "Hustlen’");
+  assert.equal(manifest.short_name, manifest.name);
+  assert.equal(manifest.display, "standalone");
+  for (const key of ["id", "scope", "start_url"]) assert.equal(manifest[key], "/");
+
+  const expected = [
+    ["/icons/hustlen-192.png", 192, "any"],
+    ["/icons/hustlen-512.png", 512, "any"],
+    ["/icons/hustlen-maskable.png", 512, "maskable"],
+  ] as const;
+  assert.deepEqual(manifest.icons, expected.map(([src, size, purpose]) => ({
+    src, sizes: size + "x" + size, type: "image/png", purpose,
+  })));
+  for (const [src, size] of [...expected, ["/icons/hustlen-180.png", 180] as const]) {
+    const file = await readFile("public" + src);
+    assert.equal(file.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+    assert.equal(file.readUInt32BE(16), size);
+    assert.equal(file.readUInt32BE(20), size);
+  }
 });

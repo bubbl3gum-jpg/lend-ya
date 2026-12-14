@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Hustlen’",
+  "short_name": "Hustlen’",
+  "description": "Browse nearby items, manage your rentals and chat about handoffs.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f4ee",
+  "theme_color": "#213e30",
+  "icons": [
+    { "src": "/icons/hustlen-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/hustlen-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/hustlen-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

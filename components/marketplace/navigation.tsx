@@ -24,6 +24,7 @@ export function MarketplaceNavigation({ inboxUserId }: { inboxUserId: number | n
           navigationLabel="nav.marketplace"
           closeLabel="nav.closeMarket"
           links={menuLinks}
+          actions={<a className="install-entry mt-4" href="/install">{t("install.link")}</a>}
         />
       </div>
       <nav

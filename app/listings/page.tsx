@@ -94,7 +94,7 @@ export default async function ListingsPage({
       <DiscoveryRegion className="heritage-browse">
         <SiteHeader catalogue />
         <div className="frame">
-          <div className="mb-8 flex items-center justify-between gap-4">
+          <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
             <div>
               <p className="text-sm font-medium uppercase tracking-[0.2em] text-brand">
                 <T id="nav.marketplace" />
