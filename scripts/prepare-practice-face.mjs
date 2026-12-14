@@ -37,9 +37,17 @@ async function installModel(model) {
   const temp = path + "." + randomUUID();
   try {
     for (const url of [upstream + model.upstream, mirror + model.mirror]) {
-      const response = await fetch(url, { signal: AbortSignal.timeout(60_000) }).catch(() => null);
-      if (!response?.ok) continue;
-      const bytes = Buffer.from(await response.arrayBuffer());
+      // A slow connection can time out after the headers arrive. Try the
+      // other pinned source on either failure, but surface disk errors.
+      let bytes;
+      try {
+        const response = await fetch(url, { signal: AbortSignal.timeout(180_000) });
+        if (!response.ok) continue;
+        bytes = Buffer.from(await response.arrayBuffer());
+      } catch {
+        console.warn("Model download interrupted:", model.file, new URL(url).hostname);
+        continue;
+      }
       if (!authentic(bytes, model)) continue;
       await writeFile(temp, bytes);
       await rename(temp, path);
