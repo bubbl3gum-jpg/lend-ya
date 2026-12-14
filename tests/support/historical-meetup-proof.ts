@@ -2,14 +2,22 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 
-export async function historicalMeetupProof(db: Client, booking: number, owner: number, renter: number, purpose: "PICKUP" | "RETURN", completedAt: Date) {
+export async function historicalMeetupProof(
+  db: Client, booking: number, owner: number, renter: number,
+  purpose: "PICKUP" | "RETURN", completedAt: Date, location: "LOCATION" | "TEST_LOCATION" = "LOCATION",
+) {
+  // Match the app's test-location check-in representation: a shared generation
+  // and two UNAVAILABLE checks, never two real MRT verifications.
+  const testLocation = location === "TEST_LOCATION";
+  const policy = testLocation ? randomUUID().replaceAll("-", "") : "mrt-location-pilot-1";
   const before = (milliseconds: number) => new Date(completedAt.getTime() - milliseconds);
   const checks: number[] = [];
   for (const [actor, role] of [[owner, "OWNER"], [renter, "BORROWER"]] as const) {
     const check = await db.query(`INSERT INTO "MeetupCheckIn"
       ("bookingId","userId",purpose,role,outcome,reason,"policyVersion","requestKey","requestHash","createdAt","expiresAt")
-      VALUES ($1,$2,$3,$4,'VERIFIED','LOCATION','mrt-location-pilot-1',$5,repeat('a',64),$6,$7) RETURNING id`,
-      [booking, actor, purpose, role, randomUUID(), before(5000), before(-60000)]);
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,repeat('a',64),$9,$10) RETURNING id`,
+      [booking, actor, purpose, role, testLocation ? "UNAVAILABLE" : "VERIFIED", location,
+        policy, randomUUID(), before(5000), before(-60000)]);
     checks.push(check.rows[0].id);
   }
   const challenge = randomUUID();

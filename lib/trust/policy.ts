@@ -12,7 +12,7 @@ export function noShowPoints(stage: Stage, role: "OWNER" | "RENTER") {
 type Reschedule = { at: string; accepted: boolean; declined: boolean; missed?: boolean; version: number };
 export type Stage = "PICKUP" | "RETURN";
 export type Decision = "OWNER" | "RENTER" | "DISMISS" | "REVERSE";
-export type TrustSummary = { score: number; base: number; rewarded: number; misses: number; ownerReturnMisses: number };
+export type TrustSummary = { score: number; base: number; rewarded: number; misses: number; ownerReturnMisses: number; disputePoints?: number };
 // The 30-minute threshold makes a handoff reviewable. Only an Admin finding
 // starts the separate clock for return recovery and additional fees.
 export const RETURN_GRACE_HOURS = 24;
@@ -64,11 +64,18 @@ export type TrustRow = RecoveryWindow & {
 };
 
 // Apply each event in time order. Points above 100 cannot mask a later deduction.
-export function scoreHistory(base: number | null, points: number[]): TrustSummary {
+export type TrustChange = { stage: Stage | "COMPLETE" | "DISPUTE"; points: number };
+export function scoreHistory(base: number | null, points: (number | TrustChange)[]): TrustSummary {
   const start = Math.max(0, Math.min(100, base ?? STARTING_SCORE));
-  const result = { score: start, base: start, rewarded: 0, misses: 0, ownerReturnMisses: 0 };
-  for (const delta of points) {
+  const result: TrustSummary = { score: start, base: start, rewarded: 0, misses: 0, ownerReturnMisses: 0 };
+  for (const change of points) {
+    const delta = typeof change === "number" ? change : change.points;
     result.score = Math.max(0, Math.min(100, result.score + delta));
+    // A manually selected 7 or 10 is not an attendance finding.
+    if (typeof change !== "number" && change.stage === "DISPUTE") {
+      result.disputePoints = (result.disputePoints ?? 0) - delta;
+      continue;
+    }
     if (delta > 0) result.rewarded++;
     if (delta < 0) result.misses++;
     if (delta === -OWNER_RETURN_POINTS) result.ownerReturnMisses++;

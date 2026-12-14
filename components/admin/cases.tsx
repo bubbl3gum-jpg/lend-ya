@@ -10,6 +10,7 @@ import {
 } from "@/lib/admin/query";
 import {
   AdminTitle,
+  AdminRecordLink,
   AdminPanel,
   AdminTable,
   DetailFields,
@@ -17,6 +18,8 @@ import {
   adminDate,
   adminMoney,
 } from "@/components/admin/ui";
+import { stagingDisputeReview } from "@/lib/admin/staging-dispute";
+import { StagingDispute } from "./staging-dispute";
 import { founderPanel } from "@/lib/admin/founder-decisions";
 import { FounderReview } from "@/components/admin/founder-review";
 import { walletEnabled } from "@/lib/wallet/service";
@@ -308,6 +311,7 @@ export async function AdminCaseDetail({
   } catch {
     notFound();
   }
+  const review = kind === "disputes" ? await stagingDisputeReview(id) : null;
   const record = await caseDetail(kind, id);
   if (!record) notFound();
   if ("listing" in record)
@@ -358,7 +362,7 @@ export async function AdminCaseDetail({
         <CaseHistory type="REPORT" id={id} searchParams={historySearchParams} />
       </>
     );
-  const panel = await founderPanel(id);
+  const panel = review ? null : await founderPanel(id);
   const endpoint = `/api/admin/disputes/${id}/decisions`;
   const b = record.booking,
     h = b.handoff,
@@ -369,6 +373,9 @@ export async function AdminCaseDetail({
         title={`Dispute #${id} · ${b.listing.title}`}
         description="Participant statements are attributed individually. Findings do not settle payments or legal liability."
       />
+      {review && record.status === "OPEN" && (
+        <p className="mb-4"><a className="action-secondary" href="#decide-dispute">Review and resolve dispute ↓</a></p>
+      )}
       {investigationContext}
       <div className="context-grid"><AdminPanel title="Case and rental agreement">
         <DetailFields
@@ -385,10 +392,17 @@ export async function AdminCaseDetail({
                 {b.listing.title}
               </Link>,
             ],
-            ["Owner", `${b.owner.name} · #${b.ownerId} · ${b.owner.email}`],
+            [
+              "Owner",
+              <AdminRecordLink key="owner" kind="users" id={b.ownerId}>
+                <bdi>{b.owner.name}</bdi> · #{b.ownerId} · {b.owner.email}
+              </AdminRecordLink>,
+            ],
             [
               "Borrower",
-              `${b.renter.name} · #${b.renterId} · ${b.renter.email}`,
+              <AdminRecordLink key="renter" kind="users" id={b.renterId}>
+                <bdi>{b.renter.name}</bdi> · #{b.renterId} · {b.renter.email}
+              </AdminRecordLink>,
             ],
             ["Opened by", `${record.opener.name} · #${record.openedBy}`],
             ["Original allegation", record.reason],
@@ -511,7 +525,24 @@ export async function AdminCaseDetail({
             <p>Both founders must review a fresh decision revision.</p>}
         </AdminPanel>
       ))}
-      {record.status === "OPEN" && !panel && <p>Final rental decisions require two currently appointed founders.</p>}
+      {review?.action && record.status === "RESOLVED" && (
+        <p className="context-panel mt-6">
+          {review.action === "DISMISS" ? "Dispute dismissed. No trust points deducted."
+            : `Responsibility confirmed · ${review.subject === "OWNER" ? "Owner" : "Renter"} · −${review.deduction} trust ${review.deduction === 1 ? "point" : "points"}.`}
+          {" "}The decision left wallet balances unchanged.
+        </p>
+      )}
+      {record.status === "OPEN" && review && (
+        <StagingDispute
+          key={`${id}-${review.revision}`}
+          id={id}
+          revision={review.revision}
+          owner={`${b.owner.name} · #${b.ownerId}`}
+          renter={`${b.renter.name} · #${b.renterId}`}
+          outcome={!r ? "CONTINUE_RETURN" : r.inspectedAt ? "CLOSE_RETURNED" : "RESUME_INSPECTION"}
+        />
+      )}
+      {record.status === "OPEN" && !panel && !review && <p>Final rental decisions require two currently appointed founders.</p>}
       {record.status === "OPEN" && panel ? (
         <AdminActionForm
           title="Propose rental dispute decision"

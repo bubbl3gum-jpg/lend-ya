@@ -6,10 +6,12 @@ import type { TrustProfileData } from "@/lib/trust-profile";
 
 export function TrustProfile({
   profile,
+  qualifyingRentals,
   initialRole = "renter",
   children,
 }: {
   profile: TrustProfileData;
+  qualifyingRentals?: number;
   children?: ReactNode;
   initialRole?: "renter" | "owner";
 }) {
@@ -20,12 +22,7 @@ export function TrustProfile({
       <div className="context-grid">
         <header className="task-panel">
           <h1 className="page-title">{profile.name}</h1>
-          <p className="mt-2 text-brand">
-            {profile.identityVerified
-              ? "✓ Identity verified"
-              : "Identity not verified"}
-          </p>
-          <p>Member since {profile.memberSince.slice(0, 10)}</p>
+          <p className="mt-2">Member since {profile.memberSince.slice(0, 10)}</p>
         </header>
         <section className="rounded-2xl border bg-wash p-6">
           <h2 className="text-xl font-semibold">Lend Ya trust record</h2>
@@ -35,12 +32,19 @@ export function TrustProfile({
               : `${profile.trustScore} / 100`}
           </p>
           <p>
-            Confidence: {profile.confidenceIndicator ?? "Not assessed"} ·{" "}
-            {profile.completedBookings} verified completed bookings
+            {profile.completedBookings} completed {profile.completedBookings === 1 ? "booking" : "bookings"}
+          </p>
+          {qualifyingRentals !== undefined && (
+            <p className="font-semibold">
+              {qualifyingRentals} qualified for trust points
+            </p>
+          )}
+          <p className="mt-2 text-sm text-muted">
+            Confidence · {profile.confidenceIndicator ?? "Not assessed"}
           </p>
           <p className="mt-2 text-sm">
             {profile.calculatedScore
-              ? "This score reflects rental activity. Identity verification is separate."
+              ? "This score reflects rental activity."
               : "These records reflect confirmed rentals. A weighted trust score is not calculated in this MVP."}
           </p>
         </section>
@@ -94,10 +98,6 @@ export function TrustProfile({
       <section className="rounded-2xl border p-6">
         <h2 className="text-xl font-semibold">Trust indicators</h2>
         <ul className="mt-3 space-y-2">
-          <li>
-            Identity:{" "}
-            {profile.identityVerified ? "Platform verified" : "Unverified"}
-          </li>
           <li>{stats.handoffConfirmedCount} bilateral handoff confirmations</li>
           <li>
             {stats.conditionConfirmedCount} inspected and confirmed returns

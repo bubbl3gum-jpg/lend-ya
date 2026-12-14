@@ -40,7 +40,6 @@ async function readTrustRecord(userId: number) {
       id: true,
       name: true,
       createdAt: true,
-      identityVerified: true,
       trustScore: true,
       confidenceIndicator: true,
     },

@@ -4,7 +4,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { Client } from "pg";
 import { activateNewBooking } from "../../lib/meetup/enrollment";
 import { GRACE_MINUTES, NO_SHOW_POINTS, OWNER_RETURN_POINTS, REWARD_POINTS, type Stage } from "../../lib/trust/policy";
-import { readWallet, recordGrant } from "../../lib/wallet/ledger";
+import { approveRental, readWallet, recordGrant } from "../../lib/wallet/ledger";
 import { historicalMeetupProof } from "./historical-meetup-proof";
 import { withPreparationPhoto } from "./preparation-photo";
 
@@ -16,9 +16,10 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
   const privileges = await app.query(`SELECT has_table_privilege(current_user,
     'manual_panel.attendance_stage', 'INSERT, UPDATE, DELETE, TRUNCATE') AS stage,
     has_table_privilege(current_user, 'manual_panel.attendance_action', 'INSERT, UPDATE, DELETE, TRUNCATE') AS action,
+    has_table_privilege(current_user, 'manual_panel.trust_completion', 'INSERT, UPDATE, DELETE, TRUNCATE') AS completion,
     has_table_privilege(current_user, 'manual_panel.trust_event', 'INSERT, UPDATE, DELETE, TRUNCATE') AS event,
     has_table_privilege(current_user, 'manual_panel.return_follow_up_event', 'INSERT, UPDATE, DELETE, TRUNCATE') AS followup`);
-  assert.deepEqual(privileges.rows, [{ stage: false, action: false, event: false, followup: false }]);
+  assert.deepEqual(privileges.rows, [{ stage: false, action: false, completion: false, event: false, followup: false }]);
   await assert.rejects(app.query("INSERT INTO manual_panel.return_follow_up_event DEFAULT VALUES"), { code: "42501" });
   await assert.rejects(app.query("SELECT reference FROM manual_panel.return_follow_up_event"), { code: "42501" });
   const member = async (name: string) => db.user.create({ data: {
@@ -427,6 +428,40 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
   assert.equal(await record(admin, disputed, "RETURN", "OWNER", "both:00"), "unavailable");
   assert.deepEqual(await points(disputed), []);
 
+  const approve = (bookingId: number) => approveRental(db, admin.token, admin.id, bookingId);
+  const completion = async (bookingId: number) => {
+    const [row] = await db.$queryRaw<{ result: string }[]>`
+      SELECT result FROM manual_panel.trust_completion WHERE booking_id=${bookingId}`;
+    return row?.result;
+  };
+  const inspect = async (bookingId: number, returnedAt: Date) => {
+    const where = { id: bookingId };
+    await evidence(bookingId, ownerId, "INSPECTION_OWNER");
+    const inspectedAt = new Date(+returnedAt + 60_000);
+    await db.$transaction([
+      db.return.update({ where: { bookingId }, data: {
+        inspectedBy: ownerId, inspectedAt, inspectionAccepted: true,
+        confirmedBy: ownerId, confirmedAt: inspectedAt, conditionConfirmed: true,
+      } }),
+      db.booking.update({ where, data: { status: "COMPLETED" } }),
+    ]);
+  };
+
+  // A paid rental with a confirmed missed return retains only the penalty.
+  await inspect(missed, returned);
+  assert.equal((await approve(missed))?.outcome, "created");
+  assert.equal(await completion(missed), "NO_SHOW");
+  assert.deepEqual(await points(missed), [{ stage: "RETURN", user_id: ownerId, points: -OWNER_RETURN_POINTS }]);
+  await inspect(overdue, returned);
+  assert.equal((await approve(overdue))?.outcome, "created");
+  assert.deepEqual(await points(overdue), loss);
+  assert.equal((await approve(disputed))?.outcome, "unavailable");
+  assert.deepEqual(await points(disputed), []);
+
+  const paidRewards = [
+    { stage: "COMPLETE", user_id: ownerId, points: REWARD_POINTS },
+    { stage: "COMPLETE", user_id: renterId, points: REWARD_POINTS },
+  ];
   // Physical return alone, before the owner inspection, cannot award points.
   const finish = async (bookingId: number, returnedAt: Date, includeRenterPhoto = true) => {
     const where = { id: bookingId };
@@ -440,27 +475,17 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
     await db.booking.update({ where, data: { status: "INSPECTION" } });
     assert.deepEqual(await stage(bookingId), []);
     assert.deepEqual(await points(bookingId), []);
-    await evidence(bookingId, ownerId, "INSPECTION_OWNER");
-    const inspectedAt = new Date(+returnedAt + 60_000);
-    await db.$transaction([
-      db.return.update({ where: { bookingId }, data: {
-        inspectedBy: ownerId, inspectedAt, inspectionAccepted: true,
-        confirmedBy: ownerId, confirmedAt: inspectedAt, conditionConfirmed: true,
-      } }),
-      db.booking.update({ where, data: { status: "COMPLETED" } }),
-    ]);
+    await inspect(bookingId, returnedAt);
+    assert.equal(await completion(bookingId), "AWAITING_APPROVAL");
+    assert.deepEqual(await points(bookingId), [], "Inspection alone must not award points");
+    assert.equal((await approve(bookingId))?.outcome, "created");
+    assert.equal(await completion(bookingId), "EARNED");
+    assert.deepEqual(await points(bookingId), paidRewards);
+    assert.equal((await approve(bookingId))?.outcome, "replayed");
+    assert.deepEqual(await points(bookingId), paidRewards);
   };
-  const clean = await request("On time");
-  await finish(clean, new Date(+late + hour));
-  assert.deepEqual(await points(clean), [
-    { stage: "COMPLETE", user_id: ownerId, points: REWARD_POINTS },
-    { stage: "COMPLETE", user_id: renterId, points: REWARD_POINTS },
-  ]);
-  // Each participant earns credit only for the photos they supplied.
-  const partial = await request("Missing renter photo");
-  await finish(partial, new Date(+late + hour + grace), false);
-  assert.deepEqual(await points(partial), [{ stage: "COMPLETE", user_id: ownerId, points: REWARD_POINTS }]);
-  const delayed = await request("Outside grace");
-  await finish(delayed, new Date(+late + hour + grace + 1));
-  assert.deepEqual(await points(delayed), []);
+  await finish(await request("On time"), new Date(+late + hour));
+  // Optional photos and elapsed time alone do not establish a no-show.
+  await finish(await request("Missing renter photo"), new Date(+late + hour + grace), false);
+  await finish(await request("Outside grace"), new Date(+late + hour + grace + 1));
 }

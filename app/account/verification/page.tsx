@@ -7,7 +7,6 @@ import Link from "next/link";
 import { getOwnTrustProfile } from "@/lib/trust-profile";
 import {
   DEPOSIT_DISCOUNT_PERCENT,
-  GRACE_MINUTES,
   NO_SHOW_POINTS,
   OWNER_RETURN_POINTS,
   REWARD_POINTS,
@@ -44,15 +43,19 @@ function ScoreDetails({ scoring }: { scoring: TrustSummary }) {
             <dd>Missed returns as owner · {scoring.ownerReturnMisses} (−{OWNER_RETURN_POINTS} each)</dd>
             <dd>Other no-shows · {scoring.misses - scoring.ownerReturnMisses} (−{NO_SHOW_POINTS} each)</dd>
           </div>
+          {scoring.disputePoints !== undefined && <div>
+            <dt className="text-muted">Admin dispute deductions</dt>
+            <dd className="font-semibold">−{scoring.disputePoints} points</dd>
+          </div>}
         </dl>
         <p>
-          As an owner or renter, you can earn points once per completed rental.
-          Add your own item photos at pickup and return. Both handoffs need verified MRT check-ins and QR receipts. The renter must confirm
-          pickup and the owner must confirm return no more than {GRACE_MINUTES} minutes
-          late. The owner must also accept the return after inspection.
+          Both the owner and renter earn +{REWARD_POINTS} once Admin approves a completed rental bill.
+          The same approval pays the owner and returns any deposit. Finish both QR handoffs
+          and the final inspection first. Extra condition photos are optional.
         </p>
         <p>
-          Rentals with disputes, confirmed no-shows or test locations earn no points.
+          Test locations count on this staging site. Rentals with a dispute or confirmed no-show
+          do not earn an automatic bonus.
           Admin reviews both sides before confirming a no-show. A report alone does not lower your score.
           We apply changes in order, keeping your score between 0 and 100 after each change.
         </p>
@@ -85,7 +88,7 @@ export default async function VerificationPage() {
         {zh ? "目前無法使用人臉比對，請稍後再試。" : "Face comparison is currently unavailable. Please try again later."}
       </p>}
       {identityCandidate && <p className="mb-6"><Link href="/account/identity" className="underline">Identity assurance simulation / 身分驗證模擬（僅限開發測試）</Link></p>}
-      <TrustProfile profile={profile}>
+      <TrustProfile profile={profile} qualifyingRentals={scoring?.rewarded}>
         {scoring && <ScoreDetails scoring={scoring} />}
       </TrustProfile>
       <Link href="/customer-service" className="underline">

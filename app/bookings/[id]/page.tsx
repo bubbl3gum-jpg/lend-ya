@@ -25,7 +25,8 @@ import { inspectionEnabled } from "@/lib/inspection/service";
 import { rentalBilling } from "@/lib/wallet/service";
 import { formatCredits } from "@/lib/wallet/types";
 import { RentalCharges } from "@/components/rental-charges";
-import { bookingHandoffs } from "@/lib/trust/service";
+import { REWARD_POINTS } from "@/lib/trust/policy";
+import { bookingTrust, bookingHandoffs } from "@/lib/trust/service";
 import { TrustHandoff } from "@/components/trust-handoff";
 import { chatAvailable } from "@/lib/chat/config";
 import { StartConversation } from "@/components/chat/participant";
@@ -190,6 +191,7 @@ export default async function BookingPage({
       disputes: {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         select: {
+          id: true,
           openedBy: true,
           finding: true,
           bookingOutcome: true,
@@ -217,10 +219,11 @@ export default async function BookingPage({
     notFound();
   }
 
-  const [custody, billing, attendance] = await Promise.all([
+  const [custody, billing, attendance, trust] = await Promise.all([
     rentalCustody(prisma, booking.id),
     rentalBilling(booking.id),
     bookingHandoffs(booking.id),
+    booking.status === "COMPLETED" || booking.disputes.length ? bookingTrust(booking.id) : null,
   ]);
   const physicalStage = ["PENDING", "CONFIRMED", "HANDOFF_PENDING"].includes(
     booking.status,
@@ -315,6 +318,19 @@ export default async function BookingPage({
                 {custodyDescription(custody)}
                 {custody.openCase && " · Dispute open"}
               </p>
+              {trust?.bonus && (
+                <div className="rounded-2xl bg-wash p-4 text-sm">
+                  <h2 className="font-semibold">Trust points</h2>
+                  <p className="my-1">{{
+                    EARNED: `+${REWARD_POINTS} for this paid rental. Your total is capped at 100.`,
+                    AWAITING_APPROVAL: `+${REWARD_POINTS} pending. You and the other member earn points when Admin approves the bill.`,
+                    NO_SHOW: "No automatic bonus because Admin confirmed a missed handoff.",
+                    DISPUTE: "This rental had a dispute. Admin reviews trust deductions separately.",
+                    INCOMPLETE: "The rental or payment record is incomplete. No bonus has been applied.",
+                  }[trust.bonus]}</p>
+                  <Link href="/account/verification" prefetch={false} className="text-brand underline">View my trust score</Link>
+                </div>
+              )}
               {attendance.map(handoff => (
                 <TrustHandoff
                   key={`${currentUser.id}-${booking.id}-${handoff.stage}`}
@@ -572,6 +588,12 @@ export default async function BookingPage({
                     ? "Pending administrator review. Normal completion is blocked."
                     : `Resolved · ${dispute.finding ?? "Recorded decision"} · ${dispute.bookingOutcome ?? "See rental status"}`}
                 </p>
+                {dispute.finding === "NO_ACTIONABLE_ISSUE" && (
+                  <p>Dispute dismissed. No trust points were deducted for this decision.</p>
+                )}
+                {trust?.deductions.filter(entry => entry.id === dispute.id).map(entry => (
+                  <p key={entry.id} className="font-semibold">Your trust deduction for this dispute · −{entry.points} points</p>
+                ))}
                 {dispute.decisionSummary ? (
                   <p className="mt-2">
                     Administrator explanation: {dispute.decisionSummary}

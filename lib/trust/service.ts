@@ -6,7 +6,7 @@ import { currentSessionToken, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { stagingOrigin } from "@/lib/staging-config";
 import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
-import { recoveryWindow, scoreHistory, type MemberHandoff, type TrustRow, type TrustSummary } from "./policy";
+import { recoveryWindow, scoreHistory, type MemberHandoff, type TrustRow, type TrustChange, type TrustSummary } from "./policy";
 
 export const trustEnabled = cache(async () =>
   Boolean(stagingOrigin()) && await verifiedStagingWorkspace(prisma)
@@ -16,10 +16,11 @@ export async function memberTrustScores(ids: number[], db: Pick<Prisma.Transacti
   const scores = new Map<number, TrustSummary>();
   if (!ids.length || !stagingOrigin()) return scores;
   if (!(db === prisma ? await trustEnabled() : await verifiedStagingWorkspace(db))) return scores;
-  const rows = await db.$queryRaw<{ id: number; base: number | null; changes: number[] }[]>`
+  const rows = await db.$queryRaw<{ id: number; base: number | null; changes: TrustChange[] }[]>`
     SELECT u.id, u."trustScore" AS base,
-      COALESCE(array_agg(e.points ORDER BY e.at, e.booking_id, e.stage)
-        FILTER (WHERE e.points IS NOT NULL), ARRAY[]::int[]) AS changes
+      COALESCE(jsonb_agg(jsonb_build_object('stage', e.stage, 'points', e.points)
+        ORDER BY e.at, e.booking_id, e.stage, e.points)
+        FILTER (WHERE e.points IS NOT NULL), '[]'::jsonb) AS changes
     FROM "User" u LEFT JOIN manual_panel.trust_event e ON e.user_id=u.id
     WHERE u.id IN (${Prisma.join(ids)}) AND u.role='USER'
       AND NOT EXISTS (SELECT FROM "StaffAccountAssociation" s WHERE s."userId"=u.id)
@@ -32,6 +33,28 @@ export async function memberTrustScores(ids: number[], db: Pick<Prisma.Transacti
 export const memberTrust = cache(async (id: number) =>
   (await memberTrustScores([id])).get(id) ?? null
 );
+
+type BonusResult = "EARNED" | "AWAITING_APPROVAL" | "DISPUTE" | "NO_SHOW" | "INCOMPLETE";
+
+// Do not expose either participant's individual penalties on the other's page.
+export async function bookingTrust(id: number) {
+  if (!(await trustEnabled())) return null;
+  const user = await getCurrentUser();
+  if (user?.role !== "USER") return null;
+  const [row] = await prisma.$queryRaw<{
+    bonus: BonusResult | null;
+    deductions: { id: number; points: number }[];
+  }[]>`
+    SELECT c.result AS bonus, COALESCE((
+      SELECT jsonb_agg(jsonb_build_object('id', d.id, 'points', v.deduction))
+      FROM "Dispute" d JOIN manual_panel.dispute_review v ON v.dispute_id=d.id
+      WHERE d."bookingId"=b.id AND v.action='CONFIRM'
+        AND CASE v.subject WHEN 'OWNER' THEN b."ownerId" WHEN 'RENTER' THEN b."renterId" END=${user.id}
+    ),'[]'::jsonb) AS deductions
+    FROM "Booking" b LEFT JOIN manual_panel.trust_completion c ON c.booking_id=b.id
+    WHERE b.id=${id} AND ${user.id} IN (b."ownerId", b."renterId")`;
+  return row ?? null;
+}
 
 type Dated<T, K extends keyof T> = Omit<T, K> & { [P in K]: null extends T[P] ? Date | null : Date };
 

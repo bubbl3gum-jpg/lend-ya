@@ -65,36 +65,38 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
         USING (booking_id,stage)
       WHERE s.reviewable OR d.action IS NOT NULL;
 
-    -- Each participant earns their own evidence credit once. Never use image
-    -- bytes, private descriptions, ratings, draft checklists or unverified scans.
+    -- Approval is the same unique, immutable event used to pay both wallets.
+    -- A pending bill or a failed payment is never a point. Use the billing
+    -- custody checks rather than a second, stricter set of photo/location rules.
+    CREATE OR REPLACE VIEW manual_panel.trust_completion AS
+      SELECT r.booking_id, r.owner_id, r.renter_id, r.approved_at AT TIME ZONE 'UTC' AS at,
+        CASE
+          WHEN EXISTS (SELECT FROM public."Dispute" d WHERE d."bookingId"=r.booking_id) THEN 'DISPUTE'
+          WHEN EXISTS (SELECT FROM manual_panel.attendance_decision a
+             WHERE a.booking_id=r.booking_id AND a.action IN ('OWNER','RENTER')) THEN 'NO_SHOW'
+          WHEN r.clean IS NOT TRUE OR NOT r.accepted OR r.completed_at IS NULL THEN 'INCOMPLETE'
+          WHEN r.approved_at IS NULL THEN 'AWAITING_APPROVAL'
+          WHEN r.held THEN 'INCOMPLETE'
+          ELSE 'EARNED'
+        END AS result
+      FROM manual_panel.rental_state r WHERE r.status='COMPLETED';
+    REVOKE ALL ON manual_panel.trust_completion FROM PUBLIC, lendya_staging_app;
+    GRANT SELECT ON manual_panel.trust_completion TO lendya_staging_app;
+
     CREATE OR REPLACE VIEW manual_panel.trust_event AS
-      SELECT b.id AS booking_id, 'COMPLETE'::text AS stage, member.user_id,
-        ${REWARD_POINTS}::int AS points, r."confirmedAt" AS at
-      FROM public."Booking" b
-      JOIN public."RentalCustody" c ON c."bookingId"=b.id
-      JOIN public."Return" r ON r."bookingId"=b.id
-      CROSS JOIN LATERAL (VALUES
-        (b."ownerId", 'HANDOFF_OWNER', 'INSPECTION_OWNER'),
-        (b."renterId", 'HANDOFF_BORROWER', 'RETURN_BORROWER')
-      ) member(user_id,pickup_photo,return_photo)
-      WHERE b.status='COMPLETED' AND c.enrolled AND NOT c.ambiguous AND c."inspectionAccepted"
-        AND r."conditionConfirmed" AND r."confirmedBy"=b."ownerId" AND r."confirmedAt" IS NOT NULL
-        AND c."pickupProvenance"='LOCATION' AND c."receiptProvenance"='LOCATION'
-        AND c."pickupAt" <= b."startAt" + interval '${GRACE_MINUTES} minutes'
-        AND c."receivedAt" <= b."endAt" + interval '${GRACE_MINUTES} minutes'
-        AND NOT EXISTS (SELECT FROM public."Dispute" d WHERE d."bookingId"=b.id)
-        AND NOT EXISTS (SELECT FROM manual_panel.attendance_decision a
-          WHERE a.booking_id=b.id AND a.action IN ('OWNER','RENTER'))
-        AND EXISTS (SELECT FROM public."BookingEvidencePhoto" p
-          WHERE p."bookingId"=b.id AND p."uploaderId"=member.user_id AND p.stage=member.pickup_photo
-            AND (member.user_id<>b."ownerId" OR p."preparationRole"='CAMERA'))
-        AND EXISTS (SELECT FROM public."BookingEvidencePhoto" p
-          WHERE p."bookingId"=b.id AND p."uploaderId"=member.user_id AND p.stage=member.return_photo)
+      SELECT c.booking_id, 'COMPLETE'::text AS stage, member.user_id,
+        ${REWARD_POINTS}::int AS points, c.at
+      FROM manual_panel.trust_completion c
+      CROSS JOIN LATERAL (VALUES (c.owner_id), (c.renter_id)) member(user_id)
+      WHERE c.result='EARNED'
       UNION ALL
       SELECT booking_id, stage, subject_id,
         CASE WHEN stage='RETURN' AND action='OWNER' THEN -${OWNER_RETURN_POINTS} ELSE -${NO_SHOW_POINTS} END,
         recorded_at AT TIME ZONE 'UTC'
-        FROM manual_panel.attendance_decision WHERE action IN ('OWNER','RENTER');
+        FROM manual_panel.attendance_decision WHERE action IN ('OWNER','RENTER')
+      UNION ALL
+      SELECT booking_id, 'DISPUTE', subject_id, -deduction, decided_at
+        FROM manual_panel.dispute_decision WHERE action='CONFIRM';
 
     REVOKE ALL ON manual_panel.attendance_action, manual_panel.attendance_stage,
       manual_panel.attendance_schedule, manual_panel.attendance_queue,

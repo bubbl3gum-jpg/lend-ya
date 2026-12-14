@@ -4,6 +4,8 @@ import { inspect } from "node:util";
 import type { PrismaClient } from "@prisma/client";
 import type { Client } from "pg";
 import { historicalMeetupProof } from "./historical-meetup-proof";
+import { withPreparationPhoto } from "./preparation-photo";
+import { scoreHistory } from "../../lib/trust/policy";
 import { requireActiveAccounts } from "../../lib/marketplace-permissions";
 import { activateNewBooking } from "../../lib/meetup/enrollment";
 import { approveRental, readWallet, recordGrant } from "../../lib/wallet/ledger";
@@ -55,6 +57,9 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client) {
   const initial = { accepted: false, held: false, disputed: false, billed: false, approved: false };
   for (const id of ids) assert.deepEqual(await billing(id), initial);
   const approve = (id: number) => approveRental(db, token, admin, id);
+  const rewards = (id: number) => db.$queryRaw<{ user_id: number; points: number }[]>`
+    SELECT user_id, points FROM manual_panel.trust_event
+    WHERE booking_id=${id} AND stage='COMPLETE' ORDER BY user_id`;
   assert.equal(await approveRental(db, memberToken, renterId, ids[0]), undefined);
   assert.equal(await approveRental(db, memberToken, admin, ids[0]), undefined);
   assert.equal(await approveRental(db, randomUUID(), admin, ids[0]), undefined);
@@ -115,14 +120,23 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client) {
   // pg serializes dates in local time for timestamp-without-zone columns.
   // Match the UTC wall clock Prisma writes, including on Macs in Taipei.
   const pgClock = (instant: Date) => new Date(instant.toISOString().slice(0, -1));
-  const inspectRental = async (bookingId: number, elapsed: number, acceptable: boolean) => {
+  const inspectRental = async (
+    bookingId: number, elapsed: number, acceptable: boolean, location: "LOCATION" | "TEST_LOCATION" = "LOCATION",
+  ) => {
     const receivedAt = new Date(+pickupAt + elapsed);
     const where = { id: bookingId };
+    // The required preparation photo only. No optional photos at either handoff.
+    const image = withPreparationPhoto({}).get("cameraPhoto");
+    assert.ok(image instanceof Blob);
+    await db.bookingEvidencePhoto.create({ data: {
+      bookingId, uploaderId: ownerId, stage: "HANDOFF_OWNER", preparationRole: "CAMERA",
+      mimeType: "image/png", data: new Uint8Array(await image.arrayBuffer()),
+    } });
     await db.handoff.create({ data: {
       bookingId, timestamp: new Date(+pickupAt - 60000), performedBy: ownerId, ownerConditionConfirmed: true,
     } });
     await db.booking.update({ where, data: { status: "HANDOFF_PENDING" } });
-    await historicalMeetupProof(app, bookingId, ownerId, renterId, "PICKUP", pgClock(pickupAt));
+    await historicalMeetupProof(app, bookingId, ownerId, renterId, "PICKUP", pgClock(pickupAt), location);
     await db.handoff.update({ where: { bookingId }, data: {
       confirmedBy: renterId, conditionConfirmed: true, confirmedAt: pickupAt,
     } });
@@ -131,12 +145,13 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client) {
       bookingId, timestamp: new Date(+receivedAt - 60000), initiatedBy: renterId, returnConfirmed: true,
     } });
     await db.booking.update({ where, data: { status: "RETURN_PENDING" } });
-    await historicalMeetupProof(app, bookingId, ownerId, renterId, "RETURN", pgClock(receivedAt));
+    await historicalMeetupProof(app, bookingId, ownerId, renterId, "RETURN", pgClock(receivedAt), location);
     await db.booking.update({ where, data: { status: "INSPECTION" } });
-    const [proof] = await db.$queryRaw<unknown[]>`SELECT "pickupAt", "receivedAt", ambiguous
+    const [proof] = await db.$queryRaw<unknown[]>`SELECT "pickupAt", "receivedAt", ambiguous, "pickupProvenance", "receiptProvenance"
       FROM "RentalCustody" WHERE "bookingId" = ${bookingId}`;
-    assert.deepEqual(proof, { pickupAt, receivedAt, ambiguous: false });
+    assert.deepEqual(proof, { pickupAt, receivedAt, ambiguous: false, pickupProvenance: location, receiptProvenance: location });
     assert.equal((await approve(bookingId))?.outcome, "unavailable");
+    assert.deepEqual(await rewards(bookingId), []);
     const inspectedAt = new Date(+receivedAt + 3 * hour);
     await db.$transaction(async tx => {
       await tx.return.update({ where: { bookingId }, data: {
@@ -152,6 +167,7 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client) {
   await db.booking.update({ where: { id: pending }, data: { status: "CONFIRMED" } });
   await inspectRental(pending, 24 * hour, false);
   assert.equal((await approve(pending))?.outcome, "unavailable");
+  assert.deepEqual(await rewards(pending), []);
   await balance("0.00", "500.05", 4);
   assert.deepEqual(await billing(pending), held);
   await db.$transaction([
@@ -161,6 +177,7 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client) {
     db.booking.update({ where: { id: pending }, data: { status: "DISPUTED" } }),
   ]);
   assert.equal((await approve(pending))?.outcome, "unavailable");
+  assert.deepEqual(await rewards(pending), []);
   await balance("0.00", "500.05", 4);
   assert.deepEqual(await billing(pending), { ...held, disputed: true });
   assert.equal((await readWallet(db, ownerId, false)).entries.length, 0);
@@ -176,7 +193,8 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client) {
   const completed = await request("Longer than scheduled");
   await db.booking.update({ where: { id: completed }, data: { status: "CONFIRMED" } });
   await balance("0.00", "1000.10", 6);
-  await inspectRental(completed, 50 * hour, true);
+  await inspectRental(completed, 50 * hour, true, "TEST_LOCATION");
+  assert.deepEqual(await rewards(completed), []);
   const invoice = (id: number) => db.$queryRaw<unknown[]>`
     SELECT days, extra_hours::int AS hours, fee::text, quoted_fee::text AS quote
     FROM manual_panel.rental_state WHERE booking_id=${id} AND clean AND completed_at IS NOT NULL`;
@@ -184,9 +202,11 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client) {
   const queued = { ...held, billed: true };
   assert.deepEqual(await billing(completed), queued);
   assert.equal((await approve(completed))?.outcome, "insufficient");
+  assert.deepEqual(await rewards(completed), []);
   await balance("0.00", "1000.10", 6);
   await grantMore("124.94");
   assert.equal((await approve(completed))?.outcome, "insufficient");
+  assert.deepEqual(await rewards(completed), []);
   await balance("124.94", "1000.10", 7);
   await grantMore("0.01");
   assert.equal(await approveRental(db, memberToken, renterId, completed), undefined);
@@ -196,10 +216,20 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client) {
     action: "SIMULATED_RENTAL_APPROVED", targetType: "BOOKING", targetId: completed,
   } });
   assert.deepEqual(await audit(), []);
+  assert.deepEqual(await rewards(completed), []);
   const approvals = await Promise.all([approve(completed), approve(completed)]);
   assert.deepEqual(approvals.map(x => x?.outcome).sort(), ["created", "replayed"]);
   assert.deepEqual(approvals.map(x => x?.fee), ["625.00", "625.00"]);
   assert.deepEqual(await billing(completed), { ...queued, approved: true, held: false });
+  const awarded = await rewards(completed);
+  assert.deepEqual(awarded, [{ user_id: ownerId, points: 2 }, { user_id: renterId, points: 2 }]);
+  for (const memberId of [ownerId, renterId]) {
+    const deltas = awarded.filter(e => e.user_id === memberId).map(e => e.points);
+    assert.equal(scoreHistory(null, deltas).score, 82);
+  }
+  assert.equal((await approve(completed))?.outcome, "replayed");
+  assert.deepEqual(await rewards(completed), awarded);
+  assert.deepEqual(await rewards(pending), []);
   assert.deepEqual(await billing(pending), { ...held, disputed: true });
   await balance("0.00", "500.05", 10);
   const movements = (await readWallet(db, renterId, false)).entries

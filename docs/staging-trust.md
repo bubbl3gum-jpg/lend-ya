@@ -54,9 +54,22 @@ Open the booking record and **Review attendance**. Read the two statements and c
 
 Ordinary members start at 80. A pre-existing score is preserved as the starting value. Eligible past and future rentals count. Events apply in time order and the score stays between 0 and 100 after each event.
 
-- Earn **2 points** once per qualifying completed rental, independently for each participant. Both physical receipts must use standard location verification and meet the 30-minute allowance. The owner must accept the inspection. Each member needs their own photos at both stages, including the owner's live preparation photo. Disputes, unreversed no-shows and test or reduced-assurance locations exclude the rental.
+- Owner and renter each earn **2 points** once Admin successfully settles a completed bill. This uses the same unique approval as the wallet debit, deposit release and payout. An unpaid, failed or retried bill cannot add points. Earlier settled bookings count without recharging either member. No extra photos, separate location restrictions or 30-minute cutoff apply to the bonus. Both QR receipts, the required preparation photo and accepted inspection remain part of the rental workflow. A dispute or unreversed no-show excludes automatic rewards. See **My rentals → booking → Trust points** for the outcome.
 - A confirmed missed return by the owner costs **7 points**. Other confirmed no-shows cost **10 points**. A delay or report alone costs nothing. Only one finding and one reversal can be recorded for each stage.
 - The public profile shows the score. Open **Account center → How your trust score works** in the trust section for your own breakdown. Statements and Admin reasons stay off public profiles.
+
+## Rental disputes on private staging
+
+In **Admin → Disputes**, open the case and review the statements, receipts, and photos. Check with both participants. Choose **Review and resolve dispute**.
+
+- **Dismiss dispute** deducts no points.
+- **Confirm responsibility** requires the owner or renter and 1–100 whole trust points. The score stays between zero and 100. Only the affected member sees the deduction on their booking. It is counted separately from no-shows.
+
+Enter an explanation that both participants may read. Keep private information out of it. Confirm that you reviewed both sides and select **Review decision**. Check the person, amount and rental outcome. **Save final decision** is final. New evidence invalidates the preview. A repeated submission of the same decision cannot apply a second penalty.
+
+A rental still in use returns to the normal return flow. A submitted return waits for physical receipt or inspection as appropriate. An inspected return closes as **ADMIN_CLOSED** and does not receive the successful rental bonus. Decisions do not transfer or release credits. For an administratively closed return, any disputed deposit stays held pending a separate settlement policy.
+
+Only the marked Railway test database without appointed founders permits this single-Admin operation. All other installations keep the standard two-founder requirement. Both decisions and deductions are recorded in the existing audit trail.
 
 ## Benefits at 90 points
 

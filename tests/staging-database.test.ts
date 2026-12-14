@@ -50,3 +50,11 @@ test("trust starts at 80, counts only scored events and clips after each change"
   assert.equal(scoreHistory(null, Array(22).fill(2)).score, 100);
   assert.equal(scoreHistory(null, Array(10).fill(-10)).score, 0);
 });
+
+test("manual deductions do not create false no-shows, including matching point amounts", () => {
+  assert.deepEqual(scoreHistory(null, [
+    { stage: "DISPUTE", points: -7 }, { stage: "DISPUTE", points: -10 },
+    { stage: "COMPLETE", points: 2 }, { stage: "RETURN", points: -7 },
+  ]), { base: 80, score: 58, rewarded: 1, misses: 1, ownerReturnMisses: 1, disputePoints: 17 });
+  assert.equal(scoreHistory(null, [{ stage: "DISPUTE", points: -100 }, { stage: "COMPLETE", points: 2 }]).score, 2);
+});
