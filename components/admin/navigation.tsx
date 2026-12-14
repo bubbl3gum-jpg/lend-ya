@@ -37,10 +37,12 @@ export function AdminNavigation({
   passkeyPilot = false,
   syntheticBrief = false,
   wallet = false,
+  trust = false,
 }: {
   passkeyPilot?: boolean;
   syntheticBrief?: boolean;
   wallet?: boolean;
+  trust?: boolean;
 }) {
   const pathname = usePathname();
   return (
@@ -57,6 +59,8 @@ export function AdminNavigation({
               ...group.links,
               ...(group.label === "Operations" && wallet
                 ? [{ href: "/admin/wallet", label: "Wallet" }] : []),
+              ...(group.label === "Operations" && trust
+                ? [{ href: "/admin/trust", label: "Trust reviews" }] : []),
               ...(group.label === "Community" && syntheticBrief
                 ? [{ href: "/admin/ai-case-brief", label: "Case Brief · synthetic" }] : []),
             ].map((link) => {

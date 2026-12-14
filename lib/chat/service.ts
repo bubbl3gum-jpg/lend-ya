@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
 import { fail, fields, integer, text, explanation } from "./http";
 import { moderateText, normalizeMessage, CHAT_POLICY_VERSION } from "./policy";
 import { enqueueAnalysis } from "./analysis/jobs";
@@ -46,19 +47,42 @@ async function permitted(tx: Tx, c: ContactPair) {
   if (block) fail(403, "CONTACT_BLOCKED", "Contact is blocked. Existing rental obligations remain available.");
 }
 export async function createConversation(userId: number, body: Record<string, unknown>) {
-  fields(body, ["listingId"]); const listingId = integer(body.listingId);
+  fields(body, ["listingId", "returnBookingId"]);
+  const listingId = integer(body.listingId);
+  const returning = Object.hasOwn(body, "returnBookingId") ? integer(body.returnBookingId) : null;
   return prisma.$transaction(async (tx) => {
+    let borrowerId = userId;
+    let bookingOwner: number | undefined;
+    if (returning !== null) {
+      // Only a participant with an outstanding return can open a thread this way.
+      // Neither the recipient nor any message text is supplied by the caller.
+      if (!await verifiedStagingWorkspace(tx)) fail(404, "NOT_FOUND", "Return unavailable.");
+      const [pair] = await tx.$queryRaw<{ renterId: number; ownerId: number }[]>`
+        SELECT b."renterId",b."ownerId" FROM "Booking" b
+        JOIN manual_panel.attendance_schedule s ON s.booking_id=b.id
+        WHERE b.id=${returning} AND b."listingId"=${listingId}
+          AND s.stage='RETURN' AND s.reviewable AND s.open_dispute_id IS NULL
+          AND ${userId} IN (b."ownerId", b."renterId") FOR UPDATE OF b`;
+      if (!pair) fail(404, "NOT_FOUND", "Return unavailable.");
+      borrowerId = pair.renterId;
+      bookingOwner = pair.ownerId;
+    }
     const listing = await tx.listing.findUnique({ where: { id: listingId }, include: { owner: { select: person } } });
-    if (!listing) fail(404, "NOT_FOUND", "Listing not found.");
-    if (listing.ownerId === userId) fail(400, "SELF_CONTACT", "You cannot message yourself.");
-    const existing = await tx.conversation.findUnique({ where: { listingId_ownerId_borrowerId: { listingId, ownerId: listing.ownerId, borrowerId: userId } } });
+    if (!listing || (bookingOwner !== undefined && listing.ownerId !== bookingOwner))
+      fail(404, "NOT_FOUND", "Listing not found.");
+    if (listing.ownerId === borrowerId) fail(400, "SELF_CONTACT", "You cannot message yourself.");
+    const key = { listingId_ownerId_borrowerId: { listingId, ownerId: listing.ownerId, borrowerId } };
+    const existing = await tx.conversation.findUnique({ where: key });
     if (existing) return { conversationId: existing.id };
-    for (const id of [userId, listing.ownerId].sort((a,b) => a-b)) await tx.$queryRaw`SELECT id FROM "User" WHERE id=${id} FOR UPDATE`;
-    const [borrower, owner] = await Promise.all([tx.user.findUniqueOrThrow({ where: { id: userId }, select: person }), tx.user.findUniqueOrThrow({ where: { id: listing.ownerId }, select: person })]);
-    await permitted(tx, { ownerId: listing.ownerId, borrowerId: userId, owner, borrower });
+    for (const id of [borrowerId, listing.ownerId].sort((a,b) => a-b)) await tx.$queryRaw`SELECT id FROM "User" WHERE id=${id} FOR UPDATE`;
+    const [borrower, owner] = await Promise.all([tx.user.findUniqueOrThrow({ where: { id: borrowerId }, select: person }), tx.user.findUniqueOrThrow({ where: { id: listing.ownerId }, select: person })]);
+    await permitted(tx, { ownerId: listing.ownerId, borrowerId, owner, borrower });
     if (listing.status !== "ACTIVE" || listing.adminRestricted) fail(409, "LISTING_UNAVAILABLE", "This listing is not accepting new conversations.");
     await rate(tx, userId, "conversation", 5, 60);
-    const c = await tx.conversation.upsert({ where: { listingId_ownerId_borrowerId: { listingId, ownerId: owner.id, borrowerId: userId } }, update: {}, create: { listingId, ownerId: owner.id, borrowerId: userId, participants: { create: [{ userId: owner.id }, { userId }] } } });
+    const c = await tx.conversation.upsert({ where: key, update: {}, create: {
+      listingId, ownerId: owner.id, borrowerId,
+      participants: { create: [{ userId: owner.id }, { userId: borrowerId }] },
+    } });
     return { conversationId: c.id };
   });
 }

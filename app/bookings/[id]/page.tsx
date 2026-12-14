@@ -24,6 +24,46 @@ import { prisma } from "@/lib/prisma";
 import { inspectionEnabled } from "@/lib/inspection/service";
 import { rentalBilling } from "@/lib/wallet/service";
 import { RentalCharges } from "@/components/rental-charges";
+import { bookingHandoffs } from "@/lib/trust/service";
+import { TrustHandoff } from "@/components/trust-handoff";
+import { chatAvailable } from "@/lib/chat/config";
+import { StartConversation } from "@/components/chat/participant";
+
+async function returnChat(booking: {
+  id: number;
+  ownerId: number;
+  renterId: number;
+  owner: { accountStatus: string };
+  renter: { accountStatus: string };
+  listing: { id: number; ownerId: number; status: string; adminRestricted: boolean };
+}, userId: number) {
+  const { ownerId, renterId, listing } = booking;
+  if (!chatAvailable(ownerId) || !chatAvailable(renterId) ||
+      booking.owner.accountStatus !== "ACTIVE" || booking.renter.accountStatus !== "ACTIVE") return null;
+  const [thread, blocked] = await Promise.all([
+    prisma.conversation.findUnique({
+      where: { listingId_ownerId_borrowerId: { listingId: listing.id, ownerId, borrowerId: renterId } },
+      select: { id: true, participants: { select: { userId: true } } },
+    }),
+    prisma.userBlock.findFirst({
+      where: { OR: [{ blockerId: ownerId, blockedId: renterId }, { blockerId: renterId, blockedId: ownerId }] },
+      select: { blockerId: true },
+    }),
+  ]);
+  if (blocked) return null;
+  if (thread) {
+    if (![ownerId, renterId].every(id => thread.participants.some(p => p.userId === id))) return null;
+    return {
+      newThread: false,
+      action: <Link href={`/messages/${thread.id}`} prefetch={false} className="action-primary">Arrange return in chat</Link>,
+    };
+  }
+  if (listing.ownerId !== ownerId || listing.status !== "ACTIVE" || listing.adminRestricted) return null;
+  return {
+    newThread: true,
+    action: <StartConversation listingId={listing.id} userId={userId} returnBookingId={booking.id} />,
+  };
+}
 
 function formatDate(date: Date | string) {
   return formatRentalTime(date);
@@ -81,13 +121,16 @@ export default async function BookingPage({
       listing: {
         select: {
           id: true,
+          ownerId: true,
+          status: true,
+          adminRestricted: true,
           title: true,
           description: true,
           price: true,
         },
       },
-      owner: { select: { id: true, name: true } },
-      renter: { select: { id: true, name: true } },
+      owner: { select: { id: true, name: true, accountStatus: true } },
+      renter: { select: { id: true, name: true, accountStatus: true } },
       meetingStation: { select: stationSelect },
       reviews: {
         select: {
@@ -173,9 +216,10 @@ export default async function BookingPage({
     notFound();
   }
 
-  const [custody, billing] = await Promise.all([
+  const [custody, billing, attendance] = await Promise.all([
     rentalCustody(prisma, booking.id),
     rentalBilling(booking.id),
+    bookingHandoffs(booking.id),
   ]);
   const physicalStage = ["PENDING", "CONFIRMED", "HANDOFF_PENDING"].includes(
     booking.status,
@@ -184,6 +228,10 @@ export default async function BookingPage({
     : (returnPhase(custody) ??
       (custody.receivedAt ? "RECEIVED" : "UNAVAILABLE"));
   const ownerView = booking.ownerId === currentUser.id;
+  const openDispute = booking.disputes.findIndex(dispute => dispute.status === "OPEN");
+  const chat = openDispute < 0 && attendance.some(h => h.stage === "RETURN" && h.returnOutstanding)
+    ? await returnChat(booking, currentUser.id)
+    : null;
   const taskTitle = (() => {
     if (physicalStage === "RETURN_PENDING")
       return ownerView
@@ -266,6 +314,18 @@ export default async function BookingPage({
                 {custodyDescription(custody)}
                 {custody.openCase && " · Dispute open"}
               </p>
+              {attendance.map(handoff => (
+                <TrustHandoff
+                  key={`${currentUser.id}-${booking.id}-${handoff.stage}`}
+                  handoff={handoff}
+                  returnOptions={handoff.stage === "RETURN" && handoff.returnOutstanding ? {
+                    owner: ownerView,
+                    chat,
+                    dispute: openDispute >= 0 ? "open"
+                      : ["IN_USE", "RETURN_PENDING", "INSPECTION"].includes(booking.status) ? "available" : null,
+                  } : undefined}
+                />
+              ))}
               <BookingActions
                 acceptanceDeposit={billing?.state === "REQUESTED" ? billing.deposit : undefined}
                 physicalStage={physicalStage}
@@ -472,6 +532,8 @@ export default async function BookingPage({
             {booking.disputes.map((dispute, index) => (
               <div
                 key={index}
+                id={openDispute === index ? "active-booking-dispute" : undefined}
+                tabIndex={openDispute === index ? -1 : undefined}
                 className="rounded-xl bg-danger-surface p-4 text-sm text-danger"
               >
                 <p className="font-semibold">

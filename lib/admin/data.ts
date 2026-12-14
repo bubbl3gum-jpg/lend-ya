@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma, BookingStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { memberTrust, memberTrustScores } from "@/lib/trust/service";
 import { parsePathId } from "@/lib/api-validation";
 import type { AdminQuery, Directory } from "@/lib/admin/query";
 
@@ -188,7 +189,14 @@ export async function getAdminDirectory(kind: Directory, query: AdminQuery) {
       prisma.user.findMany({ where, ...page, select: adminUserSelect }),
       prisma.user.count({ where }),
     ]);
-    return { items, pagination: pagination(query, total) };
+    const scores = await memberTrustScores(items.map((user) => user.id));
+    return {
+      items: items.map((user) => ({
+        ...user,
+        trustScore: scores.get(user.id)?.score ?? user.trustScore,
+      })),
+      pagination: pagination(query, total),
+    };
   }
   if (kind === "listings") {
     const where: Prisma.ListingWhereInput = {
@@ -263,7 +271,8 @@ export async function getAdminUser(id: number) {
     orderBy: order,
     select: adminBookingSelect,
   });
-  return { ...user, bookings };
+  const scoring = await memberTrust(id);
+  return { ...user, trustScore: scoring?.score ?? user.trustScore, bookings };
 }
 export async function getAdminListing(id: number) {
   return prisma.listing.findUnique({

@@ -90,7 +90,10 @@ export async function AdminUserDetail({
                 "Identity verification flag",
                 record.identityVerified ? "Verified" : "Not verified",
               ],
-              ["Existing trust score", record.trustScore ?? "Not assigned"],
+              [
+                "Trust score",
+                record.trustScore === null ? "Not assigned" : `${record.trustScore} / 100`,
+              ],
               [
                 "Existing confidence indicator",
                 record.confidenceIndicator ?? "Not assigned",

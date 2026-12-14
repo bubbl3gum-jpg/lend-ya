@@ -1,5 +1,7 @@
 import "server-only";
+import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { memberTrust } from "@/lib/trust/service";
 
 // Match the owner track record without loading booking history or review comments.
 export async function getOwnerReviewSummary(ownerId: number) {
@@ -19,7 +21,19 @@ export async function getOwnerReviewSummary(ownerId: number) {
   return { rating: _avg.rating, count: _count };
 }
 
+// Only the signed-in member can receive the counts behind the displayed score.
+export async function getOwnTrustProfile() {
+  const user = await getCurrentUser();
+  if (!user) return null;
+  const record = await readTrustRecord(user.id);
+  return record && { user, ...record };
+}
+
 export async function getTrustProfile(userId: number) {
+  return (await readTrustRecord(userId))?.profile ?? null;
+}
+
+async function readTrustRecord(userId: number) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {
@@ -32,6 +46,7 @@ export async function getTrustProfile(userId: number) {
     },
   });
   if (!user) return null;
+  const scoring = await memberTrust(userId);
   const bookingRows = await prisma.booking.findMany({
     where: { OR: [{ renterId: userId }, { ownerId: userId }] },
     select: {
@@ -142,8 +157,10 @@ export async function getTrustProfile(userId: number) {
   });
   const renterStats = records("renter"),
     ownerStats = records("owner");
-  return {
+  const profile = {
     ...user,
+    trustScore: scoring?.score ?? user.trustScore,
+    calculatedScore: scoring !== null,
     receivedReviews: received.map((r) => ({
       ...r,
       createdAt: r.createdAt.toISOString(),
@@ -155,6 +172,7 @@ export async function getTrustProfile(userId: number) {
     completedBookings:
       renterStats.completedBookings + ownerStats.completedBookings,
   };
+  return { profile, scoring };
 }
 export type TrustProfileData = NonNullable<
   Awaited<ReturnType<typeof getTrustProfile>>

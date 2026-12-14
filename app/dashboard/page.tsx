@@ -6,6 +6,7 @@ import { ListingManagement } from "@/components/listing-management";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { memberWalletEnabled, rentalBillings } from "@/lib/wallet/service";
+import { memberHandoffs } from "@/lib/trust/service";
 import { formatCredits } from "@/lib/wallet/types";
 import { readLocale } from "@/lib/i18n/server";
 import { LocaleProvider, T } from "@/components/i18n/locale";
@@ -79,10 +80,15 @@ export default async function DashboardPage() {
     },
   });
   const showWallet = currentUser.role === "USER" && (await memberWalletEnabled(currentUser.id));
-  const bills = showWallet ? await rentalBillings(bookings.map(b => b.id)) : null;
+  const bookingIds = bookings.map(booking => booking.id);
+  const [bills, attendance] = await Promise.all([
+    showWallet ? rentalBillings(bookingIds) : null,
+    memberHandoffs(bookingIds),
+  ]);
   const participantBookings = bookings.map(booking => ({
     ...booking,
     billing: bills?.get(booking.id),
+    attendance: attendance.get(booking.id),
   }));
   const recentActive = bookings.find((booking) => bookingGroups[booking.status] === "active");
   const roles = recentActive?.ownerId === currentUser.id ? (["owner", "borrower"] as const) : (["borrower", "owner"] as const);

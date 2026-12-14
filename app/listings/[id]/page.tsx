@@ -29,6 +29,7 @@ import { prisma } from "@/lib/prisma";
 import { memberWalletEnabled } from "@/lib/wallet/service";
 import { formatCredits } from "@/lib/wallet/types";
 import { getOwnerReviewSummary } from "@/lib/trust-profile";
+import { memberTrust } from "@/lib/trust/service";
 
 export default async function ListingDetailPage({
   params,
@@ -113,7 +114,11 @@ export default async function ListingDetailPage({
   const price = (value: string) => walletBilling
     ? <T id="wallet.amount" values={{ amount: formatCredits(value) }} />
     : <Money value={value} />;
-  const ownerReviews = await getOwnerReviewSummary(listing.owner.id);
+  const [ownerReviews, ownerTrust] = await Promise.all([
+    getOwnerReviewSummary(listing.owner.id),
+    memberTrust(listing.owner.id),
+  ]);
+  const ownerScore = ownerTrust?.score ?? listing.owner.trustScore;
   const canChat =
     !isOwner &&
     currentUser?.accountStatus === "ACTIVE" &&
@@ -221,10 +226,10 @@ export default async function ListingDetailPage({
                 className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted"
               >
                 <span>
-                  {listing.owner.trustScore === null ? (
+                  {ownerScore === null ? (
                     <T id="listing.scorePending" />
                   ) : (
-                    <T id="listing.trustScore" values={{ score: listing.owner.trustScore }} />
+                    <T id="listing.trustScore" values={{ score: ownerScore }} />
                   )}
                 </span>
                 <span>

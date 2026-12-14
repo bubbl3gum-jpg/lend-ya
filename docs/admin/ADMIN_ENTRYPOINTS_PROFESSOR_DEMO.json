@@ -5,10 +5,15 @@
       "sha256": "09afe3bf0b05b3dbe8cceab1c68b16a976e761c295f549c6ef39d531a66e632c"
     },
     {
+      "file": "app/api/admin/trust/route.ts",
+      "sha256": "a32a2fe5787d48e07ddae2044c38c651961d3e29ed2b99d719587ab5a1a86973"
+    },
+    {
       "file": "app/api/admin/wallet/route.ts",
       "sha256": "ad99543ffde720b53ae2933a4e9cf54afacb889fb898d5923b0744ca76876594"
     }
   ],
   "boundary": "Developer Mode. GET and POST require an active Admin session plus either the exact loopback host and owned professor workspace, or the opt-in private Railway origin and verified restricted staging role and database. POST requires same origin, JSON, custom header and current revision. Staging rechecks the Admin session and role in PostgreSQL. Only controls consented temporary meeting locations.",
-  "wallet": "POST requires an active Admin, an owned professor workspace or verified private staging, exact same origin and JSON. Grant requires a positive amount, a reason and a unique grant key. Rental approval accepts only a booking ID and the approval action. PostgreSQL rechecks the session, participant eligibility, clean completed custody and available credits. A single audited transaction releases the deposit and pays the frozen bill once. No authority to change a booking, resolve a dispute or move real funds."
+  "wallet": "POST requires an active Admin, an owned professor workspace or verified private staging, exact same origin and JSON. Grant requires a positive amount, a reason and a unique grant key. Rental approval accepts only a booking ID and the approval action. PostgreSQL rechecks the session, participant eligibility, clean completed custody and available credits. A single audited transaction releases the deposit and pays the frozen bill once. No authority to change a booking, resolve a dispute or move real funds.",
+  "trust": "Private Railway staging only. POST requires an active Admin, same origin, JSON and a reason. PostgreSQL locks the booking and checks the session, custody and grace deadline. An absence finding requires an explicit review of both sides and the current statement snapshot. One audited reversal is allowed. Decisions only affect the calculated trust score."
 }

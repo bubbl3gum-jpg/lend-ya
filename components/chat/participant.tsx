@@ -69,7 +69,7 @@ function Time({ iso }: { iso: string }) {
   return <time dateTime={iso}>{new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time>;
 }
 
-export function StartConversation({ listingId, userId }: { listingId: number; userId: number }) {
+export function StartConversation({ listingId, userId, returnBookingId }: { listingId: number; userId: number; returnBookingId?: number }) {
   const requestChat = useMemberRequest(userId);
   const ready = useSyncExternalStore(subscribeHydration, clientReady, serverNotReady);
   const router = useRouter();
@@ -80,7 +80,7 @@ export function StartConversation({ listingId, userId }: { listingId: number; us
     setBusy(true);
     setError("");
     try {
-      const { conversationId } = await requestChat<{ conversationId: number }>("/api/conversations", { listingId });
+      const { conversationId } = await requestChat<{ conversationId: number }>("/api/conversations", { listingId, returnBookingId });
       router.push(`/messages/${conversationId}`);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Unable to start chat.");
@@ -96,7 +96,7 @@ export function StartConversation({ listingId, userId }: { listingId: number; us
           <path d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-6 4V5a1 1 0 0 1 1-1Z" />
           <path d="M7 9h10M7 13h6" />
         </svg>
-        {busy ? "Opening chat…" : "Chat with Owner"}
+        {busy ? "Opening chat…" : returnBookingId ? "Arrange return in chat" : "Chat with Owner"}
       </button>
       {error && <p className="mt-2 text-danger" role="alert">{error}</p>}
     </div>

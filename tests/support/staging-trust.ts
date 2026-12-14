@@ -1,0 +1,253 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import type { PrismaClient } from "@prisma/client";
+import type { Client } from "pg";
+import { activateNewBooking } from "../../lib/meetup/enrollment";
+import { GRACE_MINUTES, NO_SHOW_POINTS, REWARD_POINTS, type Stage } from "../../lib/trust/policy";
+import { readWallet, recordGrant } from "../../lib/wallet/ledger";
+import { historicalMeetupProof } from "./historical-meetup-proof";
+import { withPreparationPhoto } from "./preparation-photo";
+
+type Actor = { id: number; token: string };
+
+// Both connections use the restricted app login of the disposable cluster.
+export async function exerciseTrust(db: PrismaClient, app: Client) {
+  const privileges = await app.query(`SELECT has_table_privilege(current_user,
+    'manual_panel.attendance_stage', 'INSERT, UPDATE, DELETE, TRUNCATE') AS stage,
+    has_table_privilege(current_user, 'manual_panel.attendance_action', 'INSERT, UPDATE, DELETE, TRUNCATE') AS action,
+    has_table_privilege(current_user, 'manual_panel.trust_event', 'INSERT, UPDATE, DELETE, TRUNCATE') AS event`);
+  assert.deepEqual(privileges.rows, [{ stage: false, action: false, event: false }]);
+  const member = async (name: string) => db.user.create({ data: {
+    name, email: name + "@example.test", passwordHash: randomUUID(),
+  } });
+  const session = async ({ id }: { id: number }): Promise<Actor> => {
+    const token = randomUUID();
+    await db.authSession.create({ data: {
+      userId: id, tokenHash: createHash("sha256").update(token).digest("hex"),
+      expiresAt: new Date(Date.now() + 3_600_000),
+    } });
+    return { id, token };
+  };
+  const admin = await session(await db.user.findFirstOrThrow({ where: { role: "ADMIN" } }));
+  const owner = await session(await member("trust-owner"));
+  const renter = await session(await member("trust-renter"));
+  const stranger = await session(await member("trust-outsider"));
+  const ownerId = owner.id, renterId = renter.id;
+  const { id: meetingStationId } = await db.mrtStation.findFirstOrThrow({ where: { operational: true } });
+  assert.equal((await recordGrant(db, admin.token, admin.id, {
+    userId: renterId, amount: "1000.00", reason: "Attendance fixture", requestId: randomUUID(),
+  }))?.outcome, "created");
+
+  const grace = GRACE_MINUTES * 60_000;
+  const hour = 3_600_000;
+  const late = new Date(Date.now() - grace - 2 * hour);
+  const request = async (title: string, startAt = late) => {
+    const { id: listingId } = await db.listing.create({ data: {
+      ownerId, title, description: "Synthetic attendance fixture", category: "Camping",
+      price: "12.00", deposit: "25.00", condition: "Good", status: "ACTIVE",
+      supportedStations: { create: [{ stationId: meetingStationId }] },
+      media: { create: [{ kind: "PHOTO", url: "/fixture.jpg", mimeType: "image/jpeg" }] },
+    } });
+    return db.$transaction(async tx => {
+      const booking = await tx.booking.create({ data: {
+        listingId, ownerId, renterId, meetingStationId, startAt, endAt: new Date(+startAt + hour),
+        status: "PENDING", dailyPrice: "12.00", totalPrice: "12.00", deposit: "25.00",
+      } });
+      await activateNewBooking(tx, booking);
+      return booking.id;
+    });
+  };
+  const accept = (id: number) => db.booking.update({ where: { id }, data: { status: "CONFIRMED" } });
+  const stage = (id: number) => db.$queryRaw<unknown[]>`
+    SELECT stage, due_at, reviewable FROM manual_panel.attendance_stage WHERE booking_id = ${id}`;
+  const queue = (id: number) => db.$queryRaw<unknown[]>`
+    SELECT stage,outstanding,action,open_dispute_id IS NOT NULL AS disputed
+      FROM manual_panel.attendance_queue WHERE booking_id=${id}`;
+  const points = (id: number) => db.$queryRaw<unknown[]>`
+    SELECT stage, user_id, points FROM manual_panel.trust_event WHERE booking_id = ${id} ORDER BY user_id`;
+  const record = async (actor: Actor, id: number, phase: Stage, action: string,
+    review: string | null = null, note = "Synthetic account of the meeting") => {
+    const [row] = await db.$queryRaw<{ result: string }[]>`
+      SELECT manual_panel.record_attendance(${actor.token}::text, ${actor.id}::int, ${id}::int,
+        ${phase}::text, ${action}::text, ${note}::text, ${review}::text) AS result`;
+    return row.result;
+  };
+  const audit = (id: number) => db.adminAuditLog.findMany({
+    where: { targetType: "BOOKING", targetId: id }, orderBy: { id: "asc" },
+  });
+  const snapshot = async (id: number) => ({
+    booking: await db.booking.findUniqueOrThrow({ where: { id }, include: {
+      handoff: true, return: true, disputes: true, meetup: true,
+    } }),
+    billing: await db.$queryRaw<unknown[]>`SELECT * FROM manual_panel.rental_state WHERE booking_id = ${id}`,
+    renter: await readWallet(db, renterId, false), owner: await readWallet(db, ownerId, false),
+  });
+
+  // Nothing ages an unaccepted request into an incident. No review before grace.
+  const later = new Date(Date.now() + hour);
+  const future = await request("Upcoming pickup", later);
+  await accept(future);
+  assert.deepEqual(await stage(future), [{ stage: "PICKUP", due_at: later, reviewable: false }]);
+  assert.deepEqual(await queue(future), []);
+  const recent = new Date(Date.now() - grace / 2);
+  const waiting = await request("Within grace", recent);
+  await accept(waiting);
+  assert.deepEqual(await stage(waiting), [{ stage: "PICKUP", due_at: recent, reviewable: false }]);
+  assert.equal(await record(admin, waiting, "PICKUP", "RENTER", "both:00"), "unavailable");
+  await db.booking.update({ where: { id: waiting }, data: { status: "CANCELLED", cancelledBy: ownerId } });
+  assert.deepEqual(await stage(waiting), []);
+  const id = await request("Past pickup");
+  assert.deepEqual(await stage(id), []);
+  await accept(id);
+  assert.deepEqual(await stage(id), [{ stage: "PICKUP", due_at: late, reviewable: true }]);
+  const before = await snapshot(id);
+  const revoked = await session(admin);
+  await db.authSession.deleteMany({ where: { tokenHash: createHash("sha256").update(revoked.token).digest("hex") } });
+  assert.equal(await record(revoked, id, "PICKUP", "DISMISS"), "denied");
+  assert.equal(await record(stranger, id, "PICKUP", "NOTE"), "denied");
+  assert.equal(await record({ ...admin, token: renter.token }, id, "PICKUP", "OWNER", "both:00"), "denied");
+  assert.equal(await record(owner, id, "PICKUP", "RENTER", "both:00"), "denied");
+  assert.equal(await record(renter, id, "PICKUP", "DISMISS"), "denied");
+  assert.equal(await record(owner, id, "PICKUP", "NOTE", null, " "), "invalid");
+  assert.equal(await record(admin, id, "PICKUP", "REVERSE"), "unavailable");
+  assert.equal(await record(owner, id, "PICKUP", "NOTE"), "created");
+  assert.equal(await record(owner, id, "PICKUP", "NOTE"), "replayed");
+  assert.equal(await record(owner, id, "PICKUP", "NOTE", null, "Different account"), "conflict");
+  assert.equal(await record(admin, id, "PICKUP", "RENTER"), "conflict");
+  assert.equal(await record(admin, id, "PICKUP", "RENTER", "both:00"), "conflict");
+  assert.equal(await record(renter, id, "PICKUP", "NOTE"), "created");
+  assert.equal(await record(admin, id, "PICKUP", "RENTER", "both:10"), "conflict");
+  assert.deepEqual(await points(id), []);
+  assert.deepEqual(await audit(id), []);
+
+  const uphold = () => record(admin, id, "PICKUP", "RENTER", "both:11");
+  assert.deepEqual((await Promise.all([uphold(), uphold()])).sort(), ["created", "replayed"]);
+  assert.equal(await record(admin, id, "PICKUP", "OWNER", "both:11"), "conflict");
+  assert.deepEqual(await stage(id), []);
+  assert.deepEqual(await points(id), [{ stage: "PICKUP", user_id: renterId, points: -NO_SHOW_POINTS }]);
+  assert.equal(await record(renter, id, "PICKUP", "REVERSE"), "denied");
+  assert.equal(await record(admin, id, "PICKUP", "REVERSE"), "created");
+  assert.equal(await record(admin, id, "PICKUP", "REVERSE"), "replayed");
+  assert.deepEqual(await points(id), []);
+  const trail = await audit(id);
+  assert.deepEqual(trail.map(row => row.adminId), [admin.id, admin.id]);
+  assert.deepEqual(trail.map(row => row.action), ["HANDOFF_ATTENDANCE_RENTER", "HANDOFF_ATTENDANCE_REVERSE"]);
+  assert.deepEqual(trail[0].newState, { stage: "PICKUP", decision: "RENTER", memberId: renterId, review: "both:11" });
+  assert.deepEqual(trail[1].previousState, { stage: "PICKUP", decision: "RENTER" });
+  assert.deepEqual(await stage(id), []);
+  assert.deepEqual(await snapshot(id), before);
+
+  // Use the custody suite's timestamped synthetic QR records and images.
+  // pg writes local time to timestamp columns. Match Prisma's UTC wall clock.
+  const pgClock = (instant: Date) => new Date(instant.toISOString().slice(0, -1));
+  const image = withPreparationPhoto({}).get("cameraPhoto");
+  assert.ok(image instanceof Blob);
+  const data = new Uint8Array(await image.arrayBuffer());
+  const evidence = (bookingId: number, uploaderId: number, phase: string) =>
+    db.bookingEvidencePhoto.create({ data: {
+      bookingId, uploaderId, stage: phase, mimeType: "image/png", data,
+      preparationRole: phase === "HANDOFF_OWNER" ? "CAMERA" : null,
+    } });
+  const pickup = async (bookingId: number, pickupAt = late) => {
+    const where = { id: bookingId };
+    await accept(bookingId);
+    await evidence(bookingId, ownerId, "HANDOFF_OWNER");
+    await db.handoff.create({ data: {
+      bookingId, timestamp: new Date(+pickupAt - 60_000), performedBy: ownerId, ownerConditionConfirmed: true,
+    } });
+    await db.booking.update({ where, data: { status: "HANDOFF_PENDING" } });
+    await historicalMeetupProof(app, bookingId, ownerId, renterId, "PICKUP", pgClock(pickupAt));
+    await evidence(bookingId, renterId, "HANDOFF_BORROWER");
+    await db.handoff.update({ where: { bookingId }, data: {
+      confirmedBy: renterId, conditionConfirmed: true, confirmedAt: pickupAt,
+    } });
+    await db.booking.update({ where, data: { status: "IN_USE" } });
+  };
+  const missed = await request("Past return");
+  await pickup(missed);
+  assert.deepEqual(await stage(missed), [{ stage: "RETURN", due_at: new Date(+late + hour), reviewable: true }]);
+  assert.deepEqual(await queue(missed), [{ stage: "RETURN", outstanding: true, action: null, disputed: false }]);
+  const inUse = await snapshot(missed);
+  assert.equal(await record(admin, missed, "PICKUP", "RENTER", "both:00"), "unavailable");
+  assert.equal(await record(admin, missed, "RETURN", "OWNER", "both:00"), "created");
+  assert.deepEqual(await points(missed), [{ stage: "RETURN", user_id: ownerId, points: -NO_SHOW_POINTS }]);
+  assert.deepEqual(await snapshot(missed), inUse);
+  assert.deepEqual(await queue(missed), [{ stage: "RETURN", outstanding: true, action: "OWNER", disputed: false }]);
+  // Reporting the return cannot clear the item. A verified physical receipt can,
+  // independently of inspection, payment or the existing trust decision.
+  const returned = new Date(Date.now() - 60_000);
+  await db.return.create({ data: {
+    bookingId: missed, timestamp: new Date(+returned - 30_000), initiatedBy: renterId, returnConfirmed: true,
+  } });
+  await db.booking.update({ where: { id: missed }, data: { status: "RETURN_PENDING" } });
+  assert.deepEqual(await queue(missed), [{ stage: "RETURN", outstanding: true, action: "OWNER", disputed: false }]);
+  await historicalMeetupProof(app, missed, ownerId, renterId, "RETURN", pgClock(returned));
+  await db.booking.update({ where: { id: missed }, data: { status: "INSPECTION" } });
+  assert.deepEqual(await queue(missed), [{ stage: "RETURN", outstanding: false, action: "OWNER", disputed: false }]);
+  assert.deepEqual(await points(missed), [{ stage: "RETURN", user_id: ownerId, points: -NO_SHOW_POINTS }]);
+
+  const dismissed = await request("Dismissed pickup");
+  await accept(dismissed);
+  assert.equal(await record(admin, dismissed, "PICKUP", "DISMISS"), "created");
+  assert.equal(await record(admin, dismissed, "PICKUP", "DISMISS"), "replayed");
+  assert.equal(await record(admin, dismissed, "PICKUP", "REVERSE"), "conflict");
+  assert.deepEqual(await stage(dismissed), []);
+  assert.deepEqual(await points(dismissed), []);
+
+  // A status label by itself cannot establish a rental that needs return.
+  const ambiguous = await request("Missing custody evidence");
+  await accept(ambiguous);
+  await db.booking.update({ where: { id: ambiguous }, data: { status: "IN_USE" } });
+  assert.deepEqual(await stage(ambiguous), []);
+  assert.deepEqual(await points(ambiguous), []);
+
+  const disputed = await request("Open dispute");
+  await pickup(disputed);
+  await db.$transaction([
+    db.dispute.create({ data: {
+      bookingId: disputed, openedBy: ownerId, reason: "Damage", description: "Dispute fixture",
+    } }),
+    db.booking.update({ where: { id: disputed }, data: { status: "DISPUTED" } }),
+  ]);
+  assert.deepEqual(await stage(disputed), []);
+  assert.deepEqual(await queue(disputed), [{ stage: "RETURN", outstanding: true, action: null, disputed: true }]);
+  assert.equal(await record(admin, disputed, "RETURN", "OWNER", "both:00"), "unavailable");
+  assert.deepEqual(await points(disputed), []);
+
+  // Physical return alone, before the owner inspection, cannot award points.
+  const finish = async (bookingId: number, returnedAt: Date, includeRenterPhoto = true) => {
+    const where = { id: bookingId };
+    await pickup(bookingId);
+    if (includeRenterPhoto) await evidence(bookingId, renterId, "RETURN_BORROWER");
+    await db.return.create({ data: {
+      bookingId, timestamp: new Date(+returnedAt - 60_000), initiatedBy: renterId, returnConfirmed: true,
+    } });
+    await db.booking.update({ where, data: { status: "RETURN_PENDING" } });
+    await historicalMeetupProof(app, bookingId, ownerId, renterId, "RETURN", pgClock(returnedAt));
+    await db.booking.update({ where, data: { status: "INSPECTION" } });
+    assert.deepEqual(await stage(bookingId), []);
+    assert.deepEqual(await points(bookingId), []);
+    await evidence(bookingId, ownerId, "INSPECTION_OWNER");
+    const inspectedAt = new Date(+returnedAt + 60_000);
+    await db.$transaction([
+      db.return.update({ where: { bookingId }, data: {
+        inspectedBy: ownerId, inspectedAt, inspectionAccepted: true,
+        confirmedBy: ownerId, confirmedAt: inspectedAt, conditionConfirmed: true,
+      } }),
+      db.booking.update({ where, data: { status: "COMPLETED" } }),
+    ]);
+  };
+  const clean = await request("On time");
+  await finish(clean, new Date(+late + hour));
+  assert.deepEqual(await points(clean), [
+    { stage: "COMPLETE", user_id: ownerId, points: REWARD_POINTS },
+    { stage: "COMPLETE", user_id: renterId, points: REWARD_POINTS },
+  ]);
+  // Each participant earns credit only for the photos they supplied.
+  const partial = await request("Missing renter photo");
+  await finish(partial, new Date(+late + hour + grace), false);
+  assert.deepEqual(await points(partial), [{ stage: "COMPLETE", user_id: ownerId, points: REWARD_POINTS }]);
+  const delayed = await request("Outside grace");
+  await finish(delayed, new Date(+late + hour + grace + 1));
+  assert.deepEqual(await points(delayed), []);
+}

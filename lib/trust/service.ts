@@ -1,0 +1,132 @@
+import "server-only";
+import { cache } from "react";
+import { Prisma } from "@prisma/client";
+import { requireAdminPage } from "@/lib/admin/auth";
+import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { stagingOrigin } from "@/lib/staging-config";
+import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
+import { scoreHistory, type MemberHandoff, type TrustRow, type TrustSummary } from "./policy";
+
+export const trustEnabled = cache(async () =>
+  Boolean(stagingOrigin()) && await verifiedStagingWorkspace(prisma)
+);
+
+export async function memberTrustScores(ids: number[]) {
+  const scores = new Map<number, TrustSummary>();
+  if (!ids.length || !(await trustEnabled())) return scores;
+  const rows = await prisma.$queryRaw<{ id: number; base: number | null; changes: number[] }[]>`
+    SELECT u.id, u."trustScore" AS base,
+      COALESCE(array_agg(e.points ORDER BY e.at, e.booking_id, e.stage)
+        FILTER (WHERE e.points IS NOT NULL), ARRAY[]::int[]) AS changes
+    FROM "User" u LEFT JOIN manual_panel.trust_event e ON e.user_id=u.id
+    WHERE u.id IN (${Prisma.join(ids)}) AND u.role='USER'
+      AND NOT EXISTS (SELECT FROM "StaffAccountAssociation" s WHERE s."userId"=u.id)
+      AND NOT EXISTS (SELECT FROM "ChatReviewer" r WHERE r."userId"=u.id)
+    GROUP BY u.id, u."trustScore"`;
+  for (const row of rows) scores.set(row.id, scoreHistory(row.base, row.changes));
+  return scores;
+}
+
+export const memberTrust = cache(async (id: number) =>
+  (await memberTrustScores([id])).get(id) ?? null
+);
+
+type Dated<T, K extends keyof T> = Omit<T, K> & { [P in K]: null extends T[P] ? Date | null : Date };
+
+async function handoffs(ids: number[]) {
+  if (!ids.length || !(await trustEnabled())) return [];
+  const user = await getCurrentUser();
+  if (user?.role !== "USER") return [];
+  // Only the viewing participant's statement and individual outcome leave the database.
+  const rows = await prisma.$queryRaw<Dated<MemberHandoff, "asOf" | "dueAt">[]>`
+    SELECT b.id AS "bookingId", h.stage,
+      CASE WHEN h.stage='PICKUP' THEN b."startAt" ELSE b."endAt" END AS "dueAt",
+      statement_timestamp() AS "asOf", n.note,
+      (h.stage='RETURN' AND h.active) AS "returnOutstanding",
+      h.disputed AS "disputeOpen",
+      CASE WHEN h.action IS NULL THEN NULL
+           WHEN h.subject_id=${user.id} THEN
+             CASE WHEN h.action='REVERSE' THEN 'REVERSED' ELSE 'MISSED' END
+           ELSE 'CLEARED' END AS decision
+    FROM "Booking" b
+    JOIN (
+      SELECT booking_id,stage,d.action,d.subject_id,s.booking_id IS NOT NULL AS active, s.open_dispute_id IS NOT NULL AS disputed
+      FROM manual_panel.attendance_schedule s FULL JOIN manual_panel.attendance_decision d
+        USING (booking_id,stage)
+    ) h ON h.booking_id=b.id
+    LEFT JOIN manual_panel.attendance_action n ON n.booking_id=b.id AND n.stage=h.stage
+      AND n.action='NOTE' AND n.actor_id=${user.id}
+    WHERE b.id IN (${Prisma.join(ids)}) AND ${user.id} IN (b."ownerId", b."renterId")
+    ORDER BY b.id, h.stage DESC`;
+  return rows.map(row => ({ ...row, dueAt: row.dueAt.toISOString(), asOf: row.asOf.toISOString() }));
+}
+
+export async function bookingHandoffs(bookingId: number) {
+  return handoffs([bookingId]);
+}
+
+export async function memberHandoffs(ids: number[]) {
+  const byBooking = new Map<number, Omit<MemberHandoff, "note">[]>();
+  for (const { bookingId, stage, dueAt, asOf, decision, disputeOpen, returnOutstanding } of await handoffs(ids)) {
+    const rows = byBooking.get(bookingId) ?? [];
+    rows.push({ bookingId, stage, dueAt, asOf, decision, disputeOpen, returnOutstanding });
+    byBooking.set(bookingId, rows);
+  }
+  return byBooking;
+}
+
+export async function pendingTrustCount() {
+  await requireAdminPage();
+  if (!(await trustEnabled())) return null;
+  const [row] = await prisma.$queryRaw<{ count: number; returns: number }[]>`
+    SELECT count(*) FILTER (WHERE action IS NULL AND open_dispute_id IS NULL)::int AS count,
+           count(*) FILTER (WHERE outstanding)::int AS returns
+    FROM manual_panel.attendance_queue`;
+  return row;
+}
+
+export async function adminTrustQueue(page = 1) {
+  await requireAdminPage();
+  if (!(await trustEnabled())) throw new Error("Attendance review unavailable.");
+  const size = 40;
+  const offset = (page - 1) * size;
+  const rows = await prisma.$queryRaw<Dated<TrustRow, "dueAt" | "decidedAt" | "ownerCheckIn" | "renterCheckIn">[]>`
+    WITH eligible AS MATERIALIZED (SELECT * FROM manual_panel.attendance_queue), queue AS (
+      (SELECT * FROM eligible WHERE outstanding
+         ORDER BY due_at, booking_id LIMIT ${size + 1} OFFSET ${offset})
+      UNION ALL
+      (SELECT * FROM eligible WHERE NOT outstanding AND action IS NULL
+         ORDER BY due_at, booking_id LIMIT ${size + 1} OFFSET ${offset})
+      UNION ALL
+      (SELECT * FROM eligible WHERE NOT outstanding AND action IS NOT NULL
+         ORDER BY recorded_at DESC, booking_id, stage LIMIT ${size + 1} OFFSET ${offset})
+    )
+    SELECT b.id AS "bookingId", q.stage, l.title,
+      q.outstanding AS "returnOutstanding", q.open_dispute_id AS "openDisputeId",
+      CASE WHEN q.stage='PICKUP' THEN b."startAt" ELSE b."endAt" END AS "dueAt",
+      o.name AS owner, r.name AS renter, q.action AS decision, q.note AS reason, q.recorded_at AS "decidedAt",
+      onote.note AS "ownerNote", rnote.note AS "renterNote",
+      (SELECT max("createdAt") FROM "MeetupCheckIn" WHERE "bookingId"=b.id AND purpose=q.stage AND "userId"=o.id) AS "ownerCheckIn",
+      (SELECT max("createdAt") FROM "MeetupCheckIn" WHERE "bookingId"=b.id AND purpose=q.stage AND "userId"=r.id) AS "renterCheckIn"
+    FROM queue q JOIN "Booking" b ON b.id=q.booking_id JOIN "Listing" l ON l.id=b."listingId"
+    JOIN "User" o ON o.id=b."ownerId" JOIN "User" r ON r.id=b."renterId"
+    LEFT JOIN manual_panel.attendance_action onote ON onote.booking_id=b.id AND onote.stage=q.stage
+      AND onote.action='NOTE' AND onote.actor_id=o.id
+    LEFT JOIN manual_panel.attendance_action rnote ON rnote.booking_id=b.id AND rnote.stage=q.stage
+      AND rnote.action='NOTE' AND rnote.actor_id=r.id
+    ORDER BY q.outstanding DESC, CASE WHEN q.outstanding THEN q.due_at END,
+      q.recorded_at DESC NULLS FIRST, q.due_at, b.id, q.stage`;
+  const items = rows.map(row => ({
+    ...row, dueAt: row.dueAt.toISOString(), decidedAt: row.decidedAt?.toISOString() ?? null,
+    ownerCheckIn: row.ownerCheckIn?.toISOString() ?? null, renterCheckIn: row.renterCheckIn?.toISOString() ?? null,
+  }));
+  const outstanding = items.filter(row => row.returnOutstanding);
+  const pending = items.filter(row => !row.returnOutstanding && !row.decision);
+  const reviewed = items.filter(row => !row.returnOutstanding && row.decision);
+  return {
+    outstanding: outstanding.slice(0, size), moreOutstanding: outstanding.length > size,
+    pending: pending.slice(0, size), reviewed: reviewed.slice(0, size),
+    morePending: pending.length > size, moreReviewed: reviewed.length > size,
+  };
+}

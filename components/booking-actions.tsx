@@ -279,6 +279,8 @@ export function BookingActions({
         !hasDispute ? (
           disputeOpen ? (
             <form
+              id="booking-dispute"
+              tabIndex={-1}
               className="space-y-3 rounded-xl border border-rose-200 p-4"
               onSubmit={async (event) => {
                 event.preventDefault();
@@ -327,6 +329,7 @@ export function BookingActions({
             </form>
           ) : (
             <button
+              id="booking-dispute"
               className={buttonClass}
               onClick={() => setDisputeOpen(true)}
             >

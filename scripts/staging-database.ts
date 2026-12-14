@@ -6,6 +6,7 @@ import { Client } from "pg";
 import { stagingDatabase, stagingDatabaseBinding, stagingRole } from "../lib/staging-workspace";
 import { provisionStagingAdmin } from "./staging-admin";
 import { installLocationEvents } from "./staging-location-schema";
+import { installStagingTrust } from "./staging-trust";
 import { installSimulatedWallet } from "./staging-wallet";
 import { installMemberPublishing } from "./staging-announcements";
 
@@ -193,6 +194,7 @@ export async function installStagingAccess(client: Client) {
     await installLocationEvents(client, stagingRole);
     await installMemberPublishing(client, stagingRole);
     await installSimulatedWallet(client, stagingRole);
+    await installStagingTrust(client);
     await provisionStagingAdmin(client);
   });
 }

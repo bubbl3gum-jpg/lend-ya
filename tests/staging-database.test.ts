@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
+import { GRACE_MINUTES, NO_SHOW_POINTS, REWARD_POINTS, scoreHistory } from "../lib/trust/policy";
 import { setupBinding } from "../scripts/staging-database";
 import { stagingDatabaseBinding, stagingRole } from "../lib/staging-workspace";
 
@@ -35,4 +36,16 @@ test("staging setup validates its private owner, app, project and environment bi
     owner.href.replace(owner.password, app.password), owner.href.replace("db.", "other.")]) {
     assert.throws(() => setupBinding({ ...env, STAGING_OWNER_DATABASE_URL: invalid }));
   }
+});
+
+test("trust starts at 80, counts only scored events and clips after each change", () => {
+  assert.deepEqual([GRACE_MINUTES, REWARD_POINTS, NO_SHOW_POINTS], [30, 2, 10]);
+  assert.deepEqual(scoreHistory(null, []), { base: 80, score: 80, rewarded: 0, misses: 0 });
+  assert.deepEqual(scoreHistory(null, [2, -10]), { base: 80, score: 72, rewarded: 1, misses: 1 });
+  assert.equal(scoreHistory(110, []).score, 100);
+  assert.equal(scoreHistory(-1, []).score, 0);
+  assert.equal(scoreHistory(99, [2, 2, -10]).score, 90);
+  assert.equal(scoreHistory(5, [-10, -10, 2]).score, 2);
+  assert.equal(scoreHistory(null, Array(22).fill(2)).score, 100);
+  assert.equal(scoreHistory(null, Array(10).fill(-10)).score, 0);
 });

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { pendingTrustCount } from "@/lib/trust/service";
 import { requireAdminPage } from "@/lib/admin/auth";
 import { getAdminOverview } from "@/lib/admin/data";
 import { AdminTitle, AdminPanel, adminDate } from "@/components/admin/ui";
@@ -10,7 +11,9 @@ import { prisma } from "@/lib/prisma";
 
 export default async function Overview() {
   await requireAdminPage();
-  const [data, pending] = await Promise.all([getAdminOverview(), pendingBillCount()]);
+  const [data, pending, trust] = await Promise.all([
+    getAdminOverview(), pendingBillCount(), pendingTrustCount(),
+  ]);
   const mode = await verifiedLocationWorkspace(prisma)
     ? await readLocationMode(prisma) : null;
   const dashboard = data.dashboard;
@@ -42,6 +45,26 @@ export default async function Overview() {
         title="Overview"
         description="Review open cases and recent activity."
       />
+      {trust && (
+        <section className="surface mb-6 flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0 flex-[1_1_24rem]">
+            {trust.returns > 0 && (
+              <p className="mb-2 inline-block rounded-xl bg-caution-surface px-3 py-2 font-semibold text-caution">
+                {trust.returns} overdue {trust.returns === 1 ? "return needs" : "returns need"} follow-up
+              </p>
+            )}
+            <h2 className="text-xl font-semibold">Trust reviews · {trust.count} pending</h2>
+            <p className="text-sm text-muted">
+              {trust.returns > 0
+                ? "Check who has each item. Overdue returns stay visible even after an attendance decision."
+                : "Review overdue pickups and returns before assigning a no-show."}
+            </p>
+          </div>
+          <Link href="/admin/trust" prefetch={false} className={trust.returns ? "action-primary" : "action-secondary"}>
+            Review attendance
+          </Link>
+        </section>
+      )}
       {mode && <DeveloperLocation initial={mode} staging={!!stagingLocationOrigin()} />}
       {pending !== null && pending > 0 && (
         <section className="surface mb-6 flex flex-wrap items-center justify-between gap-3">

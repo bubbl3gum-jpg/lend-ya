@@ -2,6 +2,7 @@ import Link from "next/link";
 import { syntheticBriefEnabled } from "@/lib/ai-case-brief/config";
 import { passkeyPilotAvailable } from "@/lib/passkey-pilot";
 import { walletEnabled } from "@/lib/wallet/service";
+import { trustEnabled } from "@/lib/trust/service";
 import { requireAdminPage } from "@/lib/admin/auth";
 import {
   AdminNavigation,
@@ -16,8 +17,10 @@ export default async function AdminLayout({
   children: React.ReactNode;
 }) {
   const admin = await requireAdminPage();
-  const [passkeyPilot, wallet] = await Promise.all([passkeyPilotAvailable(), walletEnabled()]);
-  const navigation = <AdminNavigation passkeyPilot={passkeyPilot} syntheticBrief={syntheticBriefEnabled()} wallet={wallet} />;
+  const [passkeyPilot, wallet, trust] = await Promise.all([
+    passkeyPilotAvailable(), walletEnabled(), trustEnabled(),
+  ]);
+  const navigation = <AdminNavigation passkeyPilot={passkeyPilot} syntheticBrief={syntheticBriefEnabled()} wallet={wallet} trust={trust} />;
   return (
     <div className="min-h-screen bg-canvas text-ink [&_a:focus-visible]:outline-2 [&_a:focus-visible]:outline-offset-4 [&_a:focus-visible]:outline-emerald-600 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-4 [&_button:focus-visible]:outline-emerald-600">
       <a

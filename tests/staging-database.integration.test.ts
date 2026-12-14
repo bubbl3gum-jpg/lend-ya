@@ -11,6 +11,7 @@ import { activateNewBooking } from "../lib/meetup/enrollment";
 import { requireActiveAccounts } from "../lib/marketplace-permissions";
 import { exerciseStagingMail } from "./support/staging-mail";
 import { exerciseRentalBilling } from "./support/staging-rental";
+import { exerciseTrust } from "./support/staging-trust";
 import { exerciseStagingWallet } from "./support/staging-wallet";
 import { recordPhotoAcknowledgement } from "../lib/identity/portrait-workspace";
 import { PrismaClient } from "@prisma/client";
@@ -143,6 +144,7 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
       // One final rounding, never a rounded hourly price multiplied by hours.
       assert.equal((await app.query("SELECT fee FROM manual_panel.rental_charge(100, interval '3 hours')")).rows[0].fee, "12.50");
       await exerciseRentalBilling(runtime, app);
+      await exerciseTrust(runtime, app);
       const history = () => app.query(`SELECT booking_id, held, days, extra_hours, fee, completed_at, approved_at
         FROM manual_panel.rental_state ORDER BY booking_id`);
       const saved = (await history()).rows;

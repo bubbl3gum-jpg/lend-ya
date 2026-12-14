@@ -8,6 +8,8 @@ For a three-window manual rental test with a phone and laptop camera, use the [m
 
 See the [simulated wallet walkthrough](docs/simulated-wallet.md) to grant credits, hold rental deposits and approve completed rental bills in a professor or private staging workspace.
 
+See [trust and overdue handoffs](docs/staging-trust.md) to follow up on a missing return and review attendance on Railway staging.
+
 ## Local development
 
 1. Use Node **24.19.0** (see `.node-version`) and npm **11.x**, then install

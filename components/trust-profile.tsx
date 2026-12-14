@@ -1,14 +1,16 @@
 "use client";
 import Link from "next/link";
 import { formatRentalTime } from "@/lib/booking-time";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { TrustProfileData } from "@/lib/trust-profile";
 
 export function TrustProfile({
   profile,
   initialRole = "renter",
+  children,
 }: {
   profile: TrustProfileData;
+  children?: ReactNode;
   initialRole?: "renter" | "owner";
 }) {
   const [role, setRole] = useState(initialRole);
@@ -37,11 +39,13 @@ export function TrustProfile({
             {profile.completedBookings} verified completed bookings
           </p>
           <p className="mt-2 text-sm">
-            These records reflect confirmed rentals. A weighted trust score is
-            not calculated in this MVP.
+            {profile.calculatedScore
+              ? "This score reflects rental activity. Identity verification is separate."
+              : "These records reflect confirmed rentals. A weighted trust score is not calculated in this MVP."}
           </p>
         </section>
       </div>
+      {children}
       <div role="tablist" aria-label="Track record" className="flex gap-3">
         {(["renter", "owner"] as const).map((r) => (
           <button
@@ -104,9 +108,8 @@ export function TrustProfile({
           </li>
         </ul>
         <p className="mt-3 text-sm text-muted">
-          Timeliness uses the submitted handoff or return time only after the
-          other party confirms. Open disputes are withheld. Empty evidence is
-          never treated as a perfect rate.
+          On-time rates compare confirmed pickup and return times with the agreed
+          schedule. Open disputes and missing times are excluded.
         </p>
       </section>
       <section className="rounded-2xl border p-6">

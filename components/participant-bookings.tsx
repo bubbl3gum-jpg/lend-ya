@@ -5,11 +5,14 @@ import { bookingGroups } from "@/lib/booking-navigation";
 import { formatRentalTime } from "@/lib/booking-time";
 import type { RentalBilling } from "@/lib/wallet/types";
 import { RentalCharges } from "./rental-charges";
+import type { MemberHandoff } from "@/lib/trust/policy";
+import { HandoffBadge } from "./trust-handoff";
 
 type Booking = {
   id: number; ownerId: number; renterId: number; status: BookingStatus;
   documentationContextId: string | null;
   billing?: RentalBilling;
+  attendance?: Omit<MemberHandoff, "note">[];
   startAt: Date; endAt: Date; totalPrice: { toString(): string };
   listing: { title: string }; renter: { name: string };
   meetup: { events: { id: number }[] } | null;
@@ -50,6 +53,11 @@ export function ParticipantBookings({ bookings, currentUserId, role }: {
                       ) : role === "owner" ? `Owner · Borrower: ${booking.renter.name}` : "Borrower"} · Booking #{booking.id}
                     </p>
                     <p className="text-sm text-muted">{formatRentalTime(booking.startAt)} → {formatRentalTime(booking.endAt)}</p>
+                    {booking.attendance?.map(handoff => (
+                      <div key={handoff.stage}>
+                        <HandoffBadge {...handoff} />
+                      </div>
+                    ))}
                     {booking.billing ? (
                       <RentalCharges bill={booking.billing} owner={role === "owner"} />
                     ) : (
