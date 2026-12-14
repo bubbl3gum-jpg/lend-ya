@@ -21,7 +21,7 @@ Use your saved **professor** resume command to keep your existing accounts and b
 
 New owners and renters see this step at first sign-in on the configured app. An existing participant can open **Account → Face comparison & trust → Start face comparison**. The screens below are from Chromium using fictional camera inputs. You do not need to make or print a card.
 
-The preview and the photo both preserve left and right, so ID text reads normally. Once the guides turn green, hold still for one second. The bar fills as the camera confirms your position and resets if you move out of place. The shutter buttons still work manually. Keep an eye on the message beside the camera or just below it on a narrow screen.
+The ID camera and both review photos show text the right way round. The live selfie preview starts mirrored. You can switch **Mirror preview** off at any time during the selfie or movement check. Once the guides turn green, hold still for one second. The bar fills as the camera confirms your position and resets if you move out of place. The shutter buttons still work manually. Keep an eye on the message beside the camera or just below it on a narrow screen.
 
 Select your document type, choose vertical for a portrait-format student ID, review the privacy notice and open the camera.
 
@@ -35,13 +35,13 @@ Hold up just the front of the card or the photo page of your passport. Keep all 
 
 ### 2. Take the selfie
 
-Open the selfie camera. Look straight ahead in the larger left box and hold the same ID in the smaller right box, photo facing the camera. If its edges are cut off, move just the ID a little farther away. Wait for **ID lined up · Face centered**. Keep both in place for one second to take the selfie automatically.
+Open the selfie camera. Look straight ahead in the larger box and hold the same ID in the smaller box, photo facing the camera. With the mirror on, your face goes on the right and the card on the left. With it off, the boxes switch sides. If its edges are cut off, move just the ID a little farther away. Wait for **ID lined up · Face centered**. Keep both in place for one second to take the selfie automatically.
 
 ![Separate green ticks on the face and ID guides](selfie-guide.png)
 
 ### 3. Follow the arrow
 
-Keep the ID still. Lean sideways a little while looking straight ahead. Watch which way your face moves **on screen**. If it moves away from the arrow, lean the other way.
+Keep the ID still. Lean sideways a little while looking straight ahead. Watch which way your face moves **on screen**. With the mirror on, lean in the direction the arrow points. With it off, lean the other way.
 
 ![Direction to move in the preview](move-guide.png)
 

@@ -21,6 +21,7 @@ function validRequest({ mode, step, direction, images }) {
   if (!Array.isArray(images)) return false;
   if (mode === "guide") {
     if (step === "card" || step === "selfie") return images.length === 1;
+    if (step === "follow") return ["left", "right"].includes(direction) && images.length === 1;
     if (step !== "movement") return false;
   } else if (mode === "document") return images.length === 1;
   else if (mode === "compare") return images.length === 3;
@@ -29,17 +30,19 @@ function validRequest({ mode, step, direction, images }) {
 }
 
 let session;
+let anchor = {};
 let busy = false;
 self.onmessage = async ({ data }) => {
   let result = "unavailable";
   try {
     if (!self.isSecureContext || busy || !validRequest(data)) return;
+    if (data.mode !== "guide" || data.step !== "follow") anchor = {};
     busy = true;
     try {
       session ??= await initialize();
       const { ort, detector, load } = session;
       if (data.mode === "guide") {
-        result = await guide(data, detector, ort);
+        result = await guide(data, detector, ort, anchor);
       } else {
         const recognizer = await load("recognizer.onnx");
         result = await evaluate(data, detector, recognizer, ort);

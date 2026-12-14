@@ -75,6 +75,9 @@ for (const onboarding of [false, true]) test(onboarding
   await expect(page.getByText(/sample portrait|photo practice/i)).toHaveCount(0);
   await expect(start).toBeVisible();
 
+  // Let the route and its initial icon requests finish before isolating the
+  // camera exercise. Keep the request allowlist strict throughout all captures.
+  await page.waitForLoadState("networkidle");
   await installSyntheticCamera(page);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const storage = await browserStorage(page);
@@ -121,14 +124,14 @@ for (const onboarding of [false, true]) test(onboarding
     assert.deepEqual(await panel.getByRole("alert").allTextContents(), [], kind + " camera result");
     await expect(button(next)).toBeVisible();
   };
-  const expectCoach = async (state: "ready" | "move" | "missing" | "recenter" | "center-right", instruction: string | RegExp, screenshot?: string) => {
+  const expectCoach = async (state: "ready" | "move" | "missing" | "recenter" | "center-left" | "center-right", instruction: string | RegExp, screenshot?: string) => {
     const coach = panel.getByTestId("camera-coach");
     await expect(coach).toBeVisible();
     await expect(coach).toHaveAttribute("data-state", state, { timeout: 60000 });
     await expect(coach).toContainText(instruction);
     if (screenshot) await panel.screenshot({ path: path.join(workspace.dir, screenshot) });
   };
-  const expectUnmirrored = async (selector: string, count: number) => {
+  const expectMirror = async (selector: string, count: number, mirrored: boolean) => {
     const media = panel.locator(selector);
     await expect(media).toHaveCount(count);
     // Drawing a video on a canvas ignores CSS. Check the actual preview,
@@ -141,7 +144,7 @@ for (const onboarding of [false, true]) test(onboarding
       }
       return false;
     }));
-    assert.equal(flipped, false, selector + " should preserve left and right");
+    assert.equal(flipped, mirrored, selector + " orientation");
   };
   const begin = async (kind: PhotoDocument, horizontalStudent = false) => {
     await start.click();
@@ -189,7 +192,8 @@ for (const onboarding of [false, true]) test(onboarding
     await expect(button("Take ID photo")).toBeEnabled();
     await presentFrame(page);
     if (automatic) {
-      await expectUnmirrored("video", 1);
+      await expectMirror("video", 1, false);
+      await expect(panel.getByLabel("Mirror preview")).toHaveCount(0);
       await expectCoach("ready", "1 second", horizontalStudent ? "card-guide.png" : undefined);
     } else {
       await button("Take ID photo").click();
@@ -203,7 +207,14 @@ for (const onboarding of [false, true]) test(onboarding
     await presentFrame(page);
     const aligned = panel.getByRole("status").filter({ hasText: /ID lined up/i });
     await expect(aligned).toBeVisible({ timeout: 15000 });
-    if (automatic) await expectUnmirrored("video", 1);
+    const mirror = panel.getByLabel("Mirror preview");
+    await expect(mirror).toBeChecked();
+    if (automatic) {
+      await expectMirror("video", 1, true);
+      const faceLabel = await panel.getByText(/Your face$/).first().boundingBox();
+      const idLabel = await panel.getByText(/Same ID$/).first().boundingBox();
+      assert(faceLabel && idLabel && faceLabel.x > idLabel.x, "mirrored guides must follow the image");
+    }
     if (horizontalStudent) await expectCoach("ready", "1 second", "selfie-guide.png");
     if (outcome === "unavailable") {
       await expect(panel.getByTestId("camera-coach")).toContainText(/live hints unavailable/i, { timeout: 20000 });
@@ -253,7 +264,12 @@ for (const onboarding of [false, true]) test(onboarding
       // Deliberately click too soon. An off-center starting image cannot
       // be repaired by following the arrow from the wrong starting pose.
       await paint("a-left");
+      await expectCoach("center-left", /left on screen/i);
+      await mirror.uncheck();
+      await expectMirror("video", 1, false);
       await expectCoach("center-right", /right on screen/i);
+      await mirror.check();
+      await expectCoach("center-left", /left on screen/i);
     }
     if (!automatic) await button("Start movement challenge").click();
     if (outcome === "interrupted") {
@@ -291,11 +307,21 @@ for (const onboarding of [false, true]) test(onboarding
     const direction = await challenge.getAttribute("data-direction");
     assert(["left", "right"].includes(direction ?? ""), "visible movement challenge has a supported direction");
     if (horizontalStudent || (onboarding && automatic)) {
-      await expectCoach("move", direction === "left" ? /\bleft\b/i : /\bright\b/i, "move-guide.png");
-      const arrow = await panel.getByText(direction === "left" ? "←" : "→", { exact: true }).boundingBox();
+      // The worker reads unflipped pixels. The user follows the opposite
+      // arrow while mirrored, with the same challenge and camera stream.
+      const screenLeft = direction === "right";
+      await expectCoach("move", screenLeft ? /lean a little to your left/i : /lean a little to your right/i, "move-guide.png");
+      const arrow = await panel.getByText(screenLeft ? "←" : "→", { exact: true }).boundingBox();
       const video = await panel.locator("video").boundingBox();
       const coach = await panel.getByTestId("camera-coach").boundingBox();
       assert(arrow && video && coach);
+      assert(arrow.x > video.x + video.width / 2, "arrow should follow the mirrored face guide");
+      await mirror.uncheck();
+      await expectMirror("video", 1, false);
+      await expect(panel.getByText(screenLeft ? "→" : "←", { exact: true })).toBeVisible();
+      await expectCoach("move", screenLeft ? /move right on screen/i : /move left on screen/i);
+      await mirror.check();
+      await expect(panel.getByText(screenLeft ? "←" : "→", { exact: true })).toBeVisible();
       assert(arrow.y >= video.y + video.height * (faceRect.y + faceRect.h) / 600 - 0.5, "arrow overlaps face");
       assert(arrow.y + arrow.height <= video.y + video.height, "arrow outside preview");
       if (onboarding) {
@@ -324,7 +350,7 @@ for (const onboarding of [false, true]) test(onboarding
     await expect(panel.getByRole("img")).toHaveCount(2);
     if (automatic) {
       assert(await page.evaluate(() => performance.now()) - moveStart >= 1000, "movement captured too soon");
-      await expectUnmirrored('canvas[role="img"]', 2);
+      await expectMirror('canvas[role="img"]', 2, false);
       await expect.poll(() => retainedCaptures(page)).toEqual({ liveTracks: 0, imageUrls: 0 });
       await panel.screenshot({ path: path.join(workspace.dir, "photo-review.png") });
       assert.equal(acknowledgements, 0, "review must wait for an explicit comparison");

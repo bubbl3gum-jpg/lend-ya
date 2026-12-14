@@ -294,7 +294,8 @@ test("Traditional Chinese camera instructions follow the preview on a narrow scr
   await expect(hint).toHaveAttribute("data-state", "move", { timeout: 15000 });
   const side = await panel.locator("[data-direction]").getAttribute("data-direction");
   assert(side === "left" || side === "right");
-  await expect(hint).toContainText(side === "left" ? "左" : "右");
+  await expect(panel.getByLabel("鏡像預覽")).toBeChecked();
+  await expect(hint).toContainText(side === "left" ? "往畫面右邊移動" : "往畫面左邊移動");
   await paintCameraFrame(page, "arc", "a-front", side === "left" ? "a-left" : "a-right");
   await guidance("移動", "拍下動作", "guide-move");
   await expect(btn("比對人臉")).toBeVisible({ timeout: 60000 });

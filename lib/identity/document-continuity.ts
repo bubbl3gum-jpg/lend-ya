@@ -46,6 +46,29 @@ function describe(frame: HTMLCanvasElement, light: Float32Array, detail: Float32
   }
 }
 
+// The close-up and selfie often use different cameras. Suppress broad changes
+// in lighting (shadows and reflected light), while retaining some of the card's
+// original shading. Texture and the single-photo quality check are unchanged.
+function compensateLighting(light: Float32Array) {
+  const local = light.slice();
+  try {
+    for (let y = 0; y < side; y++) {
+      for (let x = 0; x < side; x++) {
+        let sum = 0, count = 0;
+        for (let j = Math.max(0, y - 3); j <= Math.min(side - 1, y + 3); j++) {
+          for (let i = Math.max(0, x - 3); i <= Math.min(side - 1, x + 3); i++) {
+            sum += local[j * side + i];
+            count++;
+          }
+        }
+        light[y * side + x] -= 0.85 * sum / count;
+      }
+    }
+  } finally {
+    local.fill(0);
+  }
+}
+
 // Sample between grid cells so a slight shift or tilt doesn't move a narrow
 // row of text into a different cell. Coordinates are already bounds checked.
 function sample(grid: Float32Array, x: number, y: number) {
@@ -97,19 +120,22 @@ export function documentInFrame(first: HTMLCanvasElement, held?: HTMLCanvasEleme
     if (!describe(held, heldLight, heldDetail)) return false;
     if (Math.abs((first.width * held.height) / (first.height * held.width) - 1) > 0.05) return false;
 
+    compensateLighting(light);
+    compensateLighting(heldLight);
     // The first photo can have a margin while the ID held beside a face
     // extends beyond its guide. Try the usual positions before wider ones.
     const aspect = first.width / first.height;
-    for (const degrees of [0, -4, 4, -8, 8]) {
+    for (const degrees of [0, -4, 4, -8, 8, -12, 12]) {
       const angle = degrees * Math.PI / 180;
-      for (const scale of [1, 1.1, 0.9, 1.2, 0.8, 1.3, 1.4]) {
+      for (const scale of [1, 1.1, 0.9, 1.2, 0.8, 1.3, 1.4, 0.7]) {
         const cosine = scale * Math.cos(angle), sine = scale * Math.sin(angle);
         for (const dx of offsets) {
           for (const dy of offsets) {
             const tone = correlation(light, heldLight, dx, dy, cosine, sine, aspect);
             if (tone < 0.45) continue;
             const texture = correlation(detail, heldDetail, dx, dy, cosine, sine, aspect);
-            if ((tone + texture) / 2 >= 0.5) return true;
+            // Brightness alone cannot stand in for matching printed details.
+            if (texture >= 0.28 && (tone + texture) / 2 >= 0.5) return true;
           }
         }
       }

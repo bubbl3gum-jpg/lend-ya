@@ -7,7 +7,7 @@ import { captureReferenceFrame, clearFrame } from "@/lib/identity/practice-camer
 export type GuideStep = "card" | "selfie" | "left" | "right";
 export type GuideSource = {
   aligned: (video: HTMLVideoElement) => boolean;
-  pixels: (video: HTMLVideoElement | HTMLCanvasElement) => ImageData[];
+  pixels: (video: HTMLVideoElement | HTMLCanvasElement, follow: boolean) => ImageData[];
 };
 const results = ["missing", "multiple", "too-close", "center-left", "center-right", "move", "recenter", "ready"] as const;
 type Position = typeof results[number] | "unavailable" | "checking";
@@ -28,10 +28,13 @@ export function useCameraGuidance(
     if (!running || !video) return;
     const track = (video.srcObject as MediaStream | null)?.getVideoTracks()[0];
     const hold = new CameraHold();
+    const movement = step === "left" || step === "right";
+    let follow = false;
     let disposed = false;
     let stalled = 0;
     let worker: Worker | null = null;
     let timer: number | undefined;
+    let manualTimer: number | undefined;
     let timeout: number | undefined;
     let pending: { sampled: number; frame: number; aligned: boolean } | null = null;
     let candidate: HTMLCanvasElement | null = null;
@@ -45,10 +48,12 @@ export function useCameraGuidance(
       setHint(null);
     }
     function stop() {
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
+      window.clearInterval(manualTimer);
       window.clearTimeout(timeout);
       worker?.terminate();
       worker = null;
+      follow = false;
       pending = null;
       clearFrame(candidate);
       candidate = null;
@@ -64,7 +69,7 @@ export function useCameraGuidance(
         setHint(last => last?.step === step && last.position === "unavailable" && last.aligned === inFrame
           ? last : { step, aligned: inFrame, position: "unavailable", progress: 0 });
       }
-      timer = window.setInterval(manual, 400);
+      manualTimer = window.setInterval(manual, 400);
       manual();
     }
     function live() {
@@ -73,6 +78,7 @@ export function useCameraGuidance(
     }
     function sample() {
       if (disposed || !worker || !video) return;
+      timer = window.setTimeout(sample, 250);
       if (!live()) return reset();
       if (pending) {
         if (performance.now() - pending.sampled > maxGapMs) {
@@ -95,12 +101,11 @@ export function useCameraGuidance(
         // Check the exact still that will be passed to the shutter. Never
         // grab a different frame after waiting for the detector to respond.
         if (inFrame && hold.due(sampled)) candidate = captureReferenceFrame(video);
-        images = pixels(candidate ?? video);
-        const movement = step === "left" || step === "right";
+        images = pixels(candidate ?? video, follow);
         pending = { sampled, frame, aligned: inFrame };
         timeout = window.setTimeout(failed, 15000);
         worker.postMessage({
-          mode: "guide", step: movement ? "movement" : step,
+          mode: "guide", step: follow ? "follow" : movement ? "movement" : step,
           direction: movement ? step : undefined, images,
         }, images.map(image => image.data.buffer));
       } catch {
@@ -123,7 +128,17 @@ export function useCameraGuidance(
           const shot = pending;
           pending = null;
           if (!live()) return reset();
-          const progress = hold.observe(shot.sampled, performance.now(), shot.frame, shot.aligned && data === "ready");
+          // Each new step, retake or resumed tab has its own worker and
+          // must provide the starting selfie again before following motion.
+          follow = movement && data !== "recenter";
+          const now = performance.now();
+          // A phone taking 510ms to process a frame used to wait for the
+          // 750ms tick, missing the 600ms freshness window on every sample.
+          if (now - shot.sampled >= 250) {
+            window.clearTimeout(timer);
+            timer = window.setTimeout(sample, 0);
+          }
+          const progress = hold.observe(shot.sampled, now, shot.frame, shot.aligned && data === "ready");
           // A slow phone may recognize the pose but never receive fresh
           // samples fast enough. Offer manual capture instead of looping.
           stalled = data === "ready" && shot.aligned && progress === 0 ? stalled + 1 : 0;
@@ -144,7 +159,6 @@ export function useCameraGuidance(
         };
         current.onerror = () => { if (current === worker) failed(); };
       } catch { return failed(); }
-      timer = window.setInterval(sample, 250);
       sample();
     }
     function visibility() {

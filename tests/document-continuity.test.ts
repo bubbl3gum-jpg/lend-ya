@@ -21,7 +21,7 @@ test("camera guidance checks the document area across different layouts, sizes a
     image.src = src;
     await image.decode();
     // Keep helpers inside the evaluated page without bundler dependencies.
-    const { create, draw, heldFrame } = {
+    const { create, draw, heldFrame, frontCamera } = {
       create(w: number, h: number) {
         const canvas = document.createElement("canvas");
         canvas.width = w;
@@ -30,6 +30,34 @@ test("camera guidance checks the document area across different layouts, sizes a
         ctx.fillStyle = "#444";
         ctx.fillRect(0, 0, w, h);
         return ctx;
+      },
+      frontCamera(art: HTMLCanvasElement, glare: boolean) {
+        const { w, h } = layouts[1].held;
+        const ctx = create(w, h);
+        ctx.save();
+        ctx.translate(w * (glare ? 0.62 : 0.64), h * (glare ? 0.39 : 0.38));
+        ctx.rotate((glare ? -9 : -4) * Math.PI / 180);
+        const scale = glare ? 0.95 : 0.75;
+        ctx.scale(scale, scale);
+        if (glare) ctx.transform(0.94, 0.03, -0.09, 1, 0, 0);
+        ctx.filter = "brightness(83%) blur(0.5px)";
+        ctx.drawImage(art, -w / 2, -h / 2, w, h);
+        ctx.restore();
+        const shade = ctx.createLinearGradient(0, 0, w, h);
+        shade.addColorStop(0, "transparent");
+        shade.addColorStop(0.45, "rgba(0,0,0,0.24)");
+        shade.addColorStop(1, "rgba(0,0,0,0.04)");
+        ctx.fillStyle = shade;
+        ctx.fillRect(0, 0, w, h);
+        if (glare) {
+          const reflection = ctx.createLinearGradient(0, 0, w, h * 0.62);
+          reflection.addColorStop(0.23, "rgba(255,255,255,0)");
+          reflection.addColorStop(0.42, "rgba(255,255,255,0.6)");
+          reflection.addColorStop(0.57, "rgba(255,255,255,0)");
+          ctx.fillStyle = reflection;
+          ctx.fillRect(0, 0, w, h);
+        }
+        return ctx.canvas;
       },
       heldFrame(doc: HTMLCanvasElement, scale: number, degrees: number, dx: number, dy: number) {
         const { w, h } = student.held;
@@ -102,6 +130,19 @@ test("camera guidance checks the document area across different layouts, sizes a
         });
       }
     }
+    // The front camera sees a smaller, oblique card, unevenly lit by the
+    // phone. Keep the glare and off-center controls paired with a different layout.
+    const page = layouts[1];
+    const left = draw(page.card.w, page.card.h, false);
+    const right = draw(page.card.w, page.card.h, true);
+    const phone = [false, true].map(glare => {
+      const { w, h } = page.card;
+      const initial = create(w, h);
+      initial.translate(w / 2, h / 2);
+      initial.rotate((glare ? 3 : 2) * Math.PI / 180);
+      initial.drawImage(left, -w * 0.475, -h * 0.475, w * 0.95, h * 0.95);
+      return [left, right].map(art => documentInFrame(initial.canvas, frontCamera(art, glare)));
+    });
     // A horizontal student ID with the photo on the right. The camera crops
     // to the guide, so the outer edges disappear when the ID comes closer.
     const { w, h } = student.card;
@@ -139,12 +180,13 @@ test("camera guidance checks the document area across different layouts, sizes a
       changedLayout: documentInFrame(source, heldFrame(other, 1.22, -3, 0, 0.015)),
       partialPortrait: documentInFrame(source, heldFrame(portraitOnly.canvas, 1.22, -3, 0, 0.015)),
     };
-    return { outputs, handheld };
+    return { outputs, handheld, phone };
   }, {
     src: "data:image/png;base64," + fictional.toString("base64"),
     student: guides("student", false),
     layouts: [guides("national", false), guides("passport", false), guides("student", true)],
   });
+  assert.deepEqual(results.phone, [[true, false], [true, false]], "held card with a shift or reflected light");
   assert.equal(results.outputs.length, 6);
   for (const [index, observed] of results.outputs.entries()) {
     assert.deepEqual(observed, {

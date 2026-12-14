@@ -11,7 +11,13 @@ import { useCameraGuidance, type GuideSource } from "./use-camera-guidance";
 type Words = ReturnType<typeof comparisonText>;
 type Hint = ReturnType<typeof useCameraGuidance>;
 
-function instruction(t: Words, { step, position, aligned }: Hint) {
+// Inference and captures always use camera coordinates. Only the live preview,
+// guides and coaching directions switch to mirror coordinates.
+function previewBox(rect: FrameRect, mirrored: boolean): FrameRect {
+  return mirrored ? { ...rect, x: 800 - rect.x - rect.w } : rect;
+}
+
+function instruction(t: Words, { step, position, aligned }: Hint, mirrored: boolean) {
   const card = step === "card";
   if (position === "multiple") return card ? t["multiple-card"] : t["multiple-selfie"];
   if (position === "too-close") return t.tooClose;
@@ -21,7 +27,10 @@ function instruction(t: Words, { step, position, aligned }: Hint) {
   if (position === "missing") return card ? t.missingCard : t.missingFace;
   if (position === "center-left") return t.centerLeft;
   if (position === "center-right") return t.centerRight;
-  if (position === "move" && (step === "left" || step === "right")) return t[step];
+  if (position === "move" && (step === "left" || step === "right")) {
+    if (mirrored) return step === "left" ? t.leanLeft : t.leanRight;
+    return t[step];
+  }
   if (!aligned || position === "checking") return t.looking;
   return card ? t.takeCard : step === "selfie" ? t.takeSelfie : t.takeMove;
 }
@@ -37,7 +46,8 @@ function CameraGuide({ rect, label, good }: { rect: FrameRect; label: string; go
 }
 
 export function LivePracticeCamera({ shot, guide, action, onCapture, cancel, onInterrupt, checkFraming, pixels,
-  direction, idBox, busy, feedback, manualOnly, restart }: {
+  direction: rawDirection, idBox, busy, feedback, manualOnly, restart, mirrored }: {
+  mirrored: boolean;
   shot: "card" | "selfie";
   guide: string;
   action: string;
@@ -63,11 +73,19 @@ export function LivePracticeCamera({ shot, guide, action, onCapture, cancel, onI
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<ReturnType<typeof cameraFailureKind> | "captureFailed" | null>(null);
   const inFlight = useRef(false);
-  const hint = useCameraGuidance(preview, ready && !saving && !busy && !manualOnly && !error, direction ?? shot, checkFraming, pixels,
+  const rawHint = useCameraGuidance(preview, ready && !saving && !busy && !manualOnly && !error, rawDirection ?? shot, checkFraming, pixels,
     (step, frame) => {
-      if (manualOnly || error || step !== (direction ?? shot)) clearFrame(frame);
+      if (manualOnly || error || step !== (rawDirection ?? shot)) clearFrame(frame);
       else void capture(frame);
     });
+  const direction = !rawDirection || !mirrored ? rawDirection : rawDirection === "left" ? "right" : "left";
+  const hint: Hint = mirrored ? {
+    ...rawHint,
+    step: direction ?? shot,
+    position: rawHint.position === "center-left" ? "center-right" :
+      rawHint.position === "center-right" ? "center-left" : rawHint.position,
+  } : rawHint;
+  const faceBox = previewBox(faceRect, mirrored);
   const positioned = hint.position === "ready";
   // Further movement cannot repair a missing or off-center starting selfie.
   const needsRestart = !!direction && hint.position === "recenter";
@@ -158,16 +176,17 @@ export function LivePracticeCamera({ shot, guide, action, onCapture, cancel, onI
 
   return <div className="grid min-w-0 items-start gap-4 @min-[42rem]:grid-cols-[minmax(0,1.85fr)_minmax(15rem,1fr)] @min-[42rem]:gap-6">
     <div className={error && !ready ? "hidden" : "relative mx-auto aspect-[4/3] w-full max-w-[min(100%,70vh)] overflow-hidden rounded-xl bg-black"}>
-      <video ref={preview} muted playsInline aria-label={t.camera} className="block size-full transform-none scale-none object-cover" />
-      <CameraGuide rect={idBox} label={shot === "card" ? hints.card : hints.held}
+      <video ref={preview} muted playsInline aria-label={t.camera} className="block size-full transform-none scale-none object-cover"
+        style={mirrored ? { transform: "scaleX(-1)" } : undefined} />
+      <CameraGuide rect={previewBox(idBox, mirrored)} label={shot === "card" ? hints.card : hints.held}
         good={!!hint.aligned && (shot !== "card" || positioned)} />
-      {shot === "selfie" && <CameraGuide rect={faceRect} label={hints.person} good={positioned} />}
+      {shot === "selfie" && <CameraGuide rect={faceBox} label={hints.person} good={positioned} />}
       {linedUp && <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[2.5%] max-h-2 bg-black/60">
         <div className="h-full bg-emerald-300 motion-safe:transition-[width] motion-safe:duration-200"
           style={{ width: hint.progress * 100 + "%" }} />
       </div>}
       {direction && !busy && !needsRestart && <span aria-hidden="true"
-        style={{ left: (faceRect.x + faceRect.w / 2) / 8 + "%" }}
+        style={{ left: (faceBox.x + faceBox.w / 2) / 8 + "%" }}
         className="absolute bottom-[3%] flex h-[10%] max-h-12 -translate-x-1/2 items-center justify-center rounded-full bg-black/85 px-5 text-xl leading-none font-bold text-white sm:text-2xl">
         {linedUp ? "✓" : direction === "left" ? "←" : "→"}
       </span>}
@@ -185,7 +204,7 @@ export function LivePracticeCamera({ shot, guide, action, onCapture, cancel, onI
               {shot === "selfie" && hint.aligned && <span className="text-brand">{hints.aligned} · </span>}
               {title}
             </p>
-            {!checking && <p>{instruction(hints, hint)}</p>}
+            {!checking && <p>{instruction(hints, hint, mirrored)}</p>}
           </div>)}
       {feedback && <p className="text-sm font-medium text-danger" role="alert">{feedback}</p>}
       {ready && needsRestart && <button type="button" className="action-primary" onClick={restart}>{hints.restart}</button>}

@@ -163,17 +163,25 @@ function moved(a, b, direction) {
 }
 
 // Only position feedback. A well-framed face may still fail the actual comparison.
-export async function guide({ step, images, direction }, detector, ort) {
+export async function guide({ step, images, direction }, detector, ort, anchor = {}) {
   for (const image of images) {
     if (!(image instanceof ImageData) || image.width !== detectorSize || image.height !== detectorSize)
       return "unavailable";
   }
-  const initial = await detect(images[0], detector, ort);
-  if (step === "movement" && (initial.issue || !centered(initial))) return "recenter";
-  const current = step === "movement" ? await detect(images[1], detector, ort) : initial;
+  // A movement preview worker lasts for just one pose. Reuse only its
+  // horizontal starting position, never an image or facial descriptor.
+  if (step === "follow" && (anchor.direction !== direction || !Number.isFinite(anchor.center)))
+    return "unavailable";
+  if (step === "movement") {
+    const initial = await detect(images[0], detector, ort);
+    if (initial.issue || !centered(initial)) return "recenter";
+    anchor.center = initial.center;
+    anchor.direction = direction;
+  }
+  const current = await detect(images.at(-1), detector, ort);
   if (current.issue) return current.issue === "multiple" ? "multiple" : "missing";
   if (step === "card") return oversizedPortrait(current) ? "too-close" : "ready";
-  if (step === "movement") return moved(initial, current, direction) ? "ready" : "move";
+  if (step === "movement" || step === "follow") return moved(anchor, current, direction) ? "ready" : "move";
   if (centered(current)) return "ready";
   return current.center > 0.5 ? "center-left" : "center-right";
 }

@@ -60,6 +60,7 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
   const [stage, setStage] = useState<Stage>("idle");
   const [consent, setConsent] = useState(false);
   const [kind, setKind] = useState<PhotoDocument | null>(null);
+  const [mirrorSelfie, setMirrorSelfie] = useState(true);
   const [vertical, setVertical] = useState(false);
   const boxes = guides(kind ?? "national", vertical);
   const [direction, setDirection] = useState<Direction | null>(null);
@@ -115,9 +116,9 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
     return aligned;
   }, [kind, vertical, stage]);
 
-  const previewPixels = useCallback((video: HTMLVideoElement | HTMLCanvasElement) => {
+  const previewPixels = useCallback((video: HTMLVideoElement | HTMLCanvasElement, follow: boolean) => {
     if (stage === "card" && kind) return [portraitPixels(video, guides(kind, vertical).card)];
-    if (!direction || !center.current) return [portraitPixels(video, faceRect)];
+    if (!direction || !center.current || follow) return [portraitPixels(video, faceRect)];
     const before = portraitPixels(center.current, faceRect);
     try { return [before, portraitPixels(video, faceRect)]; }
     catch (error) { releasePixels(before); throw error; }
@@ -244,7 +245,13 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
             <span aria-hidden="true">{index + 1 < step ? "✓" : index + 1} </span>{label}
           </li>)}
       </ol>}
-    <h2 id="face-check-title" className="section-title" aria-live="polite">{title}</h2>
+    <div className="flex flex-wrap items-center justify-between gap-x-4">
+      <h2 id="face-check-title" className="section-title" aria-live="polite">{title}</h2>
+      {stage === "selfie" && <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold">
+        <input type="checkbox" checked={mirrorSelfie} onChange={e => setMirrorSelfie(e.target.checked)} />
+        {t.mirror}
+      </label>}
+    </div>
     {stage === "idle" && <>
       <p>{t.intro}</p>
       <p className="text-sm text-[var(--muted-ink)]">{t.limits}</p>
@@ -290,11 +297,11 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
       </div>
     </>}
     {usingCamera && <div data-direction={direction ?? undefined}>
-      <LivePracticeCamera key={stage} shot={stage} onInterrupt={interrupt} cancel={cancelCapture} onCapture={capture}
+      <LivePracticeCamera key={stage} shot={stage} mirrored={stage === "selfie" && mirrorSelfie} onInterrupt={interrupt} cancel={cancelCapture} onCapture={capture}
         direction={direction} idBox={stage === "card" ? boxes.card : boxes.held}
         checkFraming={checkFraming} pixels={previewPixels} restart={() => beginCapture("selfie")}
         busy={busy && t[busy]} feedback={feedback && t[feedback]} manualOnly={feedback === "unavailable"}
-        guide={stage === "card" ? (kind === "passport" ? t.passportGuide : t.cardGuide) : direction ? t.moveGuide : t.selfieGuide}
+        guide={stage === "card" ? (kind === "passport" ? t.passportGuide : t.cardGuide) : direction ? t.moveGuide : mirrorSelfie ? t.mirroredSelfie : t.selfieGuide}
         action={stage === "card" ? t.cardTake : direction ? t.move : t.neutral} />
     </div>}
     {stage === "review" && <>
