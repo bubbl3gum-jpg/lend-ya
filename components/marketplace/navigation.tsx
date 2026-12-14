@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { InstallEntry } from "./install-entry";
 import { useLocale } from "@/components/i18n/locale";
 import { usePathname } from "next/navigation";
 import { marketplaceLinks } from "@/lib/marketplace/navigation";
@@ -24,7 +25,7 @@ export function MarketplaceNavigation({ inboxUserId }: { inboxUserId: number | n
           navigationLabel="nav.marketplace"
           closeLabel="nav.closeMarket"
           links={menuLinks}
-          actions={<a className="install-entry mt-4" href="/install">{t("install.link")}</a>}
+          actions={<InstallEntry menu />}
         />
       </div>
       <nav

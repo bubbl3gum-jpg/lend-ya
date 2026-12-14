@@ -16,9 +16,13 @@ test("USD display retains zero, fractional and DECIMAL(12,2) maximum values in e
   }
 });
 test("exact locales, complete typed catalogues and matching interpolation contracts", () => {
-  assert.equal(Object.keys(en).length, 442);
+  assert.equal(Object.keys(en).length, 457);
   assert.equal(message("en", "install.link"), "Install Hustlen’");
   assert.equal(message("zh-TW", "install.link"), "安裝 Hustlen’");
+  assert.equal(message("en", "install.iphone"), "Install on iPhone");
+  assert.equal(message("zh-TW", "install.iphone"), "在 iPhone 上安裝");
+  assert.match(message("en", "install.homeHint"), /Edit Actions/);
+  assert.match(message("zh-TW", "install.homeHint"), /編輯動作/);
   assert.match(message("zh-TW", "install.apple2"), /加入主畫面/);
   assert.match(message("en", "install.android2"), /Add to Home screen/);
   assert.equal(en["nav.messages"], "Inbox");

@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { InstallEntry } from "./install-entry";
 import Image from "next/image";
 import { DiscoveryLink } from "@/components/heritage/experience";
 import { useLocale } from "@/components/i18n/locale";
@@ -118,10 +119,7 @@ export function MarketplaceHomeView({
         <Link className="text-brand underline" href="/listings/new">
           {t("home.share")}
         </Link>
-        <a className="install-entry" href="/install">
-          <Image src="/icons/hustlen-180.png" alt="" width={32} height={32} className="rounded-lg" />
-          {t("install.link")}
-        </a>
+        <InstallEntry />
       </div>
     </main>
   );

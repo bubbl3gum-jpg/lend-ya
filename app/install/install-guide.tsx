@@ -2,8 +2,10 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { HeaderPreferences } from "@/components/heritage/experience";
+import { useInstallMode } from "@/components/marketplace/install-entry";
+import { IPhoneGuide } from "./iphone-guide";
 import { useLocale } from "@/components/i18n/locale";
 
 type InstallEvent = Event & {
@@ -11,25 +13,11 @@ type InstallEvent = Event & {
 };
 type Device = "android" | "apple";
 
-function watchMode(update: () => void) {
-  const mode = matchMedia("(display-mode: standalone)");
-  mode.addEventListener("change", update);
-  return () => mode.removeEventListener("change", update);
-}
-
-function deviceMode() {
-  const nav = navigator as Navigator & { standalone?: boolean };
-  if (nav.standalone || matchMedia("(display-mode: standalone)").matches) return "standalone";
-  if (/iPhone|iPad|iPod/.test(nav.userAgent) ||
-      (nav.platform === "MacIntel" && nav.maxTouchPoints > 1)) return "apple";
-  return /Android/.test(nav.userAgent) ? "android" : "desktop";
-}
-
 export function InstallGuide({ qr }: { qr: string | null }) {
   const { t, locale } = useLocale();
-  const mode = useSyncExternalStore(watchMode, deviceMode, () => "desktop");
+  const mode = useInstallMode();
   const [choice, choose] = useState<Device | null>(null);
-  const device = choice ?? (mode === "apple" ? "apple" : "android");
+  const device = choice ?? "android";
   const [offer, setOffer] = useState<InstallEvent | null>(null);
   const [result, setResult] = useState<"accepted" | "manual" | "installed" | null>(null);
 
@@ -63,7 +51,12 @@ export function InstallGuide({ qr }: { qr: string | null }) {
     setResult(previous => previous === "installed" ? previous : outcome);
   }
 
-  const installed = mode === "standalone" || result === "installed";
+  useEffect(() => {
+    // Some iOS versions save the current page instead of the manifest start URL.
+    if (mode === "apple-standalone") window.location.replace("/");
+  }, [mode]);
+
+  const installed = mode === "standalone" || mode === "apple-standalone" || result === "installed";
   return (
     <div lang={locale} className="mx-auto w-[min(100%-2rem,46rem)] pb-10">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line py-4">
@@ -84,42 +77,48 @@ export function InstallGuide({ qr }: { qr: string | null }) {
         ) : (
           <>
             <p className="mt-5 max-w-xl text-muted">{t("install.subtitle")}</p>
-            {offer && mode !== "desktop" && (
-              <button type="button" className="action-primary mt-4 w-full" onClick={install}>
-                {t("install.prompt")}
-              </button>
-            )}
-            {result && <p className="mt-3 text-brand" role="status">
-              {t(result === "accepted" ? "install.accepted" : "install.manual")}
-            </p>}
-            <div className="surface my-6 flex flex-wrap items-center gap-6">
-              <div className="min-w-0 flex-[1_1_18rem]">
-                <div className="flex rounded-full bg-wash p-1" role="group" aria-label={t("install.device")}>
-                  {(["android", "apple"] as const).map(id => (
-                    <button key={id} type="button" aria-pressed={id === device}
-                      className="min-h-11 flex-1 rounded-full px-2 font-medium aria-pressed:bg-action aria-pressed:text-white"
-                      onClick={() => choose(id)}>
-                      {id === "apple" ? "iPhone" : "Android"}
-                    </button>
-                  ))}
+            {mode === "iphone" || mode === "ipad" ? (
+              <IPhoneGuide ipad={mode === "ipad"} />
+            ) : (
+              <>
+                {offer && mode !== "desktop" && (
+                  <button type="button" className="action-primary mt-4 w-full" onClick={install}>
+                    {t("install.prompt")}
+                  </button>
+                )}
+                {result && <p className="mt-3 text-brand" role="status">
+                  {t(result === "accepted" ? "install.accepted" : "install.manual")}
+                </p>}
+                <div className="surface my-6 flex flex-wrap items-center gap-6">
+                  <div className="min-w-0 flex-[1_1_18rem]">
+                    <div className="flex rounded-full bg-wash p-1" role="group" aria-label={t("install.device")}>
+                      {(["android", "apple"] as const).map(id => (
+                        <button key={id} type="button" aria-pressed={id === device}
+                          className="min-h-11 flex-1 rounded-full px-2 font-medium aria-pressed:bg-action aria-pressed:text-white"
+                          onClick={() => choose(id)}>
+                          {id === "apple" ? "iPhone" : "Android"}
+                        </button>
+                      ))}
+                    </div>
+                    <ol className="mt-5 grid gap-4" aria-live="polite">
+                      {([1, 2, 3] as const).map(n => (
+                        <li className="flex items-start gap-3" key={n}>
+                          <span aria-hidden="true" className="grid size-7 shrink-0 place-content-center rounded-full bg-wash text-sm font-semibold text-brand">{n}</span>
+                          <span>{t(`install.${device}${n}`)}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                  {qr && mode === "desktop" && (
+                    <figure className="mx-auto hidden w-48 text-center sm:block">
+                      <Image src={qr} alt="" width={192} height={192} unoptimized className="rounded-xl" />
+                      <figcaption className="mt-2 text-sm font-medium text-brand">{t("install.qr")}</figcaption>
+                    </figure>
+                  )}
                 </div>
-                <ol className="mt-5 grid gap-4" aria-live="polite">
-                  {([1, 2, 3] as const).map(n => (
-                    <li className="flex items-start gap-3" key={n}>
-                      <span aria-hidden="true" className="grid size-7 shrink-0 place-content-center rounded-full bg-wash text-sm font-semibold text-brand">{n}</span>
-                      <span>{t(`install.${device}${n}`)}</span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-              {qr && mode === "desktop" && (
-                <figure className="mx-auto hidden w-48 text-center sm:block">
-                  <Image src={qr} alt="" width={192} height={192} unoptimized className="rounded-xl" />
-                  <figcaption className="mt-2 text-sm font-medium text-brand">{t("install.qr")}</figcaption>
-                </figure>
-              )}
-            </div>
-            <p className="text-sm text-muted">{t("install.fallback")}</p>
+                <p className="text-sm text-muted">{t("install.fallback")}</p>
+              </>
+            )}
             {qr && <p className="mt-3 text-sm text-muted">{t("install.private")}</p>}
           </>
         )}
