@@ -89,13 +89,17 @@ export async function retainedCaptures(page: Page) {
 
 type Portrait = "a-front" | "a-selfie" | "a-left" | "a-right" | "b-front";
 
-export async function paintCameraFrame(page: Page, kind: PhotoDocument, card: Portrait, person?: Portrait) {
+export async function paintCameraFrame(
+  page: Page, kind: PhotoDocument, card: Portrait, person?: Portrait, horizontalStudent = false,
+) {
   const load = async (name: Portrait) => "data:image/png;base64," + (await readFile(
     path.join("tests", "fixtures", "face-practice", name + ".png"),
   )).toString("base64");
   const sources = [await load(card)];
   if (person) sources.push(await load(person));
-  await page.evaluate(async ({ urls, kind, boxes }) => {
+  const vertical = kind === "student" && !horizontalStudent;
+  const moving = person === "a-left" || person === "a-right";
+  await page.evaluate(async ({ urls, kind, boxes, vertical, moving }) => {
     const [portrait, selfie] = await Promise.all(urls.map(async src => {
       const img = new Image();
       img.src = src;
@@ -110,8 +114,8 @@ export async function paintCameraFrame(page: Page, kind: PhotoDocument, card: Po
     const ctx = doc.getContext("2d")!;
     ctx.fillStyle = "#e6e9df";
     ctx.fillRect(0, 0, w, h);
-    const right = kind === "arc" || kind === "national";
-    const vertical = kind === "student";
+    const handheld = kind === "student" && !vertical;
+    const right = kind === "arc" || kind === "national" || handheld;
     const edge = Math.round(Math.min(w, h) * (vertical ? 0.67 : 0.59));
     ctx.drawImage(portrait, vertical ? (w-edge)/2 : right ? w*0.94-edge : w*0.06,
       vertical ? 38 : (h-edge)/2, edge, edge);
@@ -125,8 +129,20 @@ export async function paintCameraFrame(page: Page, kind: PhotoDocument, card: Po
     frame.fillRect(0, 0, 800, 600);
     if (selfie) frame.drawImage(selfie, 24, 80, 390, 390);
     const rect = selfie ? boxes.held : boxes.card;
-    frame.drawImage(doc, rect.x, rect.y, rect.w, rect.h);
-  }, { urls: sources, kind, boxes: guides(kind, kind === "student") });
+    if (selfie && handheld) {
+      // A hand-held ID extends just beyond the camera's right edge, with the
+      // portrait still in view. Let it shift a little during the head turn.
+      const scale = moving ? 1.18 : 1.2;
+      frame.save();
+      frame.translate(rect.x + rect.w / 2 + (moving ? -2 : 0), rect.y + rect.h / 2 + (moving ? 5 : 2));
+      frame.rotate((moving ? -2 : -3) * Math.PI / 180);
+      frame.scale(scale, scale);
+      frame.drawImage(doc, -rect.w / 2, -rect.h / 2, rect.w, rect.h);
+      frame.restore();
+    } else {
+      frame.drawImage(doc, rect.x, rect.y, rect.w, rect.h);
+    }
+  }, { urls: sources, kind, boxes: guides(kind, vertical), vertical, moving });
   await presentFrame(page);
 }
 

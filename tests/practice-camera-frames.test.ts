@@ -30,6 +30,15 @@ test("the portrait crops match the unmirrored guide on landscape and portrait ca
       }
       const shot = frames.captureReferenceFrame(sensor as unknown as HTMLVideoElement);
       const colors = guides.map(box => {
+        const live = frames.cropFrame(sensor as unknown as HTMLVideoElement, box);
+        const captured = frames.cropFrame(shot, box);
+        for (const [x, y] of [[4, 4], [box.w - 5, box.h - 5]]) {
+          const previewPixel = live.getContext("2d")!.getImageData(x, y, 1, 1).data;
+          const capturePixel = captured.getContext("2d")!.getImageData(x, y, 1, 1).data;
+          if (previewPixel.toString() !== capturePixel.toString()) throw Error("Preview and capture disagree");
+        }
+        frames.clearFrame(live);
+        frames.clearFrame(captured);
         const { data, width } = frames.portraitPixels(shot, box);
         // Read an inset near each outer edge, so a center-only hit cannot pass.
         // Leave four source pixels clear of the antialiased guide boundary.

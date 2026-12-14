@@ -34,11 +34,13 @@ function PhotoPreview({ frame, label }: { frame: RefObject<HTMLCanvasElement | n
   return <figure className="min-w-0"><canvas ref={dest} aria-label={label} role="img" className="w-full rounded-lg" />
     <figcaption>{label}</figcaption></figure>;
 }
-function inFrame(first: HTMLCanvasElement, held: HTMLCanvasElement | null, boxes: ReturnType<typeof guides>) {
+function inFrame(first: HTMLCanvasElement, held: HTMLCanvasElement | HTMLVideoElement | null, boxes: ReturnType<typeof guides>) {
   const original = cropFrame(first, boxes.card);
-  const second = held ? cropFrame(held, boxes.held) : undefined;
-  try { return documentInFrame(original, second); }
-  finally { clearFrame(original); clearFrame(second ?? null); }
+  let second: HTMLCanvasElement | undefined;
+  try {
+    if (held) second = cropFrame(held, boxes.held);
+    return documentInFrame(original, second);
+  } finally { clearFrame(original); clearFrame(second ?? null); }
 }
 function releasePixels(pixels: ImageData) {
   // A worker may already have taken ownership of the underlying buffer.
@@ -104,6 +106,13 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
     window.addEventListener("pagehide", exit);
     return () => { window.removeEventListener("pagehide", exit); clearCaptures(); };
   }, [leave, clearCaptures]);
+
+  // The hint never authorizes a capture. Recheck the actual frames on every click.
+  const checkFraming = useCallback((video: HTMLVideoElement) => {
+    const aligned = !!card.current && !!kind && inFrame(card.current, video, guides(kind, vertical));
+    if (aligned) setFeedback(previous => previous === "sameCardRetry" ? null : previous);
+    return aligned;
+  }, [kind, vertical]);
 
   function beginCapture(next: "card" | "selfie") {
     interrupt();
@@ -262,6 +271,8 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
     </>}
     {(stage === "card" || stage === "selfie") && <div data-direction={direction ?? undefined}>
       <LivePracticeCamera key={stage} shot={stage} onInterrupt={interrupt} cancel={cancelCapture} onCapture={capture}
+        checkFraming={stage === "selfie" ? checkFraming : undefined}
+        showHint={!feedback && !busy}
         guide={stage === "card" ? (kind === "passport" ? t.passportGuide : t.cardGuide) : direction ? t[direction] : t.selfieGuide}
         action={stage === "card" ? t.cardTake : direction ? t.move : t.neutral}>
         {stage === "card" ? <CameraGuide rect={boxes.card} label={t.card} /> :

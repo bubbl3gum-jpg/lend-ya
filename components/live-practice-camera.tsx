@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocale } from "@/components/i18n/locale";
+import { comparisonText } from "@/lib/i18n/face-comparison";
 import { practiceText } from "@/lib/i18n/identity-practice";
 import { cameraFailureKind } from "@/lib/still-camera";
 
-export function LivePracticeCamera({ shot, guide, action, children, onCapture, cancel, onInterrupt }: {
+export function LivePracticeCamera({ shot, guide, action, children, onCapture, cancel, onInterrupt, checkFraming, showHint }: {
   shot: "card" | "selfie";
   guide: string;
   action: string;
@@ -13,14 +14,18 @@ export function LivePracticeCamera({ shot, guide, action, children, onCapture, c
   onCapture: (video: HTMLVideoElement, active: () => boolean) => void | Promise<void>;
   cancel: () => void;
   onInterrupt?: () => void;
+  checkFraming?: (video: HTMLVideoElement) => boolean;
+  showHint: boolean;
 }) {
   const { locale } = useLocale();
   const t = practiceText(locale);
+  const hints = comparisonText(locale);
   const preview = useRef<HTMLVideoElement>(null);
   const generation = useRef(0);
   const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [aligned, setAligned] = useState<boolean | null>(null);
   const [error, setError] = useState<ReturnType<typeof cameraFailureKind> | "captureFailed" | null>(null);
 
   useEffect(() => {
@@ -77,6 +82,22 @@ export function LivePracticeCamera({ shot, guide, action, children, onCapture, c
     };
   }, [shot, attempt, onInterrupt]);
 
+  useEffect(() => {
+    if (!ready || saving || !checkFraming) return;
+    const video = preview.current!;
+    const current = generation.current;
+    const timer = window.setInterval(() => {
+      if (document.hidden || generation.current !== current || video.readyState < video.HAVE_CURRENT_DATA) return;
+      try {
+        setAligned(checkFraming(video));
+      } catch {
+        // A frame can become unavailable during a camera interruption.
+        setAligned(null);
+      }
+    }, 350);
+    return () => window.clearInterval(timer);
+  }, [ready, saving, checkFraming]);
+
   async function capture() {
     if (!ready || saving || !preview.current) return;
     const current = generation.current;
@@ -98,6 +119,10 @@ export function LivePracticeCamera({ shot, guide, action, children, onCapture, c
         className={children ? "block size-full object-cover" : "max-h-80 w-full rounded-xl bg-black object-contain"} />
       {children}
     </div>
+    {checkFraming && ready && showHint && !error &&
+      <p role="status" className={aligned ? "font-semibold text-brand" : "text-[var(--muted-ink)]"}>
+        {aligned === null ? hints.aligning : aligned ? hints.aligned : hints.adjust}
+      </p>}
     {error && <p role="alert" className="text-danger">{t[error]}</p>}
     {!ready && !error && <p role="status">{t.opening}</p>}
     <div className="flex flex-wrap gap-2">
@@ -105,6 +130,7 @@ export function LivePracticeCamera({ shot, guide, action, children, onCapture, c
         ? <button type="button" className="action-primary" onClick={capture} disabled={saving}>{action}</button>
         : error && <button type="button" className="action-primary" onClick={() => {
           setError(null);
+          setAligned(null);
           setSaving(false);
           setAttempt(value => value + 1);
         }}>{t.retry}</button>}

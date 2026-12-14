@@ -46,16 +46,31 @@ function describe(frame: HTMLCanvasElement, light: Float32Array, detail: Float32
   }
 }
 
-// Zero-mean normalized cross-correlation tolerates changes in exposure. Compare
-// the inner area to avoid mistaking similar surrounding backgrounds for a match.
-function correlation(a: Float32Array, b: Float32Array, dx: number, dy: number, scale: number) {
+// Sample between grid cells so a slight shift or tilt doesn't move a narrow
+// row of text into a different cell. Coordinates are already bounds checked.
+function sample(grid: Float32Array, x: number, y: number) {
+  const col = Math.floor(x), row = Math.floor(y);
+  const i = row * side + col, fx = x - col, fy = y - row;
+  return (grid[i] * (1 - fx) + grid[i + 1] * fx) * (1 - fy)
+    + (grid[i + side] * (1 - fx) + grid[i + side + 1] * fx) * fy;
+}
+
+// Zero-mean normalized cross-correlation tolerates changes in exposure.
+// Compare both brightness and texture at the same alignment. Rotate in
+// document pixels, accounting for the rectangular guide's width and height.
+function correlation(a: Float32Array, b: Float32Array, dx: number, dy: number,
+  cosine: number, sine: number, aspect: number) {
   let aa = 0, bb = 0, ab = 0, sumA = 0, sumB = 0, n = 0;
   const center = (side - 1) / 2;
-  for (let y = 3; y < side - 3; y++) {
-    const row = Math.round(center + (y - center) * scale) + dy;
-    for (let x = 3; x < side - 3; x++) {
-      const col = Math.round(center + (x - center) * scale) + dx;
-      const p = a[y * side + x], q = b[row * side + col];
+  const inset = 3;
+  for (let y = inset; y < side - inset; y++) {
+    const rowX = center + dx - (y - center) * sine / aspect;
+    const rowY = center + dy + (y - center) * cosine;
+    for (let x = inset; x < side - inset; x++) {
+      const col = rowX + (x - center) * cosine;
+      const row = rowY + (x - center) * sine * aspect;
+      if (col < 0 || row < 0 || col >= side - 1 || row >= side - 1) continue;
+      const p = a[y * side + x], q = sample(b, col, row);
       sumA += p;
       sumB += q;
       aa += p * p;
@@ -64,9 +79,13 @@ function correlation(a: Float32Array, b: Float32Array, dx: number, dy: number, s
       n++;
     }
   }
+  // Permit a clipped edge, but never score a tiny matching patch.
+  if (n < (side - 2 * inset) ** 2 * 0.75) return 0;
   const norm = Math.sqrt((aa - sumA * sumA / n) * (bb - sumB * sumB / n));
   return norm > 0 ? (ab - sumA * sumB / n) / norm : 0;
 }
+
+const offsets = [0, -1, 1, -2, 2, -3, 3];
 
 /** Inputs are upright, tightly cropped guide regions. Retains neither frame. */
 export function documentInFrame(first: HTMLCanvasElement, held?: HTMLCanvasElement): boolean {
@@ -78,14 +97,20 @@ export function documentInFrame(first: HTMLCanvasElement, held?: HTMLCanvasEleme
     if (!describe(held, heldLight, heldDetail)) return false;
     if (Math.abs((first.width * held.height) / (first.height * held.width) - 1) > 0.05) return false;
 
-    // Both guides show the whole document. Allow a small change in distance
-    // and translation, but do not search for an isolated matching portrait.
-    for (const scale of [1, 0.9, 1.1]) {
-      for (let dx = -2; dx <= 2; dx++) {
-        for (let dy = -2; dy <= 2; dy++) {
-          const tone = correlation(light, heldLight, dx, dy, scale);
-          const texture = correlation(detail, heldDetail, dx, dy, scale);
-          if (tone >= 0.45 && (tone + texture) / 2 >= 0.5) return true;
+    // The first photo can have a margin while the ID held beside a face
+    // extends beyond its guide. Try the usual positions before wider ones.
+    const aspect = first.width / first.height;
+    for (const degrees of [0, -4, 4, -8, 8]) {
+      const angle = degrees * Math.PI / 180;
+      for (const scale of [1, 1.1, 0.9, 1.2, 0.8, 1.3, 1.4]) {
+        const cosine = scale * Math.cos(angle), sine = scale * Math.sin(angle);
+        for (const dx of offsets) {
+          for (const dy of offsets) {
+            const tone = correlation(light, heldLight, dx, dy, cosine, sine, aspect);
+            if (tone < 0.45) continue;
+            const texture = correlation(detail, heldDetail, dx, dy, cosine, sine, aspect);
+            if ((tone + texture) / 2 >= 0.5) return true;
+          }
         }
       }
     }

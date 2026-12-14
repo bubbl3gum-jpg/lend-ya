@@ -118,13 +118,17 @@ for (const onboarding of [false, true]) test(onboarding
     assert.deepEqual(await panel.getByRole("alert").allTextContents(), [], kind + " camera result");
     await expect(button(next)).toBeVisible();
   };
-  const begin = async (kind: PhotoDocument) => {
+  const begin = async (kind: PhotoDocument, horizontalStudent = false) => {
     await start.click();
     await expect(panel.getByRole("radio")).toHaveCount(4);
     await expect(panel.getByText(/sample|template|print|QR code/i)).toHaveCount(0);
     await expect(button("Open camera")).toBeDisabled();
     await panel.locator('input[value="' + kind + '"]').check();
-    if (kind === "student") await panel.getByLabel("My student ID is vertical").check();
+    if (kind === "student") {
+      const vertical = panel.getByLabel("My student ID is vertical");
+      if (horizontalStudent) await expect(vertical).not.toBeChecked();
+      else await vertical.check();
+    }
     await expect(button("Open camera")).toBeDisabled();
     await panel.getByLabel(/I agree/).check();
     return kind;
@@ -141,25 +145,31 @@ for (const onboarding of [false, true]) test(onboarding
   await noCaptures();
 
   const outcomes = onboarding ? ["interrupted", "unavailable", "different", "same"] :
-    ["interrupted", "unavailable", "different", "passport", "same"];
+    ["interrupted", "unavailable", "different", "passport", "handheld-student", "same"];
   for (const outcome of outcomes) {
     t.diagnostic("Camera case " + outcome);
     assert.equal(acknowledgements, 0);
     assert.equal(await finished(), onboarding ? false : undefined);
+    const horizontalStudent = outcome === "handheld-student";
     const card = await begin(outcome === "interrupted" ? "national" : outcome === "unavailable" ? "arc" :
-      outcome === "different" || outcome === "passport" ? "passport" : onboarding ? "student" : "national");
+      outcome === "different" || outcome === "passport" ? "passport" :
+      onboarding || horizontalStudent ? "student" : "national", horizontalStudent);
     const portrait = outcome === "different" ? "b-front" : "a-front";
-    await paintCameraFrame(page, card, portrait);
+    const paint = (person?: "a-selfie" | "a-left" | "a-right") =>
+      paintCameraFrame(page, card, portrait, person, horizontalStudent);
+    await paint();
     await button("Open camera").click();
     await expect(button("Take ID photo")).toBeEnabled();
     await presentFrame(page);
     await button("Take ID photo").click();
     await modelResult("Open selfie camera", card);
-    await paintCameraFrame(page, card, portrait, "a-selfie");
+    await paint("a-selfie");
     modelUnavailable = outcome === "unavailable";
     await button("Open selfie camera").click();
     await expect(button("Start movement challenge")).toBeEnabled();
     await presentFrame(page);
+    const aligned = panel.getByRole("status").filter({ hasText: /ID lined up/ });
+    await expect(aligned).toBeVisible();
     if (outcome === "interrupted") {
       await page.evaluate(() => {
         const ctx = window.portraitTestCamera.canvas.getContext("2d")!;
@@ -167,11 +177,14 @@ for (const onboarding of [false, true]) test(onboarding
         ctx.fillRect(429, 190, 350, 220);
       });
       await presentFrame(page);
+      await expect(panel.getByRole("status")).toContainText(/move it back/i);
       await button("Start movement challenge").click();
       await expect(panel.getByRole("alert")).toContainText(/match the held ID/i);
       await expect(button("Capture movement")).toHaveCount(0);
       assert.deepEqual(await account(), before);
-      await paintCameraFrame(page, card, portrait, "a-selfie");
+      await paint("a-selfie");
+      await expect(aligned).toBeVisible();
+      await expect(panel.getByRole("alert")).toHaveCount(0);
     }
     await button("Start movement challenge").click();
     if (outcome === "interrupted") {
@@ -200,7 +213,8 @@ for (const onboarding of [false, true]) test(onboarding
     await expect(challenge).toBeVisible();
     const direction = await challenge.getAttribute("data-direction");
     assert(["left", "right"].includes(direction ?? ""), "visible movement challenge has a supported direction");
-    await paintCameraFrame(page, card, portrait, direction === "left" ? "a-left" : "a-right");
+    await paint(direction === "left" ? "a-left" : "a-right");
+    if (horizontalStudent) await panel.screenshot({ path: path.join(workspace.dir, "handheld-student.png") });
     if (outcome === "same") {
       // Only the generated character and fictional document appear here.
       await panel.screenshot({ path: path.join(workspace.dir, "movement.png") });
@@ -224,7 +238,7 @@ for (const onboarding of [false, true]) test(onboarding
       await button("Cancel camera").click();
       await expect(panel.getByRole("img")).toHaveCount(2);
       await button("Retake ID photo").click();
-      await paintCameraFrame(page, card, portrait);
+      await paint();
       await button("Take ID photo").click();
       await modelResult("Compare faces", card);
       await expect(panel.getByRole("img")).toHaveCount(2);
@@ -237,7 +251,7 @@ for (const onboarding of [false, true]) test(onboarding
       await button("Exit comparison").click();
     } else {
       await expect(panel.getByRole("heading", { name: "Faces matched" })).toBeVisible({ timeout: 60000 });
-      if (outcome === "passport") assert.equal(acknowledgements, 0);
+      if (outcome === "passport" || horizontalStudent) assert.equal(acknowledgements, 0);
     }
     await noCaptures();
   }

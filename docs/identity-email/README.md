@@ -21,13 +21,15 @@ Use your saved **professor** resume command to keep your existing accounts and b
 New owners and renters see this step at first sign-in on the configured app. An existing participant can open **Account → Face comparison & trust → Start face comparison**. The screens below are from Chromium using fictional camera inputs. You do not need to make or print a card.
 
 1. Select Taiwan National ID, Alien Resident Certificate (ARC), passport or student ID. Choose vertical for a portrait-format student ID. Review the privacy notice, give consent and open the camera.
-2. Align the entire front or the passport photo page. Keep the portrait upright. Remove glare and retry if the camera cannot find a single clear portrait.
-3. Open the selfie camera. Put your face in the left guide and hold the same ID in the right one. Select **Start movement challenge**. Follow the arrow in the preview, keep the ID steady, then select **Capture movement**.
+2. Fit the entire front or passport photo page in the first guide. A small margin is fine. Keep the portrait upright. Remove glare and retry if the camera cannot find a single clear portrait.
+3. Open the selfie camera. Put your face in the left guide and hold the same ID in the right one. When you see **ID lined up. Hold it steady.**, select **Start movement challenge**. Move your head in the arrow’s direction, keep the ID still and select **Capture movement**.
 4. Check both shots. Retake either or choose **Compare faces**. After a successful first sign-in comparison select **Continue**. Try signing in again to confirm the one-time prompt is gone.
 
 ![Choose an existing identity document](choose-id.png)
 
-![Movement prompt with the same document in the second guide](movement.png)
+![Live positioning hint below the preview with a slightly tilted fictional student ID](movement.png)
+
+If the ID looks too large, move just the ID a little farther from the camera. Keep the portrait visible and tilt the card slightly to avoid glare. You can adjust it with the selfie camera still open. The hint checks the position of the ID. The app checks each photo again when you click, then compares faces only after you review both shots.
 
 ![Review and retake either capture](photo-review.png)
 

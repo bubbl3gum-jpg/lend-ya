@@ -29,3 +29,19 @@ The environment was Linux with Node 24, a copy of the starting checkout's instal
 - The first production identity build caught a missing `NODE_ENV` in a test subprocess environment. Setting it to `test` fixed that compilation failure. Production identity and a separate clean build then passed.
 
 The [screenshots](README.md) are from passing browser runs on fictional inputs. No external messages, real ID records, production writes or public deployment were used. These checks do not establish accuracy on Taiwanese documents, resistance to spoofing, physical-camera performance, on-site GPS or actual receipt from Resend. See [operator setup](resend.md) and [onboarding limits](onboarding.md) before testing.
+
+## Handheld ID framing follow-up
+
+Baseline `a8b31645962a56b91733e6670dbd8ffa24840d8c` on `feature/stephen/identity-email`. This change affects browser framing only. It preserves the document similarity cutoffs, three-way portrait comparison, prompted movement, data disposal and account permissions.
+
+A synthetic horizontal student ID filled 86% of the first guide, then 122% of the second with a small shift, tilt and shadow. The old matcher accepted the initial shot and rejected the second. The new comparison aligns the layouts at different distances and angles and requires at least 75% overlap of the inner grid. A preview checks the ID region locally about three times per second. Each click checks the actual capture again.
+
+| Command | Result |
+| --- | --- |
+| `node_modules/.bin/tsx --test --test-concurrency=1 tests/document-continuity.test.ts tests/practice-camera-frames.test.ts` | 2 passed. Includes the previous rejection, shadows, tilted and smaller cards, different layouts, blank cards, isolated portraits and preview alignment on wide and tall sensors. |
+| `npm run test:local-face-practice` | 2 passed. The handheld student ID test used a virtual camera with a 20% oversized card and 3° tilt, then 18% and 2° during movement. The actual models ran. Removing the ID changed the hint and blocked capture. Restoring the ID cleared the warning. A mismatch or disconnect did not complete onboarding. Even a match left the account unverified. |
+| `CHROMIUM_PATH=/usr/bin/chromium npm run test:practice-model` | 10 passed, including different portraits and incorrect or absent movement. |
+| `npm run test:identity` and `npm run test:identity-production` | 2 passed in each, including the isolated production build. |
+| `npm run typecheck`, `npm run lint`, `npm run test:unit` | Type check and lint passed. 245 unit tests passed. |
+
+All camera inputs were fictional. The [live guidance screenshot](movement.png) comes from the handheld case. Real webcam focus, glare, image quality and document variations remain hardware checks. No identity images or data were used from a tester. The first preview crop test used an inline helper transformed by the TypeScript runner into a missing browser symbol (`__name`). Reading each pixel directly fixed the test before the passing rerun.

@@ -37,10 +37,23 @@ export function captureReferenceFrame(video: HTMLVideoElement) {
   context.drawImage(video, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
   return canvas;
 }
-export function cropFrame(source: HTMLCanvasElement, rect: FrameRect) {
+export function cropFrame(source: HTMLCanvasElement | HTMLVideoElement, rect: FrameRect) {
   const { canvas, context } = makeCanvas(rect.w, rect.h);
-  drawCrop(context, source, rect, 0, 0, rect.w, rect.h);
-  return canvas;
+  try {
+    if ("videoWidth" in source) {
+      // Live feedback needs only the ID region of the object-cover preview.
+      const scale = Math.min(source.videoWidth / 800, source.videoHeight / 600);
+      const x = (source.videoWidth - 800 * scale) / 2 + rect.x * scale;
+      const y = (source.videoHeight - 600 * scale) / 2 + rect.y * scale;
+      context.drawImage(source, x, y, rect.w * scale, rect.h * scale, 0, 0, rect.w, rect.h);
+    } else {
+      drawCrop(context, source, rect, 0, 0, rect.w, rect.h);
+    }
+    return canvas;
+  } catch (error) {
+    clearFrame(canvas);
+    throw error;
+  }
 }
 
 function drawCrop(context: CanvasRenderingContext2D, source: HTMLCanvasElement, rect: FrameRect,
