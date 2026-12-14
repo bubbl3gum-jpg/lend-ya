@@ -1,0 +1,203 @@
+import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Client } from "pg";
+import { stagingDatabase, stagingDatabaseBinding, stagingRole } from "../lib/staging-workspace";
+import { provisionStagingAdmin } from "./staging-admin";
+import { installLocationEvents } from "./staging-location-schema";
+
+export function setupBinding(env: NodeJS.ProcessEnv = process.env) {
+  const binding = stagingDatabaseBinding(env);
+  if (!binding) throw new Error("Invalid staging configuration.");
+  const owner = new URL(env.STAGING_OWNER_DATABASE_URL ?? "");
+  if (!["postgres:", "postgresql:"].includes(owner.protocol) ||
+      owner.host !== binding.app.host || owner.pathname !== binding.app.pathname ||
+      owner.username !== "postgres" || !owner.password || owner.password === binding.app.password ||
+      owner.hash || owner.search) throw new Error("Invalid staging owner configuration.");
+  return { ...binding, owner };
+}
+
+// PostgreSQL role DDL cannot bind parameters. Supply only the SCRAM verifier,
+// never a plaintext password, even when PostgreSQL logs DDL statements.
+function verifier(password: string) {
+  const salt = randomBytes(16);
+  const salted = pbkdf2Sync(password, salt, 4096, 32, "sha256");
+  const key = (label: string) => createHmac("sha256", salted).update(label).digest();
+  const client = createHash("sha256").update(key("Client Key")).digest("base64");
+  return `SCRAM-SHA-256$4096:${salt.toString("base64")}$${client}:${key("Server Key").toString("base64")}`;
+}
+
+async function atomic(client: Client, work: () => Promise<void>) {
+  await client.query("BEGIN");
+  try {
+    await work();
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  }
+}
+
+// Lock the entire predeploy, including Prisma and the MRT import. A partially
+// migrated first deployment may resume only under the same two ownership marks.
+const claimed = new WeakMap<Client, { marker: string; databaseMarker: string }>();
+export async function claimStagingDatabase(client: Client, env: NodeJS.ProcessEnv = process.env) {
+  claimed.delete(client);
+  const { app, marker, databaseMarker } = setupBinding(env);
+  const { rows: [db] } = await client.query(`
+    SELECT shobj_description(d.oid, 'pg_database') AS marker,
+      EXISTS (SELECT FROM pg_roles WHERE rolname=$1) AS present,
+      EXISTS (SELECT FROM pg_roles r WHERE r.rolname=$1 AND shobj_description(r.oid, 'pg_authid')=$2
+        AND r.rolcanlogin AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolinherit
+          OR r.rolreplication OR r.rolbypassrls)
+        AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=r.oid)
+        AND NOT has_database_privilege(r.oid,d.oid,'CREATE')
+        AND NOT has_schema_privilege(r.oid,'public','CREATE')) AS owned
+    FROM pg_database d WHERE d.datname=current_database() AND d.datname='${stagingDatabase}'
+      AND d.datdba = 'postgres'::regrole AND session_user='postgres' AND current_user=session_user
+      AND pg_try_advisory_lock(82399, 1)
+  `, [stagingRole, marker]);
+  if (!db) throw new Error("A separate, unlocked staging database is required.");
+  if (db.marker === databaseMarker && db.owned) {
+    claimed.set(client, { marker, databaseMarker });
+    return;
+  }
+  if (db.marker !== null || db.present) throw new Error("Refusing an unrelated staging database or role.");
+  await atomic(client, async () => {
+    const { rows: [check] } = await client.query(`
+      SELECT NOT EXISTS (SELECT FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname NOT IN ('public','information_schema'))
+        AND NOT EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace)
+        AND NOT EXISTS (SELECT FROM pg_proc WHERE pronamespace='public'::regnamespace)
+        AND NOT EXISTS (SELECT FROM pg_type WHERE typnamespace='public'::regnamespace)
+        AND NOT EXISTS (SELECT FROM pg_extension WHERE extname <> 'plpgsql')
+        AND NOT EXISTS (SELECT FROM pg_largeobject_metadata)
+        AND NOT EXISTS (SELECT FROM pg_database WHERE datname NOT IN ('postgres','${stagingDatabase}','template0','template1'))
+        AND NOT EXISTS (SELECT FROM pg_roles WHERE rolname !~ '^pg_' AND rolname <> 'postgres')
+        AS empty`);
+    if (!check.empty) throw new Error("Refusing a nonempty, unmarked staging target.");
+    // The marker consists only of a fixed prefix and two validated UUIDs.
+    await client.query(`
+      CREATE ROLE ${stagingRole} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT
+        NOREPLICATION NOBYPASSRLS PASSWORD '${verifier(app.password)}';
+      REVOKE ALL ON DATABASE ${stagingDatabase} FROM PUBLIC;
+      GRANT CONNECT ON DATABASE ${stagingDatabase} TO ${stagingRole};
+      REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+      COMMENT ON DATABASE ${stagingDatabase} IS '${databaseMarker}';
+      COMMENT ON ROLE ${stagingRole} IS '${marker}';
+    `);
+  });
+  claimed.set(client, { marker, databaseMarker });
+}
+
+// Explicit grants only. No writes to staff or founder authority, previously
+// submitted photos, decision outcomes, location history or audit records.
+export async function installStagingAccess(client: Client) {
+  const marker = claimed.get(client);
+  if (!marker) throw new Error("Missing staging ownership.");
+  const { rows: [lock] } = await client.query(`
+    SELECT EXISTS(SELECT FROM pg_locks WHERE pid=pg_backend_pid() AND locktype='advisory'
+      AND classid=82399 AND objid=1 AND objsubid=2 AND granted) AS held
+      FROM pg_database d, pg_roles r WHERE d.datname=current_database() AND r.rolname=$1
+        AND shobj_description(d.oid, 'pg_database')=$2 AND shobj_description(r.oid, 'pg_authid')=$3`, [stagingRole, marker.databaseMarker, marker.marker]);
+  if (!lock?.held) throw new Error("Missing staging provisioning lock.");
+  await atomic(client, async () => {
+    await client.query(`
+      CREATE SCHEMA IF NOT EXISTS manual_panel;
+      REVOKE ALL ON SCHEMA manual_panel FROM PUBLIC;
+      REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
+      REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
+      REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
+      GRANT USAGE ON SCHEMA public TO ${stagingRole};
+      GRANT SELECT ON "MrtStation","RentalCustody","ChatReviewer","StaffAccountAssociation",
+        "DevDocSelection","DevDocReviewContext","DevItemVersion","DevDisplaySetting",
+        "Announcement","ChatAnalysisJob" TO ${stagingRole};
+      GRANT SELECT,INSERT ON "AdminAuditLog","BookingEvidencePhoto","MeetupCheckIn","MeetupEvent",
+        "Dispute","VerifiedReview","ChatWarning","ChatOutboxEvent","MessageReport" TO ${stagingRole};
+      GRANT SELECT,INSERT,UPDATE ON "Booking","Handoff","Return","ListingReport","MeetupFallback",
+        "MeetupChallenge","MeetupRate","Conversation","ConversationParticipant","ChatMessage",
+        "ChatModerationCase","EmailOutbox","EmailDeliveryHealth" TO ${stagingRole};
+      GRANT SELECT,INSERT,UPDATE("bookingVersion") ON "MeetupSession" TO ${stagingRole};
+      GRANT SELECT,INSERT,DELETE ON "AuthSession","ListingStation","ListingMedia","UserBlock",
+        "PasswordRecoveryRequest" TO ${stagingRole};
+      GRANT SELECT,INSERT,UPDATE,DELETE ON "AuthRateLimit","ChatRateLimit","PasswordRecovery" TO ${stagingRole};
+      GRANT SELECT,INSERT("userId"),UPDATE("completedAt") ON "PhotoOnboarding" TO ${stagingRole};
+      GRANT SELECT,INSERT(name,email,"passwordHash",role,"accountStatus","verificationStatus","createdAt","updatedAt","identityVerified"),
+        UPDATE(name,"passwordHash","accountStatus","updatedAt") ON "User" TO ${stagingRole};
+      GRANT SELECT,DELETE,INSERT("ownerId",title,description,category,"categoryDetails",price,deposit,condition,status,"adminRestricted","createdAt","updatedAt"),
+        UPDATE(title,description,category,"categoryDetails",price,deposit,condition,status,"adminRestricted","updatedAt")
+        ON "Listing" TO ${stagingRole};
+
+      ALTER TABLE "User" ENABLE ROW LEVEL SECURITY;
+      DROP POLICY IF EXISTS staging_read ON "User";
+      DROP POLICY IF EXISTS staging_register ON "User";
+      DROP POLICY IF EXISTS staging_edit ON "User";
+      CREATE POLICY staging_read ON "User" FOR SELECT TO ${stagingRole} USING (true);
+      CREATE POLICY staging_register ON "User" FOR INSERT TO ${stagingRole}
+        WITH CHECK (role='USER' AND "accountStatus"='ACTIVE' AND "verificationStatus"='UNVERIFIED'
+          AND NOT "identityVerified" AND "trustScore" IS NULL AND "confidenceIndicator" IS NULL);
+      CREATE POLICY staging_edit ON "User" FOR UPDATE TO ${stagingRole} USING (true)
+        WITH CHECK (role='USER' AND NOT EXISTS (SELECT FROM "StaffAccountAssociation" s WHERE s."userId"="User".id)
+          AND NOT EXISTS (SELECT FROM "ChatReviewer" r WHERE r."userId"="User".id));
+
+      -- PostgreSQL requires an UPDATE privilege for SELECT FOR SHARE. Permit
+      -- locking an existing reviewer but reject all updates and new grants.
+      GRANT UPDATE("createdAt") ON "ChatReviewer" TO ${stagingRole};
+      ALTER TABLE "ChatReviewer" ENABLE ROW LEVEL SECURITY;
+      DROP POLICY IF EXISTS staging_read ON "ChatReviewer";
+      DROP POLICY IF EXISTS staging_lock ON "ChatReviewer";
+      CREATE POLICY staging_read ON "ChatReviewer" FOR SELECT TO ${stagingRole} USING (true);
+      CREATE POLICY staging_lock ON "ChatReviewer" FOR UPDATE TO ${stagingRole} USING (true) WITH CHECK (false);
+
+      ALTER TABLE "Dispute" ENABLE ROW LEVEL SECURITY;
+      DROP POLICY IF EXISTS staging_read ON "Dispute";
+      DROP POLICY IF EXISTS staging_open ON "Dispute";
+      CREATE POLICY staging_read ON "Dispute" FOR SELECT TO ${stagingRole} USING (true);
+      CREATE POLICY staging_open ON "Dispute" FOR INSERT TO ${stagingRole}
+        WITH CHECK (status='OPEN' AND "resolvedBy" IS NULL AND "resolvedAt" IS NULL AND finding IS NULL
+          AND "decisionSummary" IS NULL AND "adminNotes" IS NULL AND "bookingOutcome" IS NULL);
+    `);
+    // Restrict sequence access to tables that permit inserts.
+    const sequences = await client.query<{ name: string }>(`
+      SELECT format('%I.%I', 'public', s.relname) AS name FROM pg_class s
+      JOIN pg_depend d ON d.objid=s.oid AND d.classid='pg_class'::regclass
+        AND d.refclassid='pg_class'::regclass AND d.deptype IN ('a','i')
+      WHERE s.relnamespace='public'::regnamespace AND s.relkind='S'
+        AND has_any_column_privilege($1,d.refobjid,'INSERT')`, [stagingRole]);
+    for (const { name } of sequences.rows) await client.query(`GRANT USAGE ON SEQUENCE ${name} TO ${stagingRole}`);
+    await installLocationEvents(client, stagingRole);
+    await provisionStagingAdmin(client);
+  });
+}
+
+async function deploy() {
+  const { owner, app } = setupBinding();
+  const client = new Client({ connectionString: owner.toString(), connectionTimeoutMillis: 10_000 });
+  try {
+    await client.connect();
+    await claimStagingDatabase(client);
+    const runtime = new Client({ connectionString: app.toString(), connectionTimeoutMillis: 10_000 });
+    try { await runtime.connect(); }
+    finally { await runtime.end(); }
+    for (const script of ["db:migrate", "mrt:import"]) {
+      const run = spawnSync("npm", ["run", script], {
+        env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production",
+          DATABASE_URL: owner.toString(), PRISMA_HIDE_UPDATE_MESSAGE: "1" },
+        stdio: "pipe", timeout: 180_000,
+      });
+      if (run.status !== 0) throw new Error("Database setup failed.");
+      console.log(`Staging ${script} complete.`);
+    }
+    await installStagingAccess(client);
+    console.log("Staging database ready.");
+  } finally {
+    await client.end();
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  deploy().catch(() => {
+    console.error("Staging database setup stopped. Check private configuration, ownership and migration status. Credentials omitted.");
+    process.exitCode = 1;
+  });
+}

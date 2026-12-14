@@ -24,9 +24,9 @@ async function main() {
   if (process.argv.includes("--cleanup")) {
     try {
       const mode = process.env.RECOVERY_EMAIL_MODE;
-      if (mode === "local-inbox" || mode?.startsWith("professor-")) {
+      if (process.env.LENDYA_STAGING === "1" || mode === "gmail-api" || mode === "local-inbox" || mode?.startsWith("professor-")) {
         const config = readEmailConfig();
-        if (!config?.workspace) throw new Error("Recovery workspace configuration is missing.");
+        if (!config) throw new Error("Recovery workspace configuration is missing.");
         await assertRecoveryWorkspace(prisma, config);
       }
       await purgeExpiredEmails(prisma);
@@ -44,9 +44,9 @@ async function main() {
   try {
     do {
       const result = await processNextEmail(prisma, config, config.workspace ? sendAndReport : undefined);
-      if (config.mode === "professor-gmail") {
+      if (config.mode === "professor-gmail" || config.mode === "gmail-api") {
         if (result === "accepted") console.log("Gmail accepted a message. Check the inbox and spam folder.");
-        if (result === "retry") console.warn("Gmail delivery delayed. Check connectivity and the Google app password.");
+        if (result === "retry") console.warn("Gmail delivery delayed. Check connectivity and the Google sending credentials.");
         if (result === "failed") console.error("Gmail delivery could not be confirmed. Check the inbox before requesting another link.");
       }
       if (process.argv.includes("--once")) break;

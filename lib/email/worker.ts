@@ -3,6 +3,7 @@ import type { PrismaClient, EmailOutbox } from "@prisma/client";
 import { deliveryHealthId, recipientAllowed, type EmailConfig } from "./config";
 import { decryptEmail } from "./crypto";
 import { sendWithGmail, type GmailTransport } from "./gmail";
+import { sendWithGmailApi } from "./gmail-api";
 import { sendWithResend, type DeliveryResult } from "./resend";
 import type { EmailMessage } from "./templates";
 
@@ -30,8 +31,11 @@ export async function purgeExpiredEmails(database: PrismaClient): Promise<void> 
 /** Process at most one email. Only Resend can safely replay a lost acknowledgement. */
 export async function processNextEmail(
   database: PrismaClient, config: EmailConfig, resend: Sender = sendWithResend, gmail?: GmailTransport,
+  gmailApiFetch?: typeof fetch,
 ): Promise<string> {
   await assertRecoveryWorkspace(database, config);
+  const unknownDelivery = config.mode === "gmail-api" ? "GMAIL_DELIVERY_UNKNOWN"
+    : config.mode === "professor-gmail" ? "SMTP_DELIVERY_UNKNOWN" : null;
   const healthId = deliveryHealthId(config);
   await emailWorkerHeartbeat(database, healthId);
   // Payload cleanup also runs while the provider is paused. Backups need the same retention policy.
@@ -48,9 +52,9 @@ export async function processNextEmail(
       ORDER BY "nextAttemptAt", id FOR UPDATE SKIP LOCKED LIMIT 1
     `;
     if (!candidate) return null;
-    if (config.mode === "professor-gmail" && candidate.status === "PROCESSING") {
+    if (unknownDelivery && candidate.status === "PROCESSING") {
       return transaction.emailOutbox.update({ where: { id: candidate.id }, data: {
-        status: "FAILED", lastErrorCode: "SMTP_DELIVERY_UNKNOWN", encryptedPayload: null,
+        status: "FAILED", lastErrorCode: unknownDelivery, encryptedPayload: null,
         leaseToken: null, leaseUntil: null,
       } });
     }
@@ -92,6 +96,11 @@ export async function processNextEmail(
   catch { return finish("FAILED", "INVALID_PAYLOAD"); }
   // Resuming a workspace with a different sender must not send old mail under the new key.
   if (message.from !== config.from) return finish("CANCELLED", "SENDER_CHANGED");
+  if (config.mode === "gmail-api") {
+    const path = job.kind === "RECOVERY" ? "/reset-password#token=" : "/login";
+    if (!message.text.includes(config.origin + path) || !message.html.includes(config.origin + path))
+      return finish("CANCELLED", "ORIGIN_CHANGED");
+  }
   // Never redirect a real user's recovery message to a developer's inbox.
   if (message.to.length !== 1 || !recipientAllowed(config, message.to[0]))
     return finish("CANCELLED", "TEST_RECIPIENT_BLOCKED");
@@ -101,11 +110,12 @@ export async function processNextEmail(
   let result: DeliveryResult;
   try {
     result = config.mode === "local-inbox" ? await deliverLocalMessage(config, job.id, message)
+      : config.mode === "gmail-api" ? await sendWithGmailApi(config.gmailApi, job.id, message, gmailApiFetch)
       : config.mode === "professor-gmail" ? await sendWithGmail(config.gmail, job.id, message, gmail)
       : await resend(config.apiKey, job.id, message);
   } catch {
-    result = config.mode === "professor-gmail"
-      ? { outcome: "permanent", code: "SMTP_DELIVERY_UNKNOWN" }
+    result = unknownDelivery
+      ? { outcome: "permanent", code: unknownDelivery }
       : { outcome: "unavailable", code: "PROVIDER_NETWORK", retryAfterMs: 30_000 };
   }
   if (result.outcome === "accepted") {

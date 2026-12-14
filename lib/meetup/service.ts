@@ -12,7 +12,8 @@ import {
 } from "node:crypto";
 import type { Prisma, Booking, MeetupChallenge } from "@prisma/client";
 import { prisma } from "../prisma";
-import { ownsProfessorWorkspace, readLocationMode } from "../professor-workspace";
+import { readLocationMode } from "../professor-workspace";
+import { stagingLocationOrigin, verifiedLocationWorkspace } from "./managed-location";
 import { RentalError } from "../rental-errors";
 import {
   previewParticipant,
@@ -48,15 +49,16 @@ export async function requireStageArrivals(tx:Tx,id:number,p:Purpose) {
 }
 type Participants = Pick<Booking, "ownerId" | "renterId">;
 async function locationRevision(tx: Tx, b: Participants) {
-  if (!testLocationEnvironment()) return null;
-  if (adminManagedLocation()) {
+  const staging = stagingLocationOrigin();
+  if (!staging && !testLocationEnvironment()) return null;
+  if (staging || adminManagedLocation()) {
     // Booking row first, then a shared mode lock until check-in, evidence, QR
-    // or receipt commits. Admin writes take only the exclusive mode lock.
+    // or receipt commits. Admin writes never acquire the booking lock.
     await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock_shared(73491, 2)`;
-    if (!await ownsProfessorWorkspace(tx)) return null;
+    if (!await verifiedLocationWorkspace(tx)) return null;
     const mode = await readLocationMode(tx);
     if (!mode.enabled) return null;
-    // All ordinary participants in this disposable workspace, including new
+    // All ordinary participants in this isolated workspace, including new
     // registrations. This grants no preview enrollment or station editing.
     const count = await tx.user.count({
       where: { id: { in: [b.ownerId, b.renterId] }, role: "USER" },
@@ -104,7 +106,7 @@ export async function temporaryLocation(
 ) {
   fields(body, [
     "action", "acknowledged", "generation", "latitude", "longitude", "accuracy", "timestamp",
-    ...(adminManagedLocation() ? ["purpose", "revision"] : []),
+    ...(stagingLocationOrigin() || adminManagedLocation() ? ["purpose", "revision"] : []),
   ]);
   let changedGeneration: string | undefined;
   return prisma.$transaction(async (tx) => {

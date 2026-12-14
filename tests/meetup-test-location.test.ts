@@ -11,6 +11,8 @@ import {
   testChecksMatch,
 } from "../lib/meetup/test-location";
 import { evaluateLocation, stationCoordinates } from "../lib/meetup/location";
+import { stagingLocationOrigin, stagingLocationRequest, verifiedLocationWorkspace } from "../lib/meetup/managed-location";
+import { ownsProfessorWorkspace } from "../lib/professor-workspace";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -179,5 +181,73 @@ test("QR test checks cannot authorize issuance or redemption after expiry, revoc
     );
   } finally {
     revokeTestCentre(981);
+  }
+});
+
+const staging = {
+  NODE_ENV: "production",
+  LENDYA_STAGING: "1",
+  STAGING_DEVELOPER_MODE: "1",
+  STAGING_ORIGIN: "https://private-test.up.railway.app",
+} as const;
+
+test("hosted Developer Mode requires the private HTTPS staging origin and its own opt-in", () => {
+  assert.equal(stagingLocationOrigin(staging), staging.STAGING_ORIGIN);
+  assert.equal(testLocationEnvironment(staging), false, "the disposable development path remains closed");
+  for (const patch of [
+    { NODE_ENV: "development" as const }, { LENDYA_STAGING: "" }, { STAGING_DEVELOPER_MODE: "" },
+    { STAGING_ORIGIN: "https://ordinary.example" }, { STAGING_ORIGIN: "https://private-test.up.railway.app.evil.example" },
+    { STAGING_ORIGIN: "http://private-test.up.railway.app" }, { STAGING_ORIGIN: staging.STAGING_ORIGIN + "/path" },
+    { PROFESSOR_DEMO_ORIGIN: "http://127.0.0.1:4000" }, { MEETUP_TEST_LOCATION_ENABLED: "true" },
+    { MRT_TEST_RUN_ID: "a".repeat(24) }, { MRT_TEST_DATABASE_URL: "local" },
+  ]) assert.equal(stagingLocationOrigin({ ...staging, ...patch }), null);
+
+  const origin = staging.STAGING_ORIGIN;
+  const host = new URL(origin).host;
+  const allowed = (headers: Record<string, string>, method = "POST") =>
+    stagingLocationRequest(new Request("http://localhost/admin", { method, headers }), origin);
+  assert.equal(allowed({ host }, "GET"), true);
+  assert.equal(allowed({ host, origin, "sec-fetch-site": "same-origin" }), true);
+  assert.equal(allowed({ host }), false);
+  assert.equal(allowed({ host, origin: "https://other.up.railway.app" }), false);
+  assert.equal(allowed({ host: "other.up.railway.app", "x-forwarded-host": host, origin }), false);
+  assert.equal(allowed({ host, origin, "sec-fetch-site": "cross-site" }), false);
+  assert.equal(allowed({ host, origin: "https://other.up.railway.app" }, "GET"), false);
+});
+
+test("staging mode consults the current restricted DB session every time and never grants professor ownership", async () => {
+  const env = {
+    ...staging,
+    RAILWAY_PROJECT_ID: "00000000-0000-0000-0000-000000000001",
+    RAILWAY_ENVIRONMENT_ID: "00000000-0000-0000-0000-000000000002",
+    DATABASE_URL: "postgresql://lendya_staging_app:" + "a".repeat(32) + "@postgres.railway.internal:5432/hustlen_test_railway_staging",
+    STAGING_OWNER_DATABASE_URL: "", TEST_DATABASE_URL: "", MRT_TEST_RUN_ID: "", MRT_TEST_DATABASE_URL: "",
+    PROFESSOR_DEMO_ORIGIN: "", FOUNDER_DECISION_DATABASE_URL: "", MEETUP_TEST_LOCATION_ENABLED: "",
+  };
+  const saved = Object.keys(env).map(key => [key, process.env[key]] as const);
+  let result: boolean | null = false;
+  let accesses = 0;
+  const db = { $queryRaw: async () => {
+    accesses++;
+    if (result === null) throw Error("verification unavailable");
+    return [{ allowed: result }];
+  } } as unknown as Parameters<typeof verifiedLocationWorkspace>[0];
+  try {
+    Object.assign(process.env, env);
+    assert.equal(await verifiedLocationWorkspace(db), false);
+    result = true;
+    assert.equal(await verifiedLocationWorkspace(db), true);
+    assert.equal(await ownsProfessorWorkspace(db), false);
+    result = null;
+    assert.equal(await verifiedLocationWorkspace(db), false);
+    assert.equal(accesses, 3);
+    process.env.STAGING_DEVELOPER_MODE = "0";
+    assert.equal(await verifiedLocationWorkspace(db), false);
+    assert.equal(accesses, 3);
+  } finally {
+    for (const [key, old] of saved) {
+      if (old === undefined) delete process.env[key];
+      else process.env[key] = old;
+    }
   }
 });

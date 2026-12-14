@@ -10,6 +10,7 @@ import { deliveryHealthId, readEmailConfig, recipientAllowed } from "../lib/emai
 import { encryptEmail, decryptEmail } from "../lib/email/crypto";
 import { recoveryEmail, passwordChangedEmail } from "../lib/email/templates";
 import { sendWithGmail, verifyGmail } from "../lib/email/gmail";
+import { sendWithGmailApi } from "../lib/email/gmail-api";
 import { sendWithResend } from "../lib/email/resend";
 
 const validEnv = () => ({
@@ -259,4 +260,128 @@ test("Gmail retries explicit temporary refusals, suppresses ambiguous replays an
     assert.deepEqual(result, { outcome: "permanent", code: "SMTP_ADDRESS_BLOCKED" });
   }
   assert.equal(attempts, 0);
+});
+
+function hostedGmail() {
+  const web = {
+    NODE_ENV: "production", LENDYA_STAGING: "1", STAGING_ORIGIN: "https://rental-fixture.up.railway.app",
+    RECOVERY_APP_ORIGIN: "https://rental-fixture.up.railway.app", RECOVERY_TRUSTED_IP_HEADER: "x-real-ip",
+    RECOVERY_EMAIL_MODE: "gmail-api", RECOVERY_EMAIL_FROM: "synthetic.sender@gmail.com",
+    RECOVERY_EMAIL_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+  };
+  const worker = {
+    ...web, RECOVERY_GMAIL_CLIENT_ID: randomUUID() + ".apps.googleusercontent.com",
+    RECOVERY_GMAIL_CLIENT_SECRET: randomUUID(), RECOVERY_GMAIL_REFRESH_TOKEN: "1//" + randomUUID(),
+  };
+  return { web, worker, config: readEmailConfig(worker)! };
+}
+
+test("staging Gmail API requires exact hosted origin, direct Railway client IP and worker-only OAuth settings", () => {
+  const { web, worker, config } = hostedGmail();
+  const webConfig = readEmailConfig(web, false)!;
+  assert.equal(webConfig.gmailApi, undefined);
+  assert.equal(deliveryHealthId(webConfig), deliveryHealthId(config));
+  assert.ok(recipientAllowed(config, "ordinary+person@fictional.demo"));
+  assert.ok(!recipientAllowed(config, "owner@example.test"));
+  assert.throws(() => readEmailConfig(web));
+  assert.throws(() => readEmailConfig(worker, false));
+  for (const override of [
+    { LENDYA_STAGING: "" }, { NODE_ENV: "development" }, { RECOVERY_EMAIL_FROM: "other@fictional.demo" },
+    { RECOVERY_APP_ORIGIN: "https://localhost" }, { RECOVERY_APP_ORIGIN: "https://other.up.railway.app" },
+    { RECOVERY_APP_ORIGIN: "http://rental-fixture.up.railway.app" }, { RECOVERY_TRUSTED_IP_HEADER: "" },
+    { RECOVERY_TRUSTED_IP_HEADER: "x-forwarded-for" }, { RECOVERY_TRUSTED_IP_HEADER: "cf-connecting-ip" },
+    { RESEND_API_KEY: randomUUID() }, { RECOVERY_GMAIL_APP_PASSWORD: "abcdefghijklmnop" },
+    { RECOVERY_EMAIL_TEST_RECIPIENT: "redirect@fictional.demo" }, { RECOVERY_GMAIL_CLIENT_ID: "invalid" },
+    { RECOVERY_GMAIL_REFRESH_TOKEN: "" }, { RECOVERY_GMAIL_CLIENT_SECRET: randomUUID() + "\nBad: x" },
+  ]) assert.throws(() => readEmailConfig({ ...worker, ...override }), { message: "Recovery email configuration is invalid." });
+});
+
+const googleAccess = () => ({
+  scope: "https://www.googleapis.com/auth/gmail.send", token_type: "Bearer", access_token: randomUUID(),
+});
+
+test("Gmail HTTPS sends one MIME message with a single recipient, fixed endpoints and no extra headers", async () => {
+  const { config, worker } = hostedGmail();
+  const job = randomUUID(), token = randomBytes(32).toString("base64url"), access = googleAccess();
+  const recipient = "borrower+trial@fictional.demo";
+  const mail = recoveryEmail(config.from, recipient, config.origin, token, new Date());
+  const input = { ...mail, cc: "outsider@fictional.demo", headers: { Bcc: "outsider@fictional.demo" } };
+  const requests: { url: string; init: RequestInit }[] = [];
+  const result = await sendWithGmailApi(config.gmailApi, job, input, async (url, init) => {
+    requests.push({ url: String(url), init: init! });
+    return Response.json(requests.length === 1 ? access : { id: "1abcde000000ffe1" });
+  });
+  assert.deepEqual(result, { outcome: "accepted", providerId: "1abcde000000ffe1" });
+  assert.deepEqual(requests.map(r => r.url), [
+    "https://oauth2.googleapis.com/token", "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+  ]);
+  for (const { init } of requests) {
+    assert.equal(init.method, "POST");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.credentials, "omit");
+    assert.equal(init.cache, "no-store");
+    assert.ok(init.signal);
+  }
+  const grant = requests[0].init;
+  assert.deepEqual([...new Headers(grant.headers).keys()], ["content-type"]);
+  assert.deepEqual(Object.fromEntries(grant.body as URLSearchParams), {
+    client_id: worker.RECOVERY_GMAIL_CLIENT_ID, client_secret: worker.RECOVERY_GMAIL_CLIENT_SECRET,
+    refresh_token: worker.RECOVERY_GMAIL_REFRESH_TOKEN, grant_type: "refresh_token",
+  });
+  const send = requests[1].init;
+  assert.deepEqual([...new Headers(send.headers).keys()], ["authorization", "content-type"]);
+  assert.equal(new Headers(send.headers).get("authorization"), "Bearer " + access.access_token);
+  const body = JSON.parse(String(send.body));
+  assert.deepEqual(Object.keys(body), ["raw"]);
+  const mime = Buffer.from(body.raw, "base64url").toString("utf8");
+  assert.equal(mime.match(/^To: .+$/gm)?.join(""), "To: " + recipient);
+  assert.match(mime, /^From: .*synthetic\.sender@gmail\.com/m);
+  assert.match(mime, /multipart\/alternative/);
+  assert.match(mime, /text\/html/);
+  assert.match(mime, /text\/plain/);
+  assert.doesNotMatch(mime, /^bcc:|^cc:|outsider@/im);
+  assert.ok(mime.replace(/=\r?\n/g, "").replace(/=3D/g, "=").includes(config.origin + "/reset-password#token=" + token));
+  for (const secret of [worker.RECOVERY_GMAIL_CLIENT_SECRET, worker.RECOVERY_GMAIL_REFRESH_TOKEN, access.access_token])
+    assert.ok(!mime.includes(secret));
+});
+
+test("Gmail API rejects malformed messages and broad grants, redacts failures and never retries uncertain sends", async () => {
+  const { config } = hostedGmail();
+  const sender = config.gmailApi!;
+  const mail = passwordChangedEmail(config.from, "owner@fictional.demo", config.origin, new Date());
+  let count = 0;
+  for (const override of [
+    { from: "other@fictional.demo" }, { to: ["owner@example.test"] },
+    { to: ["owner@fictional.demo", "other@fictional.demo"] }, { to: ["owner@fictional.demo,other@fictional.demo"] },
+    { subject: "Title\r\nBcc: other@fictional.demo" },
+  ]) {
+    const result = await sendWithGmailApi(sender, randomUUID(), { ...mail, ...override }, async () => {
+      count++;
+      return Response.json({});
+    });
+    assert.equal(result.outcome, "permanent");
+  }
+  assert.equal(count, 0);
+  for (const scope of ["", "https://mail.google.com/", googleAccess().scope + " another-scope"]) {
+    let calls = 0;
+    const result = await sendWithGmailApi(sender, randomUUID(), mail, async () => {
+      calls++;
+      return Response.json({ ...googleAccess(), scope });
+    });
+    assert.equal(calls, 1);
+    assert.equal(result.outcome, "unavailable");
+  }
+  for (const status of [0, 200, 307, 400, 401, 403, 429, 500, 503]) {
+    let calls = 0;
+    const result = await sendWithGmailApi(sender, randomUUID(), mail, async () => {
+      if (++calls === 1) return Response.json(googleAccess());
+      if (!status) throw new Error(mail.text);
+      return Response.json({ error: sender.refreshToken }, { status });
+    });
+    assert.equal(calls, 2);
+    assert.equal(result.outcome, [401, 403, 429].includes(status) ? "unavailable" : "permanent");
+    if ([0, 200, 307, 500, 503].includes(status))
+      assert.deepEqual(result, { outcome: "permanent", code: "GMAIL_DELIVERY_UNKNOWN" });
+    assert.ok(!JSON.stringify(result).includes(sender.refreshToken));
+  }
 });

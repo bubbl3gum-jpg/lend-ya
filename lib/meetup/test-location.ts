@@ -24,6 +24,8 @@ function testCentres() {
     process.env.MRT_TEST_DATABASE_URL, process.env.MRT_TEST_RUN_ID,
     process.env.MEETUP_TEST_LOCATION_ENABLED, process.env.MEETUP_TEST_LOCATION_USER_IDS,
     process.env.MEETUP_PREVIEW_USER_IDS, process.env.PROFESSOR_DEMO_ORIGIN,
+    process.env.LENDYA_STAGING, process.env.STAGING_ORIGIN, process.env.STAGING_DEVELOPER_MODE,
+    process.env.RAILWAY_PROJECT_ID, process.env.RAILWAY_ENVIRONMENT_ID,
   ])).digest("hex");
   if (shared.hustlenTestCentres?.scope !== scope)
     shared.hustlenTestCentres = { scope, centres: new Map() };

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LocationMode } from "@/lib/professor-workspace";
 
-export function DeveloperLocation({ initial }: { initial: LocationMode }) {
+export function DeveloperLocation({ initial, staging }: { initial: LocationMode; staging?: boolean }) {
   const [mode, setMode] = useState<LocationMode | null>(initial);
   const [busy, setBusy] = useState(false);
   const changing = useRef(false);
@@ -51,7 +51,7 @@ export function DeveloperLocation({ initial }: { initial: LocationMode }) {
   return (
     <section aria-label="Developer Mode" className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-line bg-surface p-5 sm:p-6">
       <div className="max-w-xl">
-        <p className="text-xs font-semibold uppercase tracking-widest text-muted">Professor demo · Meetup location</p>
+        <p className="text-xs font-semibold uppercase tracking-widest text-muted">{staging ? "Private staging" : "Professor demo"} · Meetup location</p>
         <h2 className="my-1 text-xl font-semibold">Developer Mode</h2>
         <p id="developer-location-info" role="status" className="text-sm leading-6">
           {!mode ? "Couldn’t confirm the setting. Refresh before continuing."

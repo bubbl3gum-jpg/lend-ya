@@ -4,11 +4,17 @@ import { link, mkdir, realpath, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { EmailConfig } from "./config";
 import type { DeliveryResult } from "./resend";
+import { verifiedStagingWorkspace } from "../staging-workspace";
 import { ownsProfessorWorkspace } from "../professor-workspace";
 import type { EmailMessage } from "./templates";
 
 /** The marker distinguishes a created-by-this-run database from an unrelated local database. */
 export async function assertRecoveryWorkspace(database: PrismaClient, config: EmailConfig) {
+  if (config.mode === "gmail-api" || process.env.LENDYA_STAGING === "1") {
+    if (config.origin !== process.env.STAGING_ORIGIN || !await verifiedStagingWorkspace(database))
+      throw new Error("Recovery requires a verified staging database.");
+    return;
+  }
   if (config.mode === "professor-gmail" || config.mode === "professor-resend" || config.mode === "professor-resend-personal") {
     if (!config.workspace || config.workspace.runId !== process.env.MRT_TEST_RUN_ID ||
         config.origin !== process.env.PROFESSOR_DEMO_ORIGIN || !await ownsProfessorWorkspace(database))

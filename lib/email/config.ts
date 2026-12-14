@@ -1,12 +1,14 @@
 import { createHmac } from "node:crypto";
 import { disposableDatabaseUrl } from "../disposable-database-url";
+import { stagingOrigin } from "../staging-config";
 import { parseEmail } from "../api-validation";
 
 export type EmailConfig = {
-  mode: "local-inbox" | "professor-gmail" | "professor-resend" | "professor-resend-personal" | "resend-test" | "resend-production";
+  mode: "local-inbox" | "gmail-api" | "professor-gmail" | "professor-resend" | "professor-resend-personal" | "resend-test" | "resend-production";
   workspace?: { runId: string; database: string };
   apiKey: string;
   gmail?: { user: string; appPassword: string };
+  gmailApi?: { user: string; clientId: string; clientSecret: string; refreshToken: string };
   encryptionKey: Buffer;
   origin: string;
   from: string;
@@ -19,10 +21,15 @@ export function readEmailConfig(env: Record<string, string | undefined> = proces
   const mode = env.RECOVERY_EMAIL_MODE;
   const fail = () => { throw new Error("Recovery email configuration is invalid."); };
   const gmail = mode === "professor-gmail";
+  const gmailApi = mode === "gmail-api";
+  const clientId = env.RECOVERY_GMAIL_CLIENT_ID;
+  const clientSecret = env.RECOVERY_GMAIL_CLIENT_SECRET;
+  const refreshToken = env.RECOVERY_GMAIL_REFRESH_TOKEN;
+  if ((!gmailApi || !requireCredentials) && (clientId || clientSecret || refreshToken)) return fail();
   const professor = gmail || mode === "professor-resend" || mode === "professor-resend-personal";
-  if (mode !== "local-inbox" && !professor && mode !== "resend-test" && mode !== "resend-production") return fail();
+  if (mode !== "local-inbox" && !professor && !gmailApi && mode !== "resend-test" && mode !== "resend-production") return fail();
   if (!gmail && env.RECOVERY_GMAIL_APP_PASSWORD) return fail();
-  if ((!gmail && mode !== "local-inbox" && requireCredentials && !env.RESEND_API_KEY) || /[\r\n]/.test(env.RESEND_API_KEY ?? "")) return fail();
+  if ((!gmail && !gmailApi && mode !== "local-inbox" && requireCredentials && !env.RESEND_API_KEY) || /[\r\n]/.test(env.RESEND_API_KEY ?? "")) return fail();
   const encodedKey = env.RECOVERY_EMAIL_ENCRYPTION_KEY ?? "";
   const encryptionKey = Buffer.from(encodedKey, "base64");
   if (encryptionKey.length !== 32 || encryptionKey.toString("base64") !== encodedKey) return fail();
@@ -36,6 +43,18 @@ export function readEmailConfig(env: Record<string, string | undefined> = proces
   const testRecipient = parseEmail(env.RECOVERY_EMAIL_TEST_RECIPIENT);
   if (gmail && (env.RESEND_API_KEY || env.RECOVERY_EMAIL_TEST_RECIPIENT ||
       !validGmailSender(fromEmail, env.RECOVERY_GMAIL_APP_PASSWORD, requireCredentials))) return fail();
+  let oauth: EmailConfig["gmailApi"];
+  if (gmailApi) {
+    if (env.LENDYA_STAGING !== "1" || env.NODE_ENV !== "production" || loopback || appUrl.protocol !== "https:" ||
+        env.RESEND_API_KEY || env.RECOVERY_EMAIL_TEST_RECIPIENT || !validGmailSender(fromEmail, undefined, false))
+      return fail();
+    if (requireCredentials) {
+      if (!clientId || !/^[a-zA-Z0-9_-]{1,256}\.apps\.googleusercontent\.com$/.test(clientId) ||
+          !clientSecret || !/^[A-Za-z0-9_.-]{16,512}$/.test(clientSecret) ||
+          !refreshToken || !/^[A-Za-z0-9_./~-]{16,4096}$/.test(refreshToken)) return fail();
+      oauth = { user: fromEmail, clientId, clientSecret, refreshToken };
+    }
+  }
   if (mode === "resend-test" && !testRecipient) return fail();
   if (mode === "professor-resend-personal" &&
       !validPersonalSender(fromEmail, testRecipient, env.RESEND_API_KEY, requireCredentials)) return fail();
@@ -46,6 +65,8 @@ export function readEmailConfig(env: Record<string, string | undefined> = proces
   const clientIpHeader = env.RECOVERY_TRUSTED_IP_HEADER?.toLowerCase();
   if (clientIpHeader && !["x-real-ip", "cf-connecting-ip"].includes(clientIpHeader)) return fail();
   if (!loopback && !clientIpHeader) return fail();
+  if (env.LENDYA_STAGING === "1" && (appUrl.origin !== stagingOrigin(env as NodeJS.ProcessEnv) ||
+      clientIpHeader !== "x-real-ip" || (mode !== "resend-production" && !gmailApi))) return fail();
   let workspace: EmailConfig["workspace"];
   if (professor) {
     if (env.PROFESSOR_DEMO_ORIGIN !== appUrl.origin || appUrl.hostname !== "127.0.0.1" ||
@@ -60,6 +81,7 @@ export function readEmailConfig(env: Record<string, string | undefined> = proces
     workspace = { runId, database: url.pathname.slice(1) };
   }
   return { mode, workspace, apiKey: env.RESEND_API_KEY ?? "", encryptionKey, origin: appUrl.origin,
+    gmailApi: oauth,
     gmail: gmail && requireCredentials ? { user: fromEmail, appPassword: env.RECOVERY_GMAIL_APP_PASSWORD! } : undefined,
     from: `Hustlen' <${fromEmail}>`, testRecipient: testRecipient ?? undefined, clientIpHeader };
 }
@@ -110,7 +132,7 @@ export function deliveryHealthId(config: EmailConfig) {
 }
 
 export function recipientAllowed(config: EmailConfig, email: string) {
-  if (config.mode === "professor-gmail") return gmailRecipient(email);
+  if (config.mode === "professor-gmail" || config.mode === "gmail-api") return gmailRecipient(email);
   if (config.mode === "resend-production" || config.mode === "professor-resend") return externalRecipient(email);
   if (config.mode === "professor-resend-personal") return config.testRecipient === email && externalRecipient(email);
   return config.testRecipient === email;

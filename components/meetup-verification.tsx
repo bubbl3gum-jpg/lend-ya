@@ -257,14 +257,18 @@ export function MeetupVerification({
   useEffect(() => {
     if (sessionEnded.current) return;
     mounted.current = true;
-    const timer = setInterval(() => {
+    const refreshWhenVisible = () => {
+      if (document.hidden || sessionEnded.current) return;
       setClock(Date.now());
       void load().catch((e) => {
         if (mounted.current && !sessionEnded.current) setError(e.message);
       });
-    }, 3000);
+    };
+    const timer = setInterval(refreshWhenVisible, 3000);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
     const halt = () => {
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
       pollGeneration.current++;
       statusRequest.current?.abort();
       statusRequest.current = null;

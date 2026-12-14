@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { parsePathId } from "@/lib/api-validation";
 import { readJsonObject } from "@/lib/api-response";
 import { RentalError } from "@/lib/rental-errors";
+import { stagingLocationOrigin, stagingLocationRequest } from "@/lib/meetup/managed-location";
 import { isSerializationConflict } from "@/lib/database-conflicts";
 import {
   status,
@@ -23,6 +24,9 @@ async function route(
   try {
     const user = await getCurrentUser();
     if (!user) throw new RentalError("Authentication required.", 401);
+    const staging = stagingLocationOrigin();
+    if (staging && !stagingLocationRequest(request, staging))
+      throw new RentalError("Use the private staging address.", 403);
     const { id: raw, operation } = await params,
       id = parsePathId(raw);
     if (id === null) throw new RentalError("Invalid booking ID.", 400);

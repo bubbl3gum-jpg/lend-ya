@@ -2,8 +2,8 @@
   "adminApiRoutes": [
     {
       "file": "app/api/admin/locations/developer-mode/route.ts",
-      "sha256": "4c8fea5372d4f2dc87d14f27e72f76600623d91612a90b530e413365eccf3488"
+      "sha256": "09afe3bf0b05b3dbe8cceab1c68b16a976e761c295f549c6ef39d531a66e632c"
     }
   ],
-  "boundary": "GET and POST require an active Admin session, exact loopback host and owned professor workspace. POST also requires same origin, JSON, a custom header and current revision. Only controls consented temporary meeting locations."
+  "boundary": "GET and POST require an active Admin session plus either the exact loopback host and owned professor workspace, or the opt-in private Railway origin and verified restricted staging role and database. POST requires same origin, JSON, custom header and current revision. Staging rechecks the Admin session and role in PostgreSQL. Only controls consented temporary meeting locations."
 }

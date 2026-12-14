@@ -1,0 +1,172 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import test from "node:test";
+import { Client } from "pg";
+import { activateNewBooking } from "../lib/meetup/enrollment";
+import { requireActiveAccounts } from "../lib/marketplace-permissions";
+import { exerciseStagingMail } from "./support/staging-mail";
+import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { claimStagingDatabase, installStagingAccess } from "../scripts/staging-database";
+import { stagingRole, verifiedStagingWorkspace } from "../lib/staging-workspace";
+
+async function freePort() {
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+  const info = server.address();
+  await new Promise<void>(resolve => server.close(() => resolve()));
+  if (!info || typeof info === "string") throw new Error("Could not reserve test port.");
+  return info.port;
+}
+const bin = process.env.STAGING_TEST_PG_BIN;
+
+// An independent disposable *cluster* is necessary to test creation of the fixed
+// PostgreSQL login. Never connect to an existing server or use inbound credentials.
+test("fresh isolated cluster, durable marks, idempotent migrations, least privilege and refusal", {
+  skip: bin ? false : "Set STAGING_TEST_PG_BIN to the directory containing initdb and pg_ctl.",
+}, async t => {
+  const root = await mkdtemp(join(tmpdir(), "lendya-staging-test-"));
+  const cluster = join(root, "pg");
+  const auth = join(root, "auth");
+  const port = await freePort();
+  const secret = () => randomBytes(32).toString("hex");
+  const admin = secret();
+  const password = secret();
+  const host = `127.0.0.1:${port}`;
+  const adminUrl = `postgresql://postgres:${admin}@${host}/hustlen_test_railway_staging`;
+  const appUrl = `postgresql://${stagingRole}:${password}@${host}/hustlen_test_railway_staging`;
+  const env: NodeJS.ProcessEnv = {
+    NODE_ENV: "production", LENDYA_STAGING: "1", STAGING_ORIGIN: "https://fixture.up.railway.app",
+    RAILWAY_PROJECT_ID: randomUUID(), RAILWAY_ENVIRONMENT_ID: randomUUID(),
+    MEETUP_CODE_SECRET: secret(), MEETUP_CONFIRMATION_TTL_SECONDS: "600",
+    STAGING_ADMIN_EMAIL: "fixture@example.test", STAGING_ADMIN_PASSWORD: secret(),
+    STAGING_OWNER_DATABASE_URL: adminUrl.replace(host, "db.railway.internal:5432"),
+    DATABASE_URL: appUrl.replace(host, "db.railway.internal:5432"),
+  };
+  // Isolate from local .env files and unrelated test/hosted configuration.
+  const original = process.env;
+  process.env = { PATH: original.PATH, HOME: original.HOME, ...env };
+  const command = (program: string, ...args: string[]) => {
+    const result = spawnSync(program, args, {
+      env: { PATH: original.PATH, HOME: original.HOME, LANG: "C", NODE_ENV: "production", DATABASE_URL: adminUrl },
+      stdio: "pipe", timeout: 90_000,
+    });
+    assert.equal(result.status, 0, `${program} ${args[0]} failed (details withheld)`);
+  };
+  let running = false;
+  const control = (...args: string[]) => command(join(bin!, "pg_ctl"), "-D", cluster, "-w", ...args);
+  t.after(async () => {
+    process.env = original;
+    if (running) control("-m", "fast", "stop");
+    await rm(root, { recursive: true, force: true });
+  });
+  await writeFile(auth, admin, { mode: 0o600 });
+  command(join(bin!, "initdb"), "-D", cluster, "-U", "postgres", "--auth=scram-sha-256",
+    "--pwfile=" + auth, "-E", "UTF8", "--no-locale", "--no-sync");
+  control("-l", join(root, "server.log"), "-o", `-p ${port} -h 127.0.0.1 -k ${root}`, "start");
+  running = true;
+  async function connect(url: string) {
+    const client = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+    await client.connect();
+    assert.equal((await client.query("SHOW data_directory")).rows[0].data_directory, cluster);
+    return client;
+  }
+  const initial = await connect(adminUrl.replace("/hustlen_test_railway_staging", "/postgres"));
+  try { await initial.query("CREATE DATABASE hustlen_test_railway_staging"); }
+  finally { await initial.end(); }
+  const owner = await connect(adminUrl);
+  const runtime = new PrismaClient({ adapter: new PrismaPg({ connectionString: appUrl }) });
+  try {
+    await assert.rejects(installStagingAccess(owner));
+    await owner.query("CREATE TABLE existing_record (id int)");
+    await assert.rejects(claimStagingDatabase(owner), /nonempty/);
+    assert.equal((await owner.query("SELECT FROM pg_roles WHERE rolname=$1", [stagingRole])).rowCount, 0);
+    await owner.query("DROP TABLE existing_record");
+    await claimStagingDatabase(owner);
+    await assert.rejects(claimStagingDatabase(owner, { ...env, RAILWAY_PROJECT_ID: randomUUID() }), /unrelated/);
+    await assert.rejects(installStagingAccess(owner));
+    for (let run = 0; run < 2; run++) {
+      await claimStagingDatabase(owner);
+      command("npm", "run", "db:migrate");
+      command("npm", "run", "mrt:import");
+      await installStagingAccess(owner);
+      assert.equal(await runtime.mrtStation.count(), 120);
+      assert.equal((await runtime.$queryRaw<{ enabled: boolean }[]>`SELECT enabled FROM manual_panel.location_event`).length, 1);
+      assert.equal(await runtime.user.count({ where: { role: "ADMIN" } }), 1);
+      if (!run) await runtime.user.create({ data: { name: "Synthetic", email: "person@example.test", passwordHash: secret() } });
+    }
+    assert.equal(await runtime.user.count(), 2);
+    assert.equal(await verifiedStagingWorkspace(runtime), false);
+    delete process.env.STAGING_OWNER_DATABASE_URL;
+    assert.equal(await verifiedStagingWorkspace(runtime), true);
+    process.env.RAILWAY_ENVIRONMENT_ID = randomUUID();
+    assert.equal(await verifiedStagingWorkspace(runtime), false);
+    process.env.RAILWAY_ENVIRONMENT_ID = env.RAILWAY_ENVIRONMENT_ID;
+    await exerciseStagingMail(runtime);
+    await exerciseMarketplaceGrants(runtime);
+    const app = new Client({ connectionString: appUrl });
+    await app.connect();
+    try {
+      for (const statement of [
+        'UPDATE "User" SET role=\'ADMIN\'',
+        'UPDATE "User" SET "passwordHash"=\'blocked\' WHERE role=\'ADMIN\'',
+        'INSERT INTO "User"(name,email,role,"passwordHash","updatedAt") VALUES(\'x\',\'x@test.invalid\',\'ADMIN\',\'blocked\',now())',
+        'UPDATE "Dispute" SET status=\'RESOLVED\'',
+        'DELETE FROM "BookingEvidencePhoto"', 'DELETE FROM "AdminAuditLog"',
+        'INSERT INTO manual_panel.location_event(enabled) VALUES(false)', 'CREATE TABLE public.shadow(id int)',
+        'SELECT FROM founder_decision.evidence', 'DELETE FROM "StaffAccountAssociation"',
+      ]) await assert.rejects(app.query(statement), { code: "42501" });
+      await app.query('UPDATE "User" SET name=\'Changed\' WHERE role=\'USER\'');
+      await app.query('SELECT id FROM "User" FOR SHARE');
+    } finally { await app.end(); }
+    await owner.query(`GRANT UPDATE(role) ON "User" TO ${stagingRole}`);
+    assert.equal(await verifiedStagingWorkspace(runtime), false);
+  } finally {
+    await runtime.$disconnect();
+    await owner.end();
+  }
+});
+
+// Check real generated-client statements and database triggers under the web
+// login. HTTP authorization and scanner acceptance have separate suites.
+async function exerciseMarketplaceGrants(db: PrismaClient) {
+  const { id: adminId } = await db.user.findFirstOrThrow({ where: { role: "ADMIN" } });
+  const { id: ownerId } = await db.user.findFirstOrThrow({ where: { role: "USER" } });
+  const { id: renterId } = await db.user.create({
+    data: { name: "Test renter", email: "renter@example.test", passwordHash: randomUUID(), role: "USER" },
+  });
+  const station = await db.mrtStation.findFirstOrThrow({ where: { operational: true } });
+  const listing = await db.listing.create({ data: {
+    ownerId, title: "Synthetic tent", description: "Temporary fixture", category: "Camping",
+    price: 300, deposit: 500, condition: "Good", status: "ACTIVE",
+    supportedStations: { create: [{ stationId: station.id }] },
+    media: { create: [{ kind: "PHOTO", url: "/fixture.jpg", mimeType: "image/jpeg" }] },
+  } });
+  const booking = await db.$transaction(async tx => {
+    await requireActiveAccounts(tx, [ownerId, renterId]);
+    await tx.$queryRaw`SELECT id FROM "Listing" WHERE id=${listing.id} FOR UPDATE`;
+    const request = await tx.booking.create({ data: {
+      listingId: listing.id, ownerId, renterId, meetingStationId: station.id,
+      startAt: new Date(Date.now() + 86_400_000), endAt: new Date(Date.now() + 172_800_000),
+      status: "PENDING", dailyPrice: 300, totalPrice: 300, deposit: 500,
+    } });
+    await activateNewBooking(tx, request);
+    return request;
+  });
+  await db.booking.update({ where: { id: booking.id }, data: { status: "CONFIRMED" } });
+  assert.equal((await db.meetupSession.findUniqueOrThrow({ where: { bookingId: booking.id } })).bookingVersion, 1);
+  await db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id=${adminId} FOR SHARE`;
+    await tx.listing.update({ where: { id: listing.id }, data: { adminRestricted: true } });
+    await tx.adminAuditLog.create({ data: {
+      adminId, action: "LISTING_RESTRICTED", targetType: "LISTING", targetId: listing.id,
+      reason: "Synthetic grant check", previousState: { restricted: false }, newState: { restricted: true },
+    } });
+  });
+  assert.equal(await db.adminAuditLog.count({ where: { targetId: listing.id, adminId } }), 1);
+}
