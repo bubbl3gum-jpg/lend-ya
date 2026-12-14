@@ -1,3 +1,4 @@
+import { globalChatEnabled } from "../lib/chat/config";
 import { secret, ttlSeconds, checkInTtlSeconds, confirmationTtlSeconds } from "../lib/meetup/config";
 import { stagingDatabaseBinding, verifiedStagingWorkspace } from "../lib/staging-workspace";
 import { stagingOrigin } from "../lib/staging-config";
@@ -27,6 +28,15 @@ export async function verificationReady() {
   try {
     if (!await verifiedStagingWorkspace(prisma) || !await prisma.mrtStation.count()) {
       throw new Error("Staging setup incomplete.");
+    }
+    if (globalChatEnabled()) {
+      // Verify actual runtime privileges without reading or writing member data.
+      const [grants] = await prisma.$queryRaw<{ ready: boolean }[]>`
+        SELECT bool_and(has_table_privilege(relation, operation)) AS ready
+        FROM (VALUES ('"Conversation"'), ('"ConversationParticipant"'), ('"ChatMessage"')) AS tables(relation)
+        CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE')) AS operations(operation)
+      `;
+      if (!grants?.ready) throw new Error("Staging chat permissions incomplete.");
     }
     configureStagingOnboarding(process.env);
     if (!await cameraAssetsReady()) throw new Error("Staging camera assets unavailable.");

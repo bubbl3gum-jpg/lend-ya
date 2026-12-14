@@ -1,5 +1,24 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+
+// Match the owner track record without loading booking history or review comments.
+export async function getOwnerReviewSummary(ownerId: number) {
+  const { _avg, _count } = await prisma.verifiedReview.aggregate({
+    where: {
+      subjectId: ownerId,
+      booking: {
+        ownerId,
+        status: "COMPLETED",
+        handoff: { confirmedAt: { not: null }, conditionConfirmed: true },
+        return: { confirmedAt: { not: null }, conditionConfirmed: true },
+      },
+    },
+    _avg: { rating: true },
+    _count: true,
+  });
+  return { rating: _avg.rating, count: _count };
+}
+
 export async function getTrustProfile(userId: number) {
   const user = await prisma.user.findUnique({
     where: { id: userId },

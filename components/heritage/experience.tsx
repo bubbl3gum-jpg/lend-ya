@@ -24,7 +24,7 @@ function subscribe(callback: () => void) {
     window.removeEventListener("hustlen:preferences", callback);
   };
 }
-function usePreference(key: string, fallback: string, allowed: string[]) {
+export function usePreference(key: string, fallback: string, allowed: string[]) {
   const value = useSyncExternalStore(
     subscribe,
     () => {

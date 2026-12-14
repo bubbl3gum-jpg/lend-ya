@@ -20,7 +20,7 @@ import { checklistItems } from "../lib/rental-checklist";
 type Actor = {id:number;email:string;cookie:string};
 type Message = {id:number;body:string;status:string;sequence:number;updatedSequence:number;deliverySequence:number|null;senderId:number};
 type Case = {id:number;messageId:number|null;version:number;status:string;kind:string;targetUserId:number};
-type Payload = {analysis:{id:number;messageId:number;status:string;recommendation:{suggestedOutcome:string;requiresHumanReview:boolean;providerVersion:string}|null}[];user:{id:number};listing:{id:number};conversationId:number;message:Message;messages:Message[];cursor:number;hasMore:boolean;nextBefore:number|null;conversation:{unreadCount:number;lastReadSequence:number};cases:Case[];case:Case;caseId:number;booking:{id:number;status:string};notices:{corrected:boolean}[];quote:{dailyPrice:string;totalPrice:string;deposit:string};code:string;outcome:string;replayed:boolean;conversations:{id:number;lastActivityAt:string}[]};
+type Payload = {unreadCount:number;analysis:{id:number;messageId:number;status:string;recommendation:{suggestedOutcome:string;requiresHumanReview:boolean;providerVersion:string}|null}[];user:{id:number};listing:{id:number};conversationId:number;message:Message;messages:Message[];cursor:number;hasMore:boolean;nextBefore:number|null;conversation:{unreadCount:number;lastReadSequence:number};cases:Case[];case:Case;caseId:number;booking:{id:number;status:string};notices:{corrected:boolean}[];quote:{dailyPrice:string;totalPrice:string;deposit:string};code:string;outcome:string;replayed:boolean;conversations:{id:number;lastActivityAt:string}[]};
 test("Milestone 2: isolated chat, multilingual safety, scoped review, browser delivery and restart persistence",{timeout:300000},async(t)=>{
   const db=await connectTestDatabase();
   // These SQL queue/lease fixtures use NOW() in UTC-convention timestamp
@@ -30,7 +30,7 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
   const logfile=path.join(process.env.MRT_TEST_ARTIFACT_DIR!,"chat-server.log"),log=openSync(logfile,"a");
   let server:ChildProcess|undefined,browser:Awaited<ReturnType<typeof chromium.launch>>|undefined;
   async function stop(){if(server&&server.exitCode===null&&server.signalCode===null){const done=once(server,"exit");server.kill("SIGTERM");const timer=setTimeout(()=>server?.kill("SIGKILL"),5000);await done;clearTimeout(timer);}}
-  async function start(enabled:boolean,analysisMode="mock-shadow"){server=spawn(process.execPath,["node_modules/next/dist/bin/next","dev",...nextDevBundlerArgs(),"--hostname","localhost","--port",String(process.env.TEST_CHAT_PORT)],{env:{...process.env,NODE_ENV:"development",CHAT_ENABLED:String(enabled),CHAT_PREVIEW_USER_IDS:"",CHAT_ANALYSIS_MODE:analysisMode},stdio:["ignore",log,log]});for(let i=0;i<100;i++){if(server.exitCode!==null)throw Error("Chat server stopped; inspect owned artifact log.");try{if((await fetch(base+"/api/listings",{signal:AbortSignal.timeout(2000)})).ok)return;}catch{}await new Promise(r=>setTimeout(r,200));}throw Error("Chat server did not become ready.");}
+  async function start(enabled:boolean | undefined,analysisMode="mock-shadow",preview=""){server=spawn(process.execPath,["node_modules/next/dist/bin/next","dev",...nextDevBundlerArgs(),"--hostname","localhost","--port",String(process.env.TEST_CHAT_PORT)],{env:{...process.env,NODE_ENV:"development",CHAT_ENABLED:enabled === undefined ? undefined : String(enabled),CHAT_PREVIEW_USER_IDS:enabled === undefined ? undefined : preview,CHAT_ANALYSIS_MODE:analysisMode},stdio:["ignore",log,log]});for(let i=0;i<100;i++){if(server.exitCode!==null)throw Error("Chat server stopped; inspect owned artifact log.");try{if((await fetch(base+"/api/listings",{signal:AbortSignal.timeout(2000)})).ok)return;}catch{}await new Promise(r=>setTimeout(r,200));}throw Error("Chat server did not become ready.");}
   const api=async(url:string,cookie="",method="GET",body?:object|FormData,headers:Record<string,string>={})=>{const r=await fetch(base+url,{method,headers:{Cookie:cookie,...(body instanceof FormData?{}:{"Content-Type":"application/json"}),...headers},...(body?{body:body instanceof FormData?body:JSON.stringify(body)}:{}),redirect:"manual"});const bytes=Buffer.from(await r.arrayBuffer());let json={} as Payload;try{json=JSON.parse(bytes.toString());}catch{}return {status:r.status,json,bytes,cookie:r.headers.get("set-cookie")?.split(";")[0]??""};};
   const register=async(name:string):Promise<Actor>=>{const email=`${name}-${tag}@example.test`;const r=await api("/api/auth/register","","POST",{name,email,password});assert.equal(r.status,201);return {id:r.json.user.id,email,cookie:r.cookie};};
   try{
@@ -44,17 +44,30 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
     const listing=await api("/api/listings",owner.cookie,"POST",form);assert.equal(listing.status,201);const listingId=listing.json.listing.id;
     let cid=0,firstId=0,heldCase=0,heldId=0,paginationConversationId=0,paginationReleasedBody="";
     const send=(actor:Actor,body:string,extra:object={},key=randomUUID())=>api(`/api/conversations/${cid}/messages`,actor.cookie,"POST",{body,clientMessageId:key,...extra});
+    const countUnread = async (actor: Actor) => {
+      const response = await api("/api/conversations/unread", actor.cookie);
+      assert.equal(response.status, 200);
+      return response.json.unreadCount;
+    };
     const caseFor=async(messageId:number)=>(await db.query('SELECT id FROM "ChatModerationCase" WHERE "messageId"=$1 AND kind=\'SYSTEM\'',[messageId])).rows[0].id as number;
     const claim=async(actor:Actor,id:number)=>api(`/api/admin/chat/cases/${id}/claim`,actor.cookie,"POST",{});
     const read=async(actor:Actor,id:number)=>api(`/api/admin/chat/cases/${id}`,actor.cookie);
     const decide=async(actor:Actor,id:number,action:string,reason="Reviewed contextual evidence",classification="NO_VIOLATION")=>{const r=await read(actor,id);assert.equal(r.status,200);return api(`/api/admin/chat/cases/${id}/decision`,actor.cookie,"POST",{action,reason,classification,expectedVersion:r.json.case.version});};
-    await t.test("feature flag is server-side, off by default, with no general-user bypass",async()=>{
+    await t.test("the server respects explicit opt-out and never opens a one-sided preview",async()=>{
       assert.equal((await api("/api/conversations",borrower.cookie,"POST",{listingId})).status,503);
       assert.equal((await api("/api/conversations",borrower.cookie,"GET",undefined,{"X-Chat-Enabled":"true"})).status,503);
       assert.equal((await db.query('SELECT count(*)::int n FROM "Conversation"')).rows[0].n,0);
       assert.equal((await api("/api/admin/chat/cases",plainAdmin.cookie)).status,403);
       const page=await fetch(base+"/messages",{headers:{Cookie:borrower.cookie}});assert.match(await page.text(),/Private chat is disabled/);
-      await stop();await start(true);
+      assert.equal((await api("/api/conversations/unread", borrower.cookie)).status, 503);
+      await stop();
+      await start(false, "mock-shadow", String(borrower.id));
+      assert.equal((await api("/api/conversations", borrower.cookie, "POST", { listingId })).status, 403);
+      assert.equal(await prisma.conversation.count(), 0);
+      await stop();
+      await start(undefined); // Ordinary local development with neither chat override.
+      assert.equal((await api("/api/conversations/unread")).status, 401);
+      assert.equal((await api(`/api/conversations/unread?userId=${owner.id}`, borrower.cookie)).status, 400);
     });
     await t.test("pre-booking creation deduplicates races, derives participants and rejects forged identities",async()=>{
       assert.equal((await api("/api/conversations","","POST",{listingId})).status,401);
@@ -64,6 +77,13 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       r.forEach(x=>assert.equal(x.status,200));cid=r[0].json.conversationId;r.forEach(x=>assert.equal(x.json.conversationId,cid));
       assert.equal((await db.query('SELECT count(*)::int n FROM "Conversation"')).rows[0].n,1);
       assert.equal((await db.query('SELECT count(*)::int n FROM "Booking"')).rows[0].n,0);
+      const stale = { "X-Chat-Viewer": String(owner.id) };
+      assert.equal((await api("/api/conversations", borrower.cookie, "GET", undefined, stale)).status, 409);
+      const changed = await api(`/api/conversations/${cid}/messages`, borrower.cookie, "POST",
+        { body: "Draft from a different account", clientMessageId: randomUUID() }, stale);
+      assert.equal(changed.status, 409);
+      assert.equal(changed.json.code, "CHAT_SESSION_CHANGED");
+      assert.equal((await db.query('SELECT count(*)::int n FROM "ChatMessage"')).rows[0].n, 0);
       assert.equal((await api(`/api/conversations/${cid}/messages`,outsider.cookie)).status,404);
       assert.equal((await api("/api/conversations",outsider.cookie)).json.conversations.length,0);
       assert.equal((await send(borrower,"Forged",{senderId:owner.id})).status,400);
@@ -79,12 +99,17 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       for(const body of ["Reply from owner", "Pickup details next", "Another followup"]){assert.equal((await send(owner,`${body} ${tag}`)).status,200);}
       let cursor=0;const ids:number[]=[];for(let i=0;i<5;i++){const r=await api(`/api/conversations/${cid}/messages?after=${cursor}&limit=2`,owner.cookie);assert.equal(r.status,200);ids.push(...r.json.messages.map(m=>m.id));assert.ok(r.json.cursor>=cursor);cursor=r.json.cursor;if(!r.json.hasMore)break;}assert.equal(new Set(ids).size,4);
       const latest=await api(`/api/conversations/${cid}/messages?limit=2`,borrower.cookie);assert.equal(latest.json.messages.length,2);assert.ok(latest.json.nextBefore);const older=await api(`/api/conversations/${cid}/messages?before=${latest.json.nextBefore}&limit=2`,borrower.cookie);assert.equal(older.json.messages.length,2);
+      assert.equal(await countUnread(owner), 1);
+      assert.equal(await countUnread(borrower), 3);
+      assert.equal(await countUnread(outsider), 0);
       const newest=latest.json.messages[1];assert.equal((await api(`/api/conversations/${cid}/read`,borrower.cookie,"POST",{throughMessageId:newest.id})).status,200);
+      assert.equal(await countUnread(borrower), 0);
       const prior=(await api(`/api/conversations/${cid}/messages`,borrower.cookie)).json.conversation.lastReadSequence;await api(`/api/conversations/${cid}/read`,borrower.cookie,"POST",{throughMessageId:firstId});assert.equal((await api(`/api/conversations/${cid}/messages`,borrower.cookie)).json.conversation.lastReadSequence,prior);
       assert.equal((await api(`/api/conversations/${cid}/messages?after=999999`,borrower.cookie)).status,400);
     });
     await t.test("held-message privacy, case assignment, bounded evidence, read auditing and delayed release recovery",async()=>{
-      const held=await send(owner,`I will kill you ${tag}`);assert.equal(held.json.message.status,"HELD");heldId=held.json.message.id;heldCase=await caseFor(heldId);
+      const held=await send(owner,`I will kill you ${tag}`);assert.equal(held.json.message.status,"HELD");heldId=held.json.message.id;
+      assert.equal(await countUnread(borrower), 0);heldCase=await caseFor(heldId);
       assert.ok(!(await api(`/api/conversations/${cid}/messages`,borrower.cookie)).json.messages.some(m=>m.id===heldId));
       assert.equal((await api(`/api/conversations/${cid}/read`,borrower.cookie,"POST",{throughMessageId:heldId})).status,400);
       const later=await send(owner,`Later allowed update ${tag}`);assert.equal(later.status,200);const before=(await api(`/api/conversations/${cid}/messages`,borrower.cookie)).json.cursor;await api(`/api/conversations/${cid}/read`,borrower.cookie,"POST",{throughMessageId:later.json.message.id});
@@ -93,6 +118,7 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       const audit=(await db.query('SELECT * FROM "AdminAuditLog" WHERE action=\'CHAT_EVIDENCE_VIEWED\' AND "targetId"=$1',[heldCase])).rows;assert.ok(audit.length);assert.equal(audit[0].adminId,admin.id);assert.ok(!JSON.stringify(audit).includes(`I will kill you ${tag}`));
       const released=await decide(admin,heldCase,"RELEASE","Quoted text reviewed; no account penalty");assert.equal(released.status,200);
       const delta=await api(`/api/conversations/${cid}/messages?after=${before}`,borrower.cookie);assert.ok(delta.json.messages.some(m=>m.id===heldId));assert.equal(delta.json.conversation.unreadCount,1);
+      assert.equal(await countUnread(borrower), 1);
       assert.equal((await db.query('SELECT count(*)::int n FROM "ChatOutboxEvent" WHERE "dedupKey"=$1',[`message:${heldId}:visible`])).rows[0].n,1);
       assert.equal((await api(`/api/admin/chat/cases/${heldCase}/decision`,admin.cookie,"POST",{action:"RELEASE",reason:"duplicate",classification:"NO_VIOLATION",expectedVersion:detail.json.case.version})).status,409);
       await assert.rejects(db.query('UPDATE "ChatMessage" SET body=\'rewritten\' WHERE id=$1',[heldId]),/immutable/);
@@ -215,12 +241,49 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       const older=await api(`/api/conversations/${other}/messages?limit=50&before=${latest.json.nextBefore}`,outsider.cookie);assert.ok(older.json.messages.some(m=>m.id===held.json.message.id));
       await db.query('DELETE FROM "ChatRateLimit"');
     });
-    await t.test("real two-user browser polling, read indicators, report/block controls and admin case UI",async()=>{
+    await t.test("real two-user browser polling, read indicators, report/block controls and admin case UI",async(browserTest)=>{
+      // Close active tabs even on assertion failure so they cannot poll the restart fixture.
+      browserTest.after(async () => {
+        await browser?.close();
+        browser = undefined;
+      });
+      // Start the live exchange after the synthetic API history, including late releases.
+      for (const actor of [owner, borrower]) {
+        const history = await api(`/api/conversations/${cid}/messages?limit=50`, actor.cookie);
+        const latest = history.json.messages
+          .filter((message) => message.senderId !== actor.id && message.deliverySequence !== null)
+          .sort((a, b) => b.deliverySequence! - a.deliverySequence!)[0];
+        if (latest) {
+          assert.equal((await api(`/api/conversations/${cid}/read`, actor.cookie, "POST", { throughMessageId: latest.id })).status, 200);
+        }
+      }
+      const bubble = (page: Page, body: string) => page.getByRole("listitem").filter({ has: page.getByText(body, { exact: true }) });
+      const eye = (page: Page, body: string) => bubble(page, body).getByRole("img", { name: "Read", exact: true });
+
       await readyAuthenticationRoutes(base);
       browser=await chromium.launch({executablePath:process.env.MRT_BROWSER_PATH??"/usr/bin/chromium",headless:true});
       const contexts=await Promise.all([browser.newContext(),browser.newContext(),browser.newContext()]);const pages=await Promise.all(contexts.map(c=>c.newPage()));
       let loginNumber=0;
-      const login=async(page:Page,actor:Actor)=>{const save=await loginDiagnostics(page,db,"chat-"+loginNumber++);try{await page.goto(base+"/login");await page.getByLabel("Email address",{exact:true}).fill(actor.email);await page.getByLabel("Password",{exact:true}).fill(password);await page.getByRole("button",{name:"Log in",exact:true}).click({noWaitAfter:true});await expect(page).not.toHaveURL(/\/login$/);await save("passed");}catch(error){await save("failed");throw error;}};
+      const login = async (page: Page, actor: Actor) => {
+        const save = await loginDiagnostics(page, db, "chat-" + loginNumber++);
+        try {
+          await page.goto(base + "/login");
+          const form = page.locator('form[data-auth-ready="true"]');
+          await form.getByLabel("Email address", { exact: true }).fill(actor.email);
+          await form.getByLabel("Password", { exact: true }).fill(password);
+          // A successful POST and the subsequent document navigation are separate requests.
+          const [response] = await Promise.all([
+            page.waitForResponse(r => r.url() === base + "/api/auth/login" && r.request().method() === "POST"),
+            form.getByRole("button", { name: "Log in", exact: true }).click(),
+          ]);
+          assert.equal(response.status(), 200);
+          await expect(page).toHaveURL(base + (actor.id === admin.id ? "/admin" : "/dashboard"));
+          await save("passed");
+        } catch (error) {
+          await save("failed");
+          throw error;
+        }
+      };
       await login(pages[0],owner);await login(pages[1],borrower);await login(pages[2],admin);
       let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;});let held=0;
       await pages[1].route(/\/_next\/static\/.*\.js(?:\?|$)/,async route=>{held++;await gate;await route.continue();});
@@ -234,14 +297,44 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       await pages[1].getByRole("button",{name:"Chat with Owner",exact:true}).click();
       assert.equal((await conversationResponse).status(),200);
       await expect(pages[1]).toHaveURL(`${base}/messages/${cid}`,{timeout:30000});await pages[0].goto(`${base}/messages/${cid}`);
-      const hello=`Browser message ${tag}`;await pages[0].getByLabel("Message",{exact:true}).fill(hello);await pages[0].getByRole("button",{name:"Send message",exact:true}).click();await expect(pages[1].getByText(hello,{exact:true})).toBeVisible({timeout:15000});await pages[1].getByRole("button",{name:"Mark loaded messages read"}).click();
-      const item=pages[0].getByRole("listitem").filter({has:pages[0].getByText(hello,{exact:true})});await expect(item.getByText("Read",{exact:true})).toBeVisible({timeout:15000});
-      await pages[1].getByRole("listitem").filter({has:pages[1].getByText(hello,{exact:true})}).getByRole("button",{name:/Report message/}).click();await pages[1].getByLabel("Report reason").fill("Browser reporting flow");await pages[1].getByRole("button",{name:"Submit message report"}).click();await expect(pages[1].getByText(/Report saved as case/)).toBeVisible();
-      await pages[1].getByRole("button",{name:"Block contact",exact:true}).click();await expect(pages[1].getByRole("button",{name:"Unblock contact",exact:true})).toBeVisible();await pages[1].getByRole("button",{name:"Unblock contact",exact:true}).click();
+      const hello = `Browser message ${tag}`;
+      const safety = pages[1].getByRole("button", { name: "Contact and safety", exact: true });
+      const dialog = pages[1].getByRole("dialog");
+      await safety.click();
+      await expect(dialog).toBeVisible();
+      await pages[0].getByLabel("Message", { exact: true }).fill(hello);
+      await pages[0].getByRole("button", { name: "Send message", exact: true }).click();
+      await pages[1].bringToFront();
+      await expect(pages[1].getByText(hello, { exact: true })).toBeVisible({ timeout: 15000 });
+      // A message fetched behind the modal must remain unread across the next poll.
+      await pages[1].waitForResponse((r) => new URL(r.url()).pathname === `/api/conversations/${cid}/messages` && r.request().method() === "GET");
+      assert.equal((await api(`/api/conversations/${cid}/messages`, borrower.cookie)).json.conversation.unreadCount, 1);
+      await expect(eye(pages[0], hello)).toHaveCount(0);
+      await pages[1].keyboard.press("Escape");
+      await expect(dialog).not.toBeVisible();
+      await expect(eye(pages[0], hello)).toBeVisible({ timeout: 15000 });
+      await expect(eye(pages[1], hello)).toHaveCount(0);
+
+      await bubble(pages[1], hello).getByRole("button", { name: /Report message/ }).click();
+      await dialog.getByLabel("Report reason").fill("Browser reporting flow");
+      await dialog.getByRole("button", { name: "Submit message report" }).click();
+      await expect(dialog).not.toBeVisible();
+      await expect(pages[1].getByText(/Report saved as case/)).toBeVisible();
+      await safety.click();
+      await dialog.getByRole("button", { name: "Block contact", exact: true }).click();
+      await dialog.getByRole("button", { name: "Unblock contact", exact: true }).click();
+      await expect(dialog.getByRole("button", { name: "Block contact", exact: true })).toBeVisible();
+      await pages[1].keyboard.press("Escape");
       const review=await send(owner,`Review this link https://bit.ly/${tag}`);const caseId=await caseFor(review.json.message.id);
       for(let n=0;n<100;n++){if(!(await processAnalysis(prisma)).processed)break;}
       // Compile the authenticated dev page before testing its client transition.
       // This does not claim the case or read its protected evidence.
+      // Webpack can reload a mounted queue while compiling its first mutation,
+      // discarding a successful claim response. Warm the endpoints with no session.
+      const reviewPath = `/api/admin/chat/cases/${caseId}`;
+      assert.equal((await api(`${reviewPath}/claim`, "", "POST", {})).status, 401);
+      assert.equal((await api(`${reviewPath}/decision`, "", "POST", {})).status, 401);
+      assert.equal((await api(reviewPath)).status, 401);
       assert.equal((await pages[2].request.get(`${base}/admin/chat/${caseId}`)).status(),200);
       await pages[2].goto(base+"/admin/chat");
       const claimed=pages[2].waitForResponse(r=>new URL(r.url()).pathname===`/api/admin/chat/cases/${caseId}/claim`&&r.request().method()==="POST");
@@ -249,7 +342,138 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       assert.equal((await claimed).status(),200);
       await expect(pages[2]).toHaveURL(`${base}/admin/chat/${caseId}`,{timeout:30000});
       await expect(pages[2].getByText(review.json.message.body,{exact:true})).toBeVisible({timeout:30000});await expect(pages[2].getByText(`Unverified shadow analysis · message #${review.json.message.id}`,{exact:true})).toBeVisible();await pages[2].getByLabel("Decision",{exact:true}).selectOption("DISMISS");await pages[2].getByLabel("Decision explanation").fill("Harmless external link reviewed in context");await pages[2].getByRole("button",{name:"Save moderation decision"}).click();await expect(pages[2].getByText(/Decision: DISMISS/)).toBeVisible();
-      await pages[1].goto(base+"/messages");await expect(pages[1].getByRole("heading",{name:"Messages",exact:true})).toBeVisible();const reconnectContext=await browser.newContext();const reconnectPage=await reconnectContext.newPage();await login(reconnectPage,outsider);await reconnectPage.goto(`${base}/messages/${paginationConversationId}`);await expect(reconnectPage.getByText(paginationReleasedBody,{exact:true})).toBeVisible({timeout:20000});await reconnectContext.close();await browser.close();browser=undefined;
+      await browserTest.test("a renter checks the owner profile and gets a private reply before booking", async () => {
+        const [ownerPage, renterPage] = pages;
+        // The earlier listing already has bookings. Give this inquiry its own listing.
+        const title = "Weekend camera rental";
+        form.set("title", title);
+        const created = await api("/api/listings", owner.cookie, "POST", form);
+        assert.equal(created.status, 201);
+        const inquiryId = created.json.listing.id;
+        const listingUrl = `${base}/listings/${inquiryId}`;
+        await renterPage.setViewportSize({ width: 390, height: 844 });
+        await Promise.all([ownerPage.goto(listingUrl), renterPage.goto(base + "/listings")]);
+        const card = renterPage.getByRole("article").filter({ hasText: title });
+        await expect(card.getByRole("link", { name: "ChatOwner" })).toHaveAttribute("href", `/profile/${owner.id}?role=owner`);
+        await card.getByRole("heading", { name: title }).click();
+        await expect(renterPage).toHaveURL(listingUrl);
+        await expect(renterPage.locator("#listing-owner-stats")).toContainText("5.0 / 5");
+        const profilePath = `/profile/${owner.id}?role=owner`;
+        const ownerLink = renterPage.getByRole("link", { name: /ChatOwner/ });
+        await expect(ownerLink).toHaveAttribute("href", profilePath);
+        await ownerLink.click();
+        await expect(renterPage).toHaveURL(base + profilePath, { timeout: 30000 });
+        await expect(renterPage.getByRole("heading", { name: "ChatOwner" })).toBeVisible();
+        await expect(renterPage.getByText("Score pending", { exact: true })).toBeVisible();
+        await expect(renterPage.getByRole("tab", { name: "Owner track record", selected: true })).toBeVisible();
+        await expect(renterPage.getByRole("tabpanel")).toContainText("5.0 / 5");
+        await expect(renterPage.getByText(owner.email)).toHaveCount(0);
+        await db.query('UPDATE "User" SET "trustScore" = 82 WHERE id = $1', [owner.id]);
+        await renterPage.goto(listingUrl);
+        await expect(renterPage.locator("#listing-owner-stats")).toContainText("Trust score 82 / 100");
+        await expect(renterPage.getByRole("button", { name: "Chat with Owner", exact: true })).toBeEnabled();
+        await renterPage.screenshot({ path: path.join(process.env.MRT_TEST_ARTIFACT_DIR!, "chat-listing-mobile.png"), caret: "initial" });
+
+        await expect(ownerPage.getByRole("button", { name: "Chat with Owner" })).toHaveCount(0);
+        await ownerPage.getByRole("link", { name: "Messages", exact: true }).click();
+        await expect(ownerPage.getByRole("link", { name: /Chat fixture/ }).first()).toBeVisible({ timeout: 30000 });
+        const inquiry = ownerPage.getByRole("link", { name: title });
+        await expect(inquiry).toHaveCount(0);
+
+        await renterPage.getByRole("button", { name: "Chat with Owner", exact: true }).click();
+        await expect(renterPage).toHaveURL(/\/messages\/\d+$/, { timeout: 30000 });
+        const thread = new URL(renterPage.url()).pathname;
+        assert.notEqual(thread, `/messages/${cid}`);
+        const question = "Is the camera available this Saturday?";
+        await renterPage.getByLabel("Message", { exact: true }).fill(question);
+        await renterPage.getByRole("button", { name: "Send message", exact: true }).click();
+
+        // Seeing the inbox preview must leave the question unread.
+        await ownerPage.bringToFront();
+        await expect(inquiry.getByText(question, { exact: true })).toBeVisible({ timeout: 15000 });
+        await expect(inquiry).toHaveAttribute("href", thread);
+        await expect(inquiry.getByText("1 unread", { exact: true })).toBeVisible();
+        await expect(ownerPage.getByRole("link", { name: "Messages", exact: true })).toHaveAccessibleDescription(/Unread messages/, { timeout: 22000 });
+        await expect(bubble(renterPage, question).getByText("Sent", { exact: true })).toHaveCount(1);
+        await expect(eye(renterPage, question)).toHaveCount(0);
+        await inquiry.click();
+        await expect(ownerPage).toHaveURL(base + thread);
+        await expect(ownerPage.getByText(question, { exact: true })).toBeVisible();
+        await expect(eye(renterPage, question)).toBeVisible({ timeout: 15000 });
+
+        const composer = ownerPage.getByLabel("Message", { exact: true });
+        const ownerSend = ownerPage.getByRole("button", { name: "Send message", exact: true });
+        await expect(ownerSend).toBeDisabled();
+        const firstLine = "Yes, Saturday is available.";
+        const secondLine = "What time works for you?";
+        const reply = firstLine + "\n" + secondLine;
+        await composer.fill(firstLine);
+        await composer.press("Shift+Enter");
+        await expect(composer).toHaveValue(firstLine + "\n");
+        await ownerPage.keyboard.insertText(secondLine);
+        await expect(composer).toHaveValue(reply);
+        await composer.press("Enter");
+        await expect(composer).toHaveValue("");
+        await renterPage.bringToFront();
+        await expect(renterPage.getByText(reply, { exact: true })).toBeVisible({ timeout: 15000 });
+        await expect(eye(ownerPage, reply)).toBeVisible({ timeout: 15000 });
+        await expect(eye(renterPage, reply)).toHaveCount(0);
+        assert.ok(await renterPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+        await renterPage.screenshot({ path: path.join(process.env.MRT_TEST_ARTIFACT_DIR!, "chat-renter-mobile.png"), fullPage: true });
+        await ownerPage.screenshot({ path: path.join(process.env.MRT_TEST_ARTIFACT_DIR!, "chat-owner.png"), fullPage: true });
+
+        const colors = renterPage.getByRole("button", { name: "Chat colors" });
+        const picker = renterPage.getByRole("dialog", { name: "Chat colors" });
+        const sent = renterPage.locator('[data-own="true"] > div').filter({ hasText: question });
+        const received = renterPage.locator('[data-own="false"] > div').filter({ hasText: firstLine });
+        const draft = renterPage.getByLabel("Message", { exact: true });
+        const original = await sent.evaluate((el) => getComputedStyle(el).backgroundColor);
+        await draft.fill("Does the camera come with a spare battery?");
+        await colors.click();
+        await expect(picker.getByRole("button", { name: "Original", pressed: true })).toBeVisible();
+        await picker.getByRole("button", { name: "Pink & blue" }).press("Enter");
+        await expect(picker).not.toBeVisible();
+        await expect(colors).toBeFocused();
+        await expect(draft).toHaveValue("Does the camera come with a spare battery?");
+        await expect(sent).toHaveCSS("background-color", "rgb(242, 181, 188)");
+        await expect(received).toHaveCSS("background-color", "rgb(168, 213, 226)");
+        await expect(eye(renterPage, question)).toBeVisible();
+        await expect(ownerPage.locator('[data-own="true"] > div').filter({ hasText: firstLine })).toHaveCSS("background-color", original);
+        await renterPage.emulateMedia({ colorScheme: "dark" });
+        await expect(received).toHaveCSS("color", "rgb(14, 33, 23)");
+        await expect(eye(renterPage, question)).toHaveCSS("color", "rgb(48, 68, 59)");
+        await draft.clear();
+        await renterPage.screenshot({ path: path.join(process.env.MRT_TEST_ARTIFACT_DIR!, "chat-pastel.png") });
+        await renterPage.reload();
+        await expect(sent).toHaveCSS("background-color", "rgb(242, 181, 188)");
+        await colors.click();
+        await expect(picker.getByRole("button", { name: "Pink & blue", pressed: true })).toBeVisible();
+        await picker.getByRole("button", { name: "Original" }).click();
+        await renterPage.emulateMedia({ colorScheme: "light" });
+        await expect(sent).toHaveCSS("background-color", original);
+        await expect(eye(renterPage, question)).toBeVisible();
+        await renterPage.goto(listingUrl);
+        await renterPage.getByRole("button", { name: "Chat with Owner", exact: true }).click();
+        await expect(renterPage).toHaveURL(base + thread);
+        await expect(renterPage.getByText(reply, { exact: true })).toBeVisible();
+        const threadId = thread.split("/").at(-1);
+        assert.equal((await api(`/api/conversations/${threadId}/messages`, outsider.cookie)).status, 404);
+        assert.equal(await prisma.booking.count({ where: { listingId: inquiryId } }), 0);
+      });
+      await pages[1].goto(base + "/messages");
+      await expect(pages[1].getByRole("heading", { name: "Messages", exact: true })).toBeVisible();
+      const reconnectContext = await browser.newContext({ viewport: { width: 390, height: 760 } });
+      const reconnectPage = await reconnectContext.newPage();
+      await login(reconnectPage, outsider);
+      await reconnectPage.goto(`${base}/messages/${paginationConversationId}`);
+      await reconnectPage.bringToFront();
+      await expect(reconnectPage.getByText(paginationReleasedBody, { exact: true })).toBeVisible({ timeout: 20000 });
+      // This participant has 54 unread messages, including a late release.
+      // Fetching all 54 must not emit a receipt for the offscreen remainder.
+      const remaining = async () => (await api(`/api/conversations/${paginationConversationId}/messages`, outsider.cookie)).json.conversation.unreadCount;
+      await expect.poll(remaining, { timeout: 15000 }).toBeLessThan(54);
+      assert.ok(await remaining() > 0);
+      await reconnectContext.close();
     });
     await t.test("ordinary Admin sees reviewer guidance and non-navigable chat audit references",async()=>{
       const queue=await api("/admin/chat",plainAdmin.cookie);

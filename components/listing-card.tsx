@@ -12,6 +12,7 @@ import type { ListingAvailability } from "@/lib/listing-status";
 export type ListingCardData = {
   id: number;
   title: string;
+  owner: { id: number; name: string };
   description: string;
   category: string;
   condition: string;
@@ -90,7 +91,17 @@ export function ListingCard({
           ) : null}
         </div>
       </Link>
-      <div className="px-4 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 px-4 pb-3 text-sm">
+        <span className="min-w-0 text-muted">
+          {t("listing.owner")}{" "}
+          <Link
+            className="font-medium text-brand underline hover:text-ink"
+            href={`/profile/${listing.owner.id}?role=owner`}
+            prefetch={false}
+          >
+            <bdi className="wrap-anywhere">{listing.owner.name}</bdi>
+          </Link>
+        </span>
         <ListingReportButton listingId={listing.id} />
       </div>
     </article>

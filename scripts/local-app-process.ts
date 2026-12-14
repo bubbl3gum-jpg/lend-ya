@@ -17,7 +17,8 @@ export async function freePort() {
   return port;
 }
 export async function childEnvironment() {
-  const env: NodeJS.ProcessEnv = { NODE_ENV: "development" };
+  // The isolated testing panel and professor role do not have chat table access.
+  const env: NodeJS.ProcessEnv = { NODE_ENV: "development", CHAT_ENABLED: "false", CHAT_PREVIEW_USER_IDS: "" };
   for (const key of [
     "PATH",
     "Path",

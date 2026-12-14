@@ -12,10 +12,30 @@ test("normalization and technical rejection do not pretend to be a legal classif
   assert.equal(normalizeMessage("Ａ\u200b B\n C"),"a b c");
   for(const body of ["", "\n \n", "\u200b", "bad\u0000text", "a".repeat(4001)]) assert.equal(moderateText(body).outcome,"REJECTED");
 });
-test("chat defaults off and retention never activates deletion",()=>{
-  const names=["CHAT_ENABLED","CHAT_PREVIEW_USER_IDS","CHAT_MESSAGE_RETENTION_DAYS","CHAT_EVIDENCE_RETENTION_DAYS"];
+test("only development enables chat by default and explicit settings take precedence", () => {
+  const dev = { NODE_ENV: "development" };
+  assert.equal(chatAvailable(10, {}), false);
+  assert.equal(chatAvailable(10, { NODE_ENV: "test" }), false);
+  assert.equal(chatAvailable(10, { NODE_ENV: "production" }), false);
+  assert.equal(chatAvailable(10, dev), true);
+  for (const value of ["", "false", "TRUE"]) {
+    assert.equal(chatAvailable(10, { ...dev, CHAT_ENABLED: value }), false);
+  }
+  assert.equal(chatAvailable(10, { ...dev, CHAT_PREVIEW_USER_IDS: "" }), false);
+});
+
+test("the server preview list grants only exact IDs when global chat is off", () => {
+  const preview = { NODE_ENV: "development", CHAT_PREVIEW_USER_IDS: "10, 11, 012, 13x" };
+  assert.equal(chatAvailable(10, preview), true);
+  assert.equal(chatAvailable(11, { ...preview, CHAT_ENABLED: "false" }), true);
+  for (const id of [1, 12, 13, 20]) assert.equal(chatAvailable(id, preview), false);
+  assert.equal(chatAvailable(20, { NODE_ENV: "production", CHAT_ENABLED: "true" }), true);
+});
+
+test("retention never activates deletion",()=>{
+  const names=["CHAT_MESSAGE_RETENTION_DAYS","CHAT_EVIDENCE_RETENTION_DAYS"];
   const old=names.map(n=>process.env[n]);
-  try{names.forEach(n=>delete process.env[n]);assert.equal(chatAvailable(10),false);process.env.CHAT_PREVIEW_USER_IDS="10, 11";assert.equal(chatAvailable(10),true);assert.equal(chatAvailable(12),false);process.env.CHAT_MESSAGE_RETENTION_DAYS="90";process.env.CHAT_EVIDENCE_RETENTION_DAYS="365";assert.deepEqual(retentionSettings(),{messageDays:90,reportedEvidenceDays:365,automaticDeletionEnabled:false});}
+  try{names.forEach(n=>delete process.env[n]);process.env.CHAT_MESSAGE_RETENTION_DAYS="90";process.env.CHAT_EVIDENCE_RETENTION_DAYS="365";assert.deepEqual(retentionSettings(),{messageDays:90,reportedEvidenceDays:365,automaticDeletionEnabled:false});}
   finally{names.forEach((n,i)=>{if(old[i]===undefined)delete process.env[n];else process.env[n]=old[i];});}
 });
 test("context, targeted obfuscation and independent risk clauses preserve original input",()=>{

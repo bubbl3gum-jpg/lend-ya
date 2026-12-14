@@ -16,8 +16,10 @@ test("USD display retains zero, fractional and DECIMAL(12,2) maximum values in e
   }
 });
 test("exact locales, complete typed catalogues and matching interpolation contracts", () => {
-  assert.equal(Object.keys(en).length, 416);
-  for (const id of ["wallet.held","wallet.depositHeld","wallet.depositReleased","wallet.rentalFee","wallet.income","wallet.booking"] as const) {
+  assert.equal(Object.keys(en).length, 422);
+  for (const id of [
+    "nav.unread", "listing.trustScore", "listing.scorePending", "listing.ownerReviews", "listing.noReviews", "listing.chatHint",
+    "wallet.held","wallet.depositHeld","wallet.depositReleased","wallet.rentalFee","wallet.income","wallet.booking"] as const) {
     assert.ok(en[id].trim() && zhTW[id].trim());
     assert.notEqual(en[id], zhTW[id]);
   }

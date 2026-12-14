@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { logOperationalError } from "../operational-error";
 import { getCurrentUser } from "@/lib/auth";
 import { readJsonObject } from "@/lib/api-response";
@@ -42,6 +43,11 @@ export async function chatApi(run: (user: NonNullable<Awaited<ReturnType<typeof 
   try {
     const user = await getCurrentUser();
     if (!user) fail(401, "AUTH_REQUIRED", "Authentication required.");
+    // The cookie authenticates the caller. Reject stale tabs after an account switch.
+    const viewer = (await headers()).get("x-chat-viewer");
+    if (viewer !== null && viewer !== String(user.id)) {
+      fail(409, "CHAT_SESSION_CHANGED", "Your signed-in account changed. Reopen Messages.");
+    }
     if (admin && (user.role !== "ADMIN" || user.accountStatus !== "ACTIVE")) fail(403, "REVIEWER_REQUIRED", "Active administrator permission required.");
     if (!admin && !chatAvailable(user.id)) fail(503, "CHAT_DISABLED", "Private chat is not enabled for this account.");
     response = Response.json(await run(user));

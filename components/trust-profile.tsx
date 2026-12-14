@@ -3,8 +3,15 @@ import Link from "next/link";
 import { formatRentalTime } from "@/lib/booking-time";
 import { useState } from "react";
 import type { TrustProfileData } from "@/lib/trust-profile";
-export function TrustProfile({ profile }: { profile: TrustProfileData }) {
-  const [role, setRole] = useState<"renter" | "owner">("renter");
+
+export function TrustProfile({
+  profile,
+  initialRole = "renter",
+}: {
+  profile: TrustProfileData;
+  initialRole?: "renter" | "owner";
+}) {
+  const [role, setRole] = useState(initialRole);
   const stats = role === "renter" ? profile.renterStats : profile.ownerStats;
   return (
     <div className="space-y-6">

@@ -1,0 +1,349 @@
+.thread {
+  flex: 1;
+  min-height: 18rem;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--ink);
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: 1.2rem;
+  overflow: hidden;
+}
+
+.header, .composer, .row, .stamp, .icon, .flag, .send, .avatar {
+  display: flex;
+  align-items: center;
+}
+
+.header {
+  gap: .8rem;
+  padding: .85rem 1rem .85rem .65rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.icon, .flag, .avatar, .send {
+  justify-content: center;
+  flex: none;
+  border-radius: 99px;
+  height: 44px;
+  min-width: 44px;
+  color: var(--accent);
+}
+
+.icon {
+  gap: .4rem;
+  padding-inline: .55rem;
+}
+
+.avatar {
+  width: 44px;
+  font: 600 1.1rem var(--display);
+  background: var(--wash);
+  border: 1px solid var(--rule);
+  overflow: hidden;
+}
+
+.icon:enabled:hover, .flag:hover, .icon[aria-expanded="true"] {
+  background: var(--wash);
+}
+
+.canvas {
+  position: relative;
+  isolation: isolate;
+  background: var(--chat-paper);
+}
+
+.canvas::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: url("/heritage/paper-fibers.png") repeat;
+  opacity: .12;
+}
+
+.log {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 1rem clamp(.8rem, 4vw, 2.3rem) 1.4rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+  outline-offset: -3px;
+}
+
+.empty {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: .6rem;
+  max-width: 21rem;
+  margin: auto;
+  text-align: center;
+  color: var(--muted-ink);
+  font-size: .925rem;
+}
+
+.empty svg {
+  color: var(--accent);
+}
+
+.empty h2 {
+  font: 1.6rem/1.15 var(--display);
+  color: var(--ink);
+}
+
+.older, .date, .jump {
+  display: block;
+  margin: .25rem auto 1rem;
+  width: fit-content;
+  border: 1px solid var(--rule);
+  background: var(--sheet);
+  color: var(--muted-ink);
+  padding: .25rem .8rem;
+  border-radius: 2rem;
+  font-size: .78rem;
+  font-weight: 500;
+}
+
+.older, .jump {
+  padding: .55rem 1rem;
+  color: var(--accent);
+}
+
+.jump {
+  position: absolute;
+  bottom: .8rem;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  box-shadow: 0 2px 6px #121c1514;
+}
+
+.row {
+  margin-block: .85rem;
+}
+
+.row[data-grouped="true"] {
+  margin-top: -.55rem;
+}
+
+.row[data-own="true"] {
+  justify-content: flex-end;
+}
+
+.bubble {
+  min-width: 0;
+  max-width: min(78%, 37rem);
+  padding: .55rem .9rem .35rem;
+  border-radius: 1.05rem 1.05rem 1.05rem .25rem;
+  background: var(--chat-received);
+  border: 1px solid color-mix(in srgb, var(--rule) 65%, transparent);
+  box-shadow: 0 1px 2px #132b190c;
+  line-height: 1.45;
+  text-align: start;
+}
+
+.row[data-own="true"] .bubble {
+  border-radius: 1.05rem 1.05rem .25rem 1.05rem;
+  background: var(--chat-sent);
+  border-color: light-dark(#c2debb, #386c53);
+}
+
+.stamp {
+  justify-content: flex-end;
+  gap: .35rem;
+  font-size: .75rem;
+  color: var(--muted-ink);
+  margin-top: .15rem;
+  min-height: 1.125rem;
+}
+
+.stamp time {
+  flex: none;
+}
+
+.row[data-own="true"] .stamp {
+  color: light-dark(#426048, #cce6d3);
+}
+
+.flag {
+  color: var(--muted-ink);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .row:not(:hover):not(:focus-within) .flag {
+    opacity: 0;
+  }
+}
+
+.footer {
+  border-top: 1px solid var(--rule);
+  padding: .8rem 1rem max(.8rem, env(safe-area-inset-bottom));
+}
+
+.composer {
+  gap: .65rem;
+  align-items: flex-end;
+}
+
+.composer textarea {
+  border-radius: 1.4rem;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  max-height: min(8.5rem, 24dvh);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  resize: none;
+  padding: .6rem 1.1rem;
+  line-height: 1.45;
+  font-size: 1rem;
+}
+
+.composer textarea::placeholder {
+  color: var(--muted-ink);
+}
+
+.send {
+  background: var(--accent);
+  color: var(--on-accent);
+  padding-left: 2px;
+}
+
+.send:enabled:hover {
+  background: color-mix(in srgb, var(--accent) 80%, var(--ink));
+}
+
+.safety {
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: 1.25rem;
+  margin: auto;
+  padding: 1.3rem;
+  font-size: .9rem;
+  width: min(28rem, 94vw);
+  max-height: 90dvh;
+  overflow: auto;
+}
+
+.safety[open] {
+  display: grid;
+  gap: 1rem;
+}
+
+.safety::backdrop {
+  background: rgb(12 22 16 / 55%);
+}
+
+@media (max-width: 639px) {
+  .thread {
+    border-radius: 0;
+    border: 0;
+  }
+  .header {
+    gap: .45rem;
+    padding: .6rem .4rem;
+  }
+  .footer {
+    padding: .65rem .65rem max(.65rem, env(safe-area-inset-bottom)) .25rem;
+  }
+  .composer {
+    gap: .35rem;
+  }
+  .bubble {
+    max-width: 84%;
+  }
+}
+
+/* Keep the booking control clear of the local Next.js development badge. */
+@media (max-width: 1100px) {
+  .footer[data-development="true"] {
+    padding-left: 3.8rem;
+  }
+}
+
+.thread, .swatch {
+  --chat-sent: light-dark(#d7edcf, #28543f);
+  --chat-received: var(--sheet);
+  --chat-paper: color-mix(in srgb, var(--paper) 72%, var(--wash));
+}
+
+.thread[data-palette="pastel"], .swatch[data-palette="pastel"] {
+  --chat-sent: #f2b5bc;
+  --chat-received: #a8d5e2;
+  --chat-paper: light-dark(#f7f3ec, #0e2117);
+}
+
+.thread[data-palette="pastel"] .bubble,
+.thread[data-palette="pastel"] .send {
+  border-color: rgb(14 33 23 / 14%);
+  color: #0e2117;
+}
+
+.thread[data-palette="pastel"] .stamp {
+  color: #30443b;
+}
+
+.thread[data-palette="pastel"] .send {
+  background: var(--chat-sent);
+}
+
+.thread[data-palette="pastel"] .send:enabled:hover {
+  background: #f3dad3;
+}
+
+.colors {
+  width: min(22rem, 94vw);
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: .9rem;
+  padding: .65rem .9rem;
+  border: 1px solid var(--rule);
+  border-radius: .9rem;
+  font-weight: 600;
+}
+
+.choice[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+.choice:hover, .choice[aria-pressed="true"] {
+  background: var(--wash);
+}
+
+.swatch {
+  display: grid;
+  gap: 3px;
+  width: 4.5rem;
+  padding: 6px;
+  border-radius: .6rem;
+  background: var(--chat-paper);
+  border: 1px solid var(--rule);
+}
+
+.swatch::before, .swatch::after {
+  content: "";
+  width: 68%;
+  height: 12px;
+  background: var(--chat-received);
+  border-radius: 7px 7px 7px 1px;
+}
+
+.swatch::after {
+  justify-self: end;
+  background: var(--chat-sent);
+  border-radius: 7px 7px 1px;
+}
+
+@media (max-width: 379px) {
+  .avatar {
+    display: none;
+  }
+}

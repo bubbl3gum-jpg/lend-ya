@@ -3,6 +3,7 @@ import { access, constants } from "node:fs/promises";
 import { join } from "node:path";
 import next from "next";
 import { verificationReady } from "./staging-verify";
+import { globalChatEnabled } from "../lib/chat/config";
 import { stagingIngress } from "./staging-ingress";
 
 // A deployment must render the real marketplace under the restricted DB role.
@@ -55,6 +56,10 @@ async function start() {
   await probe(port, "/", false, 401);
   await probe(port, "/login", true, 200);
   await probe(port, "/api/auth/me", true, 401);
+  if (globalChatEnabled()) {
+    await probe(port, "/api/conversations/unread", true, 401);
+    console.log("Staging listing chat enabled. Database permissions confirmed. Unauthenticated inbox denied.");
+  }
   await probe(port, "/", true, 200);
   delete process.env.STAGING_ACCESS_PASSWORD;
   ready = true;

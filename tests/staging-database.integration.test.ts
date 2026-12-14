@@ -112,7 +112,7 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     assert.equal(await verifiedStagingWorkspace(runtime), false);
     process.env.RAILWAY_ENVIRONMENT_ID = env.RAILWAY_ENVIRONMENT_ID;
     await exerciseStagingMail(runtime);
-    await exerciseMarketplaceGrants(runtime);
+    await exerciseMarketplaceGrants(runtime, appUrl);
     await exerciseStagingWallet(runtime);
     await exerciseStagingOnboarding(runtime);
     await exerciseAnnouncementDrafts(runtime);
@@ -156,6 +156,10 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
         'UPDATE "User" SET "passwordHash"=\'blocked\' WHERE role=\'ADMIN\'',
         'INSERT INTO "User"(name,email,role,"passwordHash","updatedAt") VALUES(\'x\',\'x@test.invalid\',\'ADMIN\',\'blocked\',now())',
         'UPDATE "Dispute" SET status=\'RESOLVED\'',
+        'INSERT INTO "ChatReviewer"("userId") SELECT id FROM "User" WHERE role=\'USER\'',
+        'UPDATE "ChatReviewer" SET enabled=true', 'DELETE FROM "ChatMessage"',
+        'DELETE FROM "ChatOutboxEvent"', 'DELETE FROM "MessageReport"',
+        'UPDATE "UserBlock" SET "createdAt"=now()', 'INSERT INTO "ChatAnalysisJob" DEFAULT VALUES',
         'DELETE FROM "BookingEvidencePhoto"', 'DELETE FROM "AdminAuditLog"',
         'UPDATE "Announcement" SET "startsAt"=now()', 'DELETE FROM "Announcement"',
         'DELETE FROM "AnnouncementEvent"', 'UPDATE "AnnouncementEvent" SET action=\'PUBLISH\'',
@@ -283,7 +287,7 @@ async function exerciseStagingOnboarding(db: PrismaClient) {
 
 // Check real generated-client statements and database triggers under the web
 // login. HTTP authorization and scanner acceptance have separate suites.
-async function exerciseMarketplaceGrants(db: PrismaClient) {
+async function exerciseMarketplaceGrants(db: PrismaClient, appUrl: string) {
   const { id: adminId } = await db.user.findFirstOrThrow({ where: { role: "ADMIN" } });
   const { id: ownerId } = await db.user.findFirstOrThrow({ where: { role: "USER" } });
   const { id: renterId } = await db.user.create({
@@ -308,6 +312,19 @@ async function exerciseMarketplaceGrants(db: PrismaClient) {
     return request;
   });
   await db.booking.update({ where: { id: booking.id }, data: { status: "CONFIRMED" } });
+  // Run the service with Next's server-only marker and a fresh singleton bound
+  // only to this disposable cluster's restricted web login.
+  const chat = spawnSync(process.execPath, [
+    "--import", "tsx", "--conditions=react-server", "tests/support/staging-chat.ts", String(booking.id),
+  ], {
+    env: {
+      PATH: process.env.PATH, NODE_ENV: "production", CHAT_ENABLED: "true", DATABASE_URL: appUrl,
+      NODE_PATH: join(process.cwd(), "node_modules/next/dist/compiled"),
+    },
+    encoding: "utf8", timeout: 30_000,
+  });
+  assert.equal(chat.status, 0, chat.stderr || "Staging chat service check failed");
+
   assert.equal((await db.meetupSession.findUniqueOrThrow({ where: { bookingId: booking.id } })).bookingVersion, 1);
   await db.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "User" WHERE id=${adminId} FOR SHARE`;
