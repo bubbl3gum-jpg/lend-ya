@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useLocale } from "@/components/i18n/locale";
 import { useChatPoll } from "./use-chat-poll";
 
 export function MessagesLink({ userId }: { userId: number }) {
   const { t } = useLocale();
+  const pathname = usePathname();
   const [unread, setUnread] = useState(0);
   const load = useCallback(async (signal: AbortSignal) => {
     const response = await fetch("/api/conversations/unread", { cache: "no-store", signal, headers: { "X-Chat-Viewer": String(userId) } });
@@ -25,7 +27,8 @@ export function MessagesLink({ userId }: { userId: number }) {
   return (
     <Link
       href="/messages"
-      className="heritage-auth-link heritage-inbox inline-flex items-center gap-1.5 hover:underline"
+      className="heritage-inbox inline-flex items-center gap-1.5"
+      aria-current={pathname === "/messages" ? "page" : pathname.startsWith("/messages/") ? "location" : undefined}
       aria-label={t("nav.messages")}
       aria-describedby={showCount ? "chat-unread" : undefined}
     >

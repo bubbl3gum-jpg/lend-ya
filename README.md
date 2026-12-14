@@ -55,7 +55,7 @@ professor and testing panel database roles do not include chat access.
 
 With `npm run dev`, open two separate browser sessions signed in as different
 users. On an active listing, the renter can open the owner's public profile or
-choose **Chat with Owner**. The owner can reply from **Messages**. The same
+choose **Chat with Owner**. The owner can reply from **Inbox**. The same
 pair returns to the same conversation for that listing, even before booking.
 Press Enter to send or Shift+Enter for a new line. Use + to add a booking
 reference. A check means sent. The eye appears on outgoing messages once

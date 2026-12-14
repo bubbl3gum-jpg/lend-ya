@@ -5,25 +5,17 @@ import { usePathname } from "next/navigation";
 import { marketplaceLinks } from "@/lib/marketplace/navigation";
 import { HeaderPreferences } from "@/components/heritage/experience";
 import { HeritageAccountMenu } from "@/components/heritage/account-menu";
-export function MarketplaceNavigation() {
+import { MessagesLink } from "@/components/chat/messages-link";
+
+export function MarketplaceNavigation({ inboxUserId }: { inboxUserId: number | null }) {
   const pathname = usePathname();
   const { t } = useLocale();
+  // Keep a single Inbox link and unread poller when the other links move into Explore.
+  const menuLinks = inboxUserId === null
+    ? marketplaceLinks
+    : marketplaceLinks.filter((link) => link.label !== "nav.mrt");
   return (
     <>
-      <nav
-        className="heritage-primary-navigation"
-        aria-label={t("nav.marketplace")}
-      >
-        {marketplaceLinks.map((link) => (
-          <Link
-            key={link.href}
-            href={link.href}
-            aria-current={pathname === link.href ? "page" : undefined}
-          >
-            {t(link.label)}
-          </Link>
-        ))}
-      </nav>
       <div className="heritage-mobile-navigation">
         <HeritageAccountMenu
           name="Marketplace"
@@ -31,9 +23,27 @@ export function MarketplaceNavigation() {
           menuTitle="nav.marketTitle"
           navigationLabel="nav.marketplace"
           closeLabel="nav.closeMarket"
-          links={marketplaceLinks}
+          links={menuLinks}
         />
       </div>
+      <nav
+        className="heritage-primary-navigation"
+        aria-label={t("nav.marketplace")}
+      >
+        {marketplaceLinks.map((link) =>
+          link.label === "nav.mrt" && inboxUserId !== null ? (
+            <MessagesLink key={inboxUserId} userId={inboxUserId} />
+          ) : (
+            <Link
+              key={link.href}
+              href={link.href}
+              aria-current={pathname === link.href ? "page" : undefined}
+            >
+              {t(link.label)}
+            </Link>
+          ),
+        )}
+      </nav>
     </>
   );
 }

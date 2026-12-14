@@ -375,7 +375,16 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
         await renterPage.screenshot({ path: path.join(process.env.MRT_TEST_ARTIFACT_DIR!, "chat-listing-mobile.png"), caret: "initial" });
 
         await expect(ownerPage.getByRole("button", { name: "Chat with Owner" })).toHaveCount(0);
-        await ownerPage.getByRole("link", { name: "Messages", exact: true }).click();
+        const header = ownerPage.locator(".catalogue-masthead");
+        const inbox = header.getByRole("link", { name: "Inbox", exact: true });
+        await expect(header.getByRole("button", { name: "Explore", exact: true })).toBeHidden();
+        await expect(header.locator(".heritage-primary-navigation a")).toHaveText([
+          "Home", "Browse", "List an item", "My rentals", "Categories", "Inbox", "Customer service",
+        ]);
+        await expect(inbox).toHaveAttribute("href", "/messages");
+        await expect(renterPage.getByRole("link", { name: "Inbox", exact: true })).toBeVisible();
+        await inbox.click();
+        await expect(inbox).toHaveAttribute("aria-current", "page");
         await expect(ownerPage.getByRole("link", { name: /Chat fixture/ }).first()).toBeVisible({ timeout: 30000 });
         const inquiry = ownerPage.getByRole("link", { name: title });
         await expect(inquiry).toHaveCount(0);
@@ -393,11 +402,12 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
         await expect(inquiry.getByText(question, { exact: true })).toBeVisible({ timeout: 15000 });
         await expect(inquiry).toHaveAttribute("href", thread);
         await expect(inquiry.getByText("1 unread", { exact: true })).toBeVisible();
-        await expect(ownerPage.getByRole("link", { name: "Messages", exact: true })).toHaveAccessibleDescription(/Unread messages/, { timeout: 22000 });
+        await expect(ownerPage.getByRole("link", { name: "Inbox", exact: true })).toHaveAccessibleDescription(/Unread messages/, { timeout: 22000 });
         await expect(bubble(renterPage, question).getByText("Sent", { exact: true })).toHaveCount(1);
         await expect(eye(renterPage, question)).toHaveCount(0);
         await inquiry.click();
         await expect(ownerPage).toHaveURL(base + thread);
+        await expect(inbox).toHaveAttribute("aria-current", "location");
         await expect(ownerPage.getByText(question, { exact: true })).toBeVisible();
         await expect(eye(renterPage, question)).toBeVisible({ timeout: 15000 });
 

@@ -276,38 +276,37 @@
 .heritage-primary-navigation a {
   padding-inline: 0.55rem;
 }
-/* Keep the inbox and account menu reachable on one line, including with a badge. */
-.heritage-navigation-controls:has(> .heritage-inbox) {
+/* Keep the full desktop row. Only long account names should truncate. */
+.heritage-navigation-controls:has(.heritage-inbox) {
   flex-wrap: nowrap;
 }
-.heritage-inbox,
-.heritage-inbox ~ .heritage-header-logout {
+.heritage-primary-navigation,
+.heritage-header-logout {
   flex: none;
   white-space: nowrap;
 }
-.heritage-inbox ~ .heritage-account-trigger {
+.heritage-navigation-controls > .heritage-account-trigger {
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.heritage-navigation-controls:has(> .heritage-inbox) .heritage-primary-navigation {
-  gap: 0.2rem;
-  flex: none;
-}
-.heritage-navigation-controls:has(> .heritage-inbox) .heritage-primary-navigation a {
-  padding-inline: 0.36rem;
-}
-@media (min-width: 1101px) and (max-width: 1399px) {
-  .heritage-navigation-controls:has(> .heritage-inbox) .heritage-primary-navigation {
-    display: none;
+@media (min-width: 1101px) and (max-width: 1330px) {
+  .heritage-primary-navigation {
+    gap: clamp(0px, 4vw - 45px, 0.5rem);
   }
-  .heritage-navigation-controls:has(> .heritage-inbox) .heritage-mobile-navigation {
-    display: block;
+  .heritage-primary-navigation a {
+    padding-inline: clamp(0.25rem, 2vw - 18px, 0.55rem);
+  }
+}
+@media (min-width: 1101px) and (max-width: 1199px) {
+  .catalogue-masthead > nav {
+    gap: 0.5rem;
+    padding-inline: 0.875rem;
   }
 }
 .heritage-primary-navigation a:hover,
-.heritage-primary-navigation [aria-current="page"],
+.heritage-primary-navigation [aria-current],
 .heritage-account-trigger {
   background: var(--wash);
 }
@@ -457,12 +456,8 @@ html[data-theme="dark"] .header-moon {
   .market-feature {
     grid-template-columns: minmax(0, 1fr);
   }
-  .heritage-primary-navigation,
   .heritage-header-logout {
     display: none;
-  }
-  .heritage-mobile-navigation {
-    display: block;
   }
   .catalogue-masthead > nav {
     grid-template-columns: 1fr auto;
@@ -562,8 +557,9 @@ html[data-theme="dark"] .header-moon {
     transform: translateY(1px);
   }
 }
-@media (min-width: 761px) and (max-width: 1100px) {
-  .heritage-primary-navigation {
+@media (max-width: 1100px) {
+  .heritage-primary-navigation:not(:has(.heritage-inbox)),
+  .heritage-primary-navigation > a:not(.heritage-inbox) {
     display: none;
   }
   .heritage-mobile-navigation {

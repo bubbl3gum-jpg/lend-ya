@@ -9,7 +9,6 @@ import { MarketplaceHeaderFrame } from "@/components/marketplace/navigation";
 import { readAppearance } from "@/lib/heritage/appearance";
 import { chatAvailable } from "@/lib/chat/config";
 import { getCurrentUser } from "@/lib/auth";
-import { MessagesLink } from "@/components/chat/messages-link";
 import { LogoutButton } from "@/components/logout-button";
 import { MemberAnnouncements } from "@/components/member-announcements";
 import { stagingMemberNotices } from "@/lib/announcements/service";
@@ -31,10 +30,11 @@ export async function SiteHeader({
       suspended={currentUser?.accountStatus === "SUSPENDED"}
     >
       <div className="heritage-navigation-controls flex min-w-0 max-w-full flex-wrap items-center gap-2 text-sm font-medium">
-        <MarketplaceNavigation />
+        <MarketplaceNavigation
+          inboxUserId={currentUser && chatAvailable(currentUser.id) ? currentUser.id : null}
+        />
         {currentUser ? (
           <>
-            {chatAvailable(currentUser.id) && <MessagesLink key={currentUser.id} userId={currentUser.id} />}
             <HeritageAccountMenu
               name={currentUser.name}
               actions={<LogoutButton />}
