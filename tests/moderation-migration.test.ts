@@ -99,7 +99,8 @@ test("Milestone 4B forward migrations preserve populated 4A account, rental, cas
     );
     const additions: Record<string, string[]> = {
       User: ["accountStatus"],
-      Booking: ["requestKey", "requestHash", "documentationContextId", "documentationAcknowledgedAt", "documentationAcceptedAt"],
+      Booking: ["requestKey", "requestHash", "documentationContextId", "documentationAcknowledgedAt", "documentationAcceptedAt", "returnVerificationRevision"],
+      BookingEvidencePhoto: ["preparationRole"],
       Listing: ["adminRestricted"],
       Dispute: [
         "resolvedBy",
@@ -115,11 +116,15 @@ test("Milestone 4B forward migrations preserve populated 4A account, rental, cas
         .rows;
       for (const row of after) {
         if (table === "Booking") {
+          assert.equal(row.returnVerificationRevision, 0, "Historical bookings start at revision zero");
           assert.equal(row.requestKey, null, "Existing bookings receive no invented request identity");
           assert.equal(row.requestHash, null, "Existing bookings receive no invented request hash");
           for (const field of ["documentationContextId", "documentationAcknowledgedAt", "documentationAcceptedAt"]) {
             assert.equal(row[field], null, `Historical bookings must not acquire invented ${field}`);
           }
+        }
+        if (table === "BookingEvidencePhoto") {
+          assert.equal(row.preparationRole, null, "Historical photos must not acquire a capture role");
         }
         for (const field of additions[table] ?? []) delete row[field];
       }
