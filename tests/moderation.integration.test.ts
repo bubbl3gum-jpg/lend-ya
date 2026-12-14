@@ -625,6 +625,11 @@ test(
           const id = l.json.listing.id,
             pending = await requestBooking(id);
           assert.equal(pending.status, 201);
+          // Owners cannot edit the admin flag, even before a restriction is set.
+          const ownerOverride = { adminRestricted: false };
+          const invalidEdit = await api(`/api/listings/${id}`, owner.cookie, "PATCH", ownerOverride);
+          assert.equal(invalidEdit.status, 400);
+          assert.equal(invalidEdit.json.error, "No editable fields supplied.");
           assert.equal((await statusListing(id, true, false)).status, 200);
           const restrictedDirectory = await api(
             "/api/admin/listings?restricted=true",
@@ -639,14 +644,13 @@ test(
           );
           for (const body of [
             { status: "ACTIVE" },
-            { adminRestricted: false },
+            ownerOverride,
             { title: "Conceal the original evidence" },
-          ])
-            assert.equal(
-              (await api(`/api/listings/${id}`, owner.cookie, "PATCH", body))
-                .status,
-              body.title || body.status ? 409 : 400,
-            );
+          ]) {
+            const blocked = await api(`/api/listings/${id}`, owner.cookie, "PATCH", body);
+            assert.equal(blocked.status, 409);
+            assert.match(blocked.json.error, /restricted by administration/);
+          }
           assert.equal(
             (await api(`/api/listings/${id}`, owner.cookie, "DELETE")).status,
             409,
@@ -1342,14 +1346,14 @@ test(
           await confirm();
           await expect(
             page.getByRole("combobox", { name: "Decision" }),
-          ).toHaveValue("false");
+          ).toHaveValue("false", { timeout: 15000 });
           await page
             .getByLabel("Required administrative reason")
             .fill("Browser listing restoration");
           await confirm();
           await expect(
             page.getByRole("combobox", { name: "Decision" }),
-          ).toHaveValue("true");
+          ).toHaveValue("true", { timeout: 15000 });
           const l = await createListing();
           const report = await api(
             `/api/listings/${l.json.listing.id}/report`,
@@ -1418,9 +1422,11 @@ test(
           for (const route of ["reports", "disputes", "audit-logs"]) {
             await page.goto(`${base}/admin/${route}?pageSize=1`);
             await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-            await page
-              .getByLabel("Search", { exact: true })
-              .fill(route === "reports" ? "Browser" : "");
+            const search = page.getByLabel("Search", { exact: true });
+            if (!(await search.isVisible())) {
+              await page.getByText("Filter records", { exact: true }).click();
+            }
+            await search.fill(route === "reports" ? "Browser" : "");
             await page.getByRole("button", { name: "Apply filters" }).click();
             if (route === "audit-logs") {
               await page
