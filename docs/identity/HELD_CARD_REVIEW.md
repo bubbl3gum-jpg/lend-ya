@@ -1,3 +1,5 @@
+> Historical review. This workflow was retired. Use [the current camera walkthrough](../identity-email/README.md) on this branch.
+
 # Live camera and held-card review
 
 Stephen's first review asks whether the person can show a card, keep it beside their face in the selfie and respond to a new camera prompt. A useful retake says which capture or action to repeat. The person can also cancel and release the camera.

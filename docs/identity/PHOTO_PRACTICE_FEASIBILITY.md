@@ -1,3 +1,5 @@
+> Historical review. This workflow was retired. Use [the current camera walkthrough](../identity-email/README.md) on this branch.
+
 # Account photo practice and production feasibility
 
 Sign in with an ordinary account. Open the account menu and choose **ID photo practice & trust → Start photo practice**. The same page is linked from Account Settings at `/account/verification`. Write SAMPLE on a card. Photograph it, then take a fresh selfie holding the same card beside your face. Review the two images together and retake either one. **Complete practice** discards the photos. Exiting the activity or leaving the page discards them too.
