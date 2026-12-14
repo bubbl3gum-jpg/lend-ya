@@ -4,7 +4,14 @@ ENV NEXT_TELEMETRY_DISABLED=1 MALLOC_ARENA_MAX=2
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates openssl ffmpeg util-linux mount && rm -rf /var/lib/apt/lists/*
 COPY package*.json ./
 RUN npm ci --include=dev --no-audit --no-fund && npm cache clean --force
-COPY . .
+COPY app/ ./app/
+COPY components/ ./components/
+COPY data/ ./data/
+COPY lib/ ./lib/
+COPY prisma/ ./prisma/
+COPY public/ ./public/
+COPY next.config.ts postcss.config.mjs prisma7.config.ts proxy.ts tsconfig.json ./
+COPY scripts/staging-*.ts scripts/staging-start.sh scripts/import-mrt.ts scripts/email-worker.ts scripts/prepare-practice-face.mjs ./scripts/
 # Railway's private network and secrets are unnecessary during the build.
 RUN DATABASE_URL=postgresql://localhost/unused npm run db:generate && npm run face:prepare
 RUN DATABASE_URL=postgresql://localhost/unused npm run build && mkdir -p .next/cache && chown -R node:node .next/cache
