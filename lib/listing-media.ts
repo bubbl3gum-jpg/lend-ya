@@ -3,6 +3,7 @@ import { mkdir, unlink, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import sharp from "sharp";
+import { primaryStagingOrigin } from "./staging-config";
 export type ListingMediaUpload = { file: File; kind: "PHOTO" | "VIDEO" };
 export type StoredListingMedia = {
   url: string;
@@ -162,6 +163,10 @@ export async function validateListingMedia(
 export async function storeListingMedia(
   uploads: ListingMediaUpload[],
 ): Promise<StoredListingMedia[]> {
+  // A new or rewritten route must never leave a shared row pointing to preview-only bytes.
+  if (uploads.length && primaryStagingOrigin()) {
+    throw new Error("Uploaded file must go through the shared listing endpoint.");
+  }
   const directory = path.join(process.cwd(), "storage", "listings");
   await mkdir(directory, { recursive: true });
   const stored: StoredListingMedia[] = [];

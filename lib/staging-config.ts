@@ -5,3 +5,11 @@ export function stagingOrigin(env: NodeJS.ProcessEnv = process.env): string | nu
   if (!/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.up\.railway\.app$/.test(value)) return null;
   return value;
 }
+
+/** Only the second web service shares the primary site's disk and recovery mailer. */
+export function primaryStagingOrigin(env: NodeJS.ProcessEnv = process.env): string | null {
+  return env.RAILWAY_SERVICE_NAME === "lendya-eugene" &&
+    stagingOrigin(env) === "https://lendya-eugene-staging.up.railway.app"
+    ? "https://lendya-staging.up.railway.app"
+    : null;
+}

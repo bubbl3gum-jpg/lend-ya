@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
+import { redirect } from "next/navigation";
+import { primaryStagingOrigin } from "@/lib/staging-config";
 import { readEmailConfig } from "@/lib/email/config";
 import { assertRecoveryWorkspace } from "@/lib/email/local-inbox";
 import { ownsProfessorWorkspace } from "@/lib/professor-workspace";
@@ -32,6 +34,9 @@ async function deliveryMode() {
 
 export default async function ForgotPasswordPage() {
   await connection();
+  // The delivery worker only accepts links for the original staging origin.
+  const primary = primaryStagingOrigin();
+  if (primary) redirect(primary + "/forgot-password");
   const mode = await deliveryMode();
   if (!mode || mode === "setup") return <RecoveryShell>
     <h1>Password reset email is unavailable</h1>
