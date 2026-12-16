@@ -104,7 +104,7 @@ test("station chooser has legible controls and preserves selection in explicit a
       await check("track casing", dialog.locator(".track-casing"), "stroke");
       await check("search placeholder", search, "color", "::placeholder");
       if (role === "renter") await check("unavailable", dialog.locator(".mrt-station-list button:disabled").first());
-      await search.fill("R11");
+      await search.fill("Zhongshan");
       await check("search input", search);
       const result = dialog.getByRole("button", { name: /Zhongshan · 中山/ });
       await check("station result", result);

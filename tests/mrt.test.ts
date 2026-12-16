@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { network, parseStationIds } from "../lib/mrt/network";
 import { legacyCanonicalIds } from "../lib/mrt/station-mapping";
-import { validateNetwork, searchStations } from "../lib/mrt/station-validation";
+import { validateNetwork, searchStationNames, searchStations } from "../lib/mrt/station-validation";
 test("retained network has 120 unique locations and 136 unique codes", () => {
   assert.deepEqual(validateNetwork(network), []);
   assert.equal(new Set(network.stations.map((s) => s.id)).size, 120);
@@ -59,7 +59,20 @@ test("station IDs fail closed rather than discarding manipulated entries", () =>
     assert.equal(parseStationIds(value), null);
   assert.deepEqual(parseStationIds([1, 2, 1]), [1, 2]);
 });
-test("search accepts English, Chinese and line codes", () => {
+test("station picker matches literal bilingual names and keeps interchange labels", () => {
+  const find = (q: string) => searchStationNames(network, q);
+  assert.deepEqual(find("  "), network.stations);
+  for (const name of ["  TAIPEI main ", "台北車站", "臺北車站"])
+    assert.equal(find(name)[0].id, "taipei-main");
+  assert.deepEqual(find("Taipei Main")[0].codes, { R: "R10", BL: "BL12" });
+  assert.equal(find("板橋").length, 2);
+  assert.equal(find("zhongshan")[0].nameEn, "Zhongshan");
+  assert.equal(find("101")[0].nameZh, "台北101/世貿");
+  for (const query of ["BL12", "r10", ".*", "[", "%", "<station>"])
+    assert.deepEqual(find(query), []);
+});
+
+test("admin directory search accepts English, Chinese and line codes", () => {
   assert.equal(searchStations(network, "台北車站")[0].id, "taipei-main");
   assert.equal(searchStations(network, "Taipei Main")[0].id, "taipei-main");
   assert.equal(searchStations(network, "bl12")[0].id, "taipei-main");

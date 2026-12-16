@@ -8,17 +8,7 @@ import { logOperationalError } from "../operational-error";
 import { staffReadPilotConfig, assertStaffReadOwnership } from "./config";
 export async function ownedStaffReadPilot() {
   const config = staffReadPilotConfig();
-  await assertStaffReadOwnership(
-    {
-      query: async (sql, values) => ({
-        rows: await prisma.$queryRawUnsafe<Record<string, unknown>[]>(
-          sql,
-          ...(values ?? []),
-        ),
-      }),
-    },
-    config,
-  );
+  await assertStaffReadOwnership(prisma, config);
   const rights = await prisma.$queryRaw<
     { safe: boolean }[]
   >`SELECT NOT (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolbypassrls OR has_schema_privilege(current_user,'public','CREATE') OR has_table_privilege(current_user,'public."StaffMfaAssurance"','INSERT') OR has_table_privilege(current_user,(SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='hustlen_staff_read_fixture' AND c.relname='audit'),'INSERT')) AS safe FROM pg_roles r WHERE rolname=current_user`;

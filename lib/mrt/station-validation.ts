@@ -86,6 +86,22 @@ export function validateNetwork(n: Network): string[] {
     errors.push("Imported data requires dated HTTPS provenance");
   return errors;
 }
+/** The public map filters local station names. The admin directory also accepts codes. */
+export function searchStationNames(n: Network, query: string) {
+  const term = query.trim().toLowerCase().replaceAll("臺", "台");
+  if (!term) return n.stations;
+  // Put Zhongshan before Zhongshan Junior High School for keyboard selection.
+  const exact: Network["stations"] = [];
+  const partial: Network["stations"] = [];
+  for (const station of n.stations) {
+    const en = station.nameEn.toLowerCase();
+    const zh = station.nameZh.replaceAll("臺", "台");
+    if (en === term || zh === term) exact.push(station);
+    else if (en.includes(term) || zh.includes(term)) partial.push(station);
+  }
+  return [...exact, ...partial];
+}
+
 export function searchStations(n: Network, q: string) {
   const term = q.trim().toLocaleLowerCase();
   const exactCodes = n.stations.filter((s) =>

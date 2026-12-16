@@ -3,7 +3,7 @@
 import { useLocale } from "@/components/i18n/locale";
 import type { MessageId } from "@/lib/i18n/catalogues";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 const reportErrors: Readonly<Record<string, MessageId>> = {
@@ -21,7 +21,14 @@ const reportReasons = [
   "Other",
 ];
 
-export function ListingReportButton({ listingId }: { listingId: number }) {
+export function ListingReportButton({
+  listingId,
+  variant = "card",
+}: {
+  listingId: number;
+  variant?: "card" | "detail";
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
   const { t } = useLocale();
   const reasonLabels: Record<string, MessageId> = {
     "Safety concern": "report.safety",
@@ -39,6 +46,7 @@ export function ListingReportButton({ listingId }: { listingId: number }) {
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const form = event.currentTarget;
     setLoading(true);
     setMessage("");
     setLoginRequired(false);
@@ -58,6 +66,7 @@ export function ListingReportButton({ listingId }: { listingId: number }) {
         throw new Error(payload.error || "Unable to submit report.");
       }
       setMessage("Report received.");
+      if (form.contains(document.activeElement)) trigger.current?.focus();
       setOpen(false);
       router.refresh();
     } catch (error) {
@@ -70,9 +79,28 @@ export function ListingReportButton({ listingId }: { listingId: number }) {
   }
 
   return (
-    <div className="mt-3 border-t border-line pt-3">
-      {open ? (
-        <form onSubmit={submit} className="space-y-2">
+    <div className={variant === "detail" ? "min-w-0 max-w-full" : "mt-3 border-t border-line pt-3"}>
+      <button
+        ref={trigger}
+        type="button"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+          setMessage("");
+        }}
+        className={variant === "detail"
+          ? "action-secondary min-h-11 gap-2 font-medium"
+          : "text-sm font-medium text-muted underline decoration-slate-300 underline-offset-2 hover:text-danger"}
+      >
+        {variant === "detail" && (
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+            <path d="M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0" />
+          </svg>
+        )}
+        {t("report.open")}
+      </button>
+      {open && (
+        <form onSubmit={submit} className="mt-3 max-w-full space-y-2">
           <label className="block text-xs font-medium text-ink">
             {t("report.reason")}
             <select
@@ -97,7 +125,7 @@ export function ListingReportButton({ listingId }: { listingId: number }) {
             placeholder={t("report.details")}
             className="w-full rounded-lg border border-line px-2 py-1.5 text-sm"
           />
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="submit"
               disabled={loading}
@@ -107,27 +135,20 @@ export function ListingReportButton({ listingId }: { listingId: number }) {
             </button>
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={() => {
+                setOpen(false);
+                setMessage("");
+                trigger.current?.focus();
+              }}
               className="rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink"
             >
               {t("report.cancel")}
             </button>
           </div>
         </form>
-      ) : (
-        <button
-          type="button"
-          onClick={() => {
-            setOpen(true);
-            setMessage("");
-          }}
-          className="text-sm font-medium text-muted underline decoration-slate-300 underline-offset-2 hover:text-danger"
-        >
-          {t("report.open")}
-        </button>
       )}
       {message ? (
-        <p className="mt-2 text-xs text-muted">
+        <p role="status" className="mt-2 text-xs text-muted">
           {loginRequired ? (
             <Link
               className="font-medium text-brand underline"

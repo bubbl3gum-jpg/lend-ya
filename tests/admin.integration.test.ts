@@ -389,6 +389,22 @@ test(
       await pool.query(
         `UPDATE "User" SET "accountStatus"='SUSPENDED' WHERE email='charlie@example.test'`,
       );
+      await t.test("an account ID cannot establish a session or grant administrator access", async () => {
+        for (const body of [{ id: admin.id }, { email: adminEmail, id: admin.id },
+          { email: viewer.email, password, role: "ADMIN", userId: admin.id }]) {
+          const result = await api("/api/auth/login", "", "POST", body);
+          assert.equal(result.status, 400);
+          assert.equal(result.cookie, "");
+        }
+        for (const cookie of ["", `p2p_session=${admin.id}`]) {
+          const page = await api(`/admin?id=${admin.id}`, cookie);
+          assert.equal(page.status, 307);
+          assert.equal(new URL(page.headers.get("location")!, base).pathname, "/login");
+          assert.equal(page.cookie, "");
+          assert.equal((await api(`/api/admin/overview?id=${admin.id}`, cookie)).status, 401);
+        }
+        assert.equal((await api(`/api/admin/overview?id=${admin.id}`, viewer.cookie)).status, 403);
+      });
       const endpoints = [
         "/api/admin/overview",
         "/api/admin/users",

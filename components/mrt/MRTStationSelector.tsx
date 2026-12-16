@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import { MRTMap } from "./MRTMap";
 import { network, stationLabel, type DatabaseStation } from "@/lib/mrt/network";
-import { searchStations } from "@/lib/mrt/station-validation";
+import { searchStationNames } from "@/lib/mrt/station-validation";
 
 type Props = {
   stations: DatabaseStation[];
@@ -29,6 +29,7 @@ export function MRTStationSelector({
   );
   const byCanonical = new Map(available.map((s) => [s.canonicalId!, s]));
   const borrower = mode === "borrower";
+  const matches = searchStationNames(network, query);
   function select(canonical: string) {
     const s = byCanonical.get(canonical);
     if (!s) return;
@@ -153,7 +154,8 @@ export function MRTStationSelector({
                 }}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="English, 中文, or line code"
+                maxLength={100}
+                placeholder="Station name in English or 中文"
                 className="mb-2 rounded border p-2"
               />
             </label>
@@ -164,7 +166,12 @@ export function MRTStationSelector({
               className="mrt-station-list"
               aria-label="Searchable station alternative"
             >
-              {searchStations(network, query).map((s) => {
+              {!matches.length && (
+                <p role="status" className="text-sm text-muted">
+                  No stations found. Try another name.
+                </p>
+              )}
+              {matches.map((s) => {
                 const db = byCanonical.get(s.id);
                 return (
                   <div key={s.id} className="grid grid-cols-[1fr_auto] gap-1">

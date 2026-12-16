@@ -1,3 +1,4 @@
+import { databaseMarker, staffReadMarker, type MarkerDatabase } from "../disposable-database-markers";
 import { disposableDatabaseUrl } from "../disposable-database-url";
 export const FIXTURE_POLICY = "hustlen-listing-read-fixture-v1";
 export function staffReadPilotConfig(
@@ -36,25 +37,16 @@ export function staffReadPilotConfig(
   };
 }
 export async function assertStaffReadOwnership(
-  client: {
-    query: (
-      sql: string,
-      values?: unknown[],
-    ) => Promise<{ rows: Record<string, unknown>[] }>;
-  },
+  db: MarkerDatabase,
   config: ReturnType<typeof staffReadPilotConfig>,
 ) {
-  const r = await client.query(
-    `SELECT current_database() name,shobj_description(oid,'pg_database') marker FROM pg_database WHERE datname=current_database()`,
-  );
+  const row = await databaseMarker(db);
   if (
-    r.rows[0]?.name !== config.database.pathname.slice(1) ||
-    r.rows[0]?.marker !== `hustlen-mrt-test:${config.runId}`
+    row?.name !== config.database.pathname.slice(1) ||
+    row?.marker !== `hustlen-mrt-test:${config.runId}`
   )
     throw Error("Owned pilot required");
-  const s = await client.query(
-    `SELECT obj_description(oid,'pg_namespace') marker FROM pg_namespace WHERE nspname='hustlen_staff_read_fixture'`,
-  );
-  if (s.rows[0]?.marker !== `hustlen-staff-read-fixture:${config.runId}`)
+  const schema = await staffReadMarker(db);
+  if (schema?.marker !== `hustlen-staff-read-fixture:${config.runId}`)
     throw Error("Synthetic fixture required");
 }

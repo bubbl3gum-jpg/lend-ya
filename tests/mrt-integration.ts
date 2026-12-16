@@ -251,7 +251,12 @@ async function main() {
         .isDisabled(),
       true,
     );
-    await bd.getByRole("textbox", { name: "Search stations" }).fill("BL12");
+    const search = bd.getByRole("textbox", { name: "Search stations" });
+    assert.equal(await search.getAttribute("placeholder"), "Station name in English or 中文");
+    assert.equal(await search.getAttribute("maxlength"), "100");
+    await search.fill("BL12");
+    await bd.getByText("No stations found. Try another name.").waitFor();
+    await search.fill("台北車站");
     await bd
       .getByRole("button", { name: "Locate Taipei Main Station", exact: true })
       .click();
