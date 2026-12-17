@@ -26,7 +26,7 @@ export default async function AdminTrustPage({
     <>
       <AdminTitle
         title="Trust reviews"
-        description={`Wait ${GRACE_MINUTES} minutes after a missed pickup or ${RETURN_REVIEW_HOURS} hours after the scheduled return before deciding. Read both statements first. No one loses points automatically.`}
+        description={`Investigate overdue returns immediately. The usual decision wait is ${RETURN_REVIEW_HOURS} hours for returns and ${GRACE_MINUTES} minutes for pickups. Review both sides first. No one loses points automatically.`}
       />
       <TrustReviews key={page} outstanding={outstanding} pending={pending} reviewed={reviewed} />
       {(page > 1 || hasNext) && (

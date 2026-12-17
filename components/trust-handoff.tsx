@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { formatRentalTime, taipeiInputInstant } from "@/lib/booking-time";
-import { attendanceReviewAt, GRACE_MINUTES, RETURN_REVIEW_HOURS, RETURN_GRACE_HOURS, RETURN_LIMIT_HOURS, noShowPoints, type MemberHandoff } from "@/lib/trust/policy";
+import { attendanceReviewAt, GRACE_MINUTES, RETURN_REVIEW_HOURS, RETURN_GRACE_HOURS, RETURN_LIMIT_HOURS, noShowPoints, type MemberHandoff, type ReturnFinding } from "@/lib/trust/policy";
 import { formatCredits } from "@/lib/wallet/types";
 import { Disclosure } from "./contextual-ui";
 
@@ -13,11 +13,11 @@ const returnLimitDays = RETURN_LIMIT_HOURS / 24;
 
 // Wake only at display boundaries. The server independently checks
 // eligibility on submission. A timer can never decide attendance.
-function useAttendance({ dueAt, asOf, decision, stage, disputeOpen, returnOutstanding,
+function useAttendance({ dueAt, reviewAt, asOf, decision, stage, disputeOpen, returnOutstanding,
   returnMissedBy, graceEndsAt, returnLimitAt }: Timing) {
   const due = Date.parse(dueAt);
   const statementAt = due + GRACE_MINUTES * 60_000;
-  const review = attendanceReviewAt(stage, due);
+  const review = reviewAt ? Date.parse(reviewAt) : attendanceReviewAt(stage, due);
   const snapshot = Date.parse(asOf);
   const timedReturn = stage === "RETURN" && returnOutstanding && returnMissedBy === "RENTER";
   const graceEnd = timedReturn && graceEndsAt ? Date.parse(graceEndsAt) : Infinity;
@@ -93,6 +93,91 @@ function postAttendance(bookingId: number, body: Record<string, unknown>) {
     redirect: "error",
     signal: AbortSignal.timeout(30_000),
   });
+}
+
+const findings = {
+  OWNER: "Owner missed the return",
+  RENTER: "Renter missed the return",
+  DISMISS: "Dismiss without a deduction",
+} satisfies Record<ReturnFinding, string>;
+
+function ConfirmFinding({ bookingId, dueAt, review }: {
+  bookingId: number;
+  dueAt: string;
+  review: NonNullable<MemberHandoff["returnReview"]>;
+}) {
+  const router = useRouter();
+  const [refreshing, refresh] = useTransition();
+  const [choice, choose] = useState<ReturnFinding | null>(null);
+  const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+  const sending = useRef(false);
+  const busy = saving || refreshing;
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!choice || choice === review.mine || sending.current || busy) return;
+    sending.current = true;
+    setSaving(true);
+    setMessage("");
+    try {
+      const response = await postAttendance(bookingId, {
+        action: "CONFIRM_FINDING", stage: "RETURN", finding: choice, revision: review.revision,
+      });
+      if (!response.ok || (await response.json()).ok !== true) {
+        setMessage("We couldn’t save your choice. Check the latest return details before trying again.");
+      }
+    } catch {
+      setMessage("Your connection was interrupted. Check your saved choice before trying again.");
+    } finally {
+      choose(null);
+      refresh(() => router.refresh());
+      sending.current = false;
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2 border-y border-line py-3">
+      <p role="status" className="font-medium">
+        {review.agreed ? <>Both confirmed “{findings[review.agreed]}”. Admin can now decide on that finding.</>
+          : review.mine ? <>You confirmed “{findings[review.mine]}”. There’s no matching confirmation yet.</>
+          : "Optional early review"}
+      </p>
+      <Disclosure title={review.mine ? "Change my confirmation" : "Confirm a finding for early review"}>
+        <form className="space-y-3" onSubmit={submit}>
+          <p>Only matching choices let Admin decide early. Changing either choice or rescheduling cancels any agreement. Private statements and chat don’t count.</p>
+          <fieldset disabled={busy} className="min-w-0">
+            <legend className="font-semibold">
+              Booking #{bookingId} · Return due <time dateTime={dueAt}>{formatRentalTime(dueAt)}</time>
+            </legend>
+            {(["OWNER", "RENTER", "DISMISS"] as const).map(finding => (
+              <label key={finding} className="flex min-h-11 cursor-pointer items-center gap-3 py-2">
+                <input type="radio" name="finding" value={finding} required checked={choice === finding}
+                  className="size-4 shrink-0" onChange={() => { choose(finding); setMessage(""); }} />
+                {findings[finding]}
+              </label>
+            ))}
+          </fieldset>
+          {choice && (
+            <p role="status">
+              {choice === "OWNER" && <>If Admin confirms, the owner loses {noShowPoints("RETURN", "OWNER")} points. Hourly billing stops at the scheduled return.</>}
+              {choice === "RENTER" && <>If Admin confirms, the renter loses {noShowPoints("RETURN", "RENTER")} points. Base billing stops at the scheduled return. A separate {RETURN_GRACE_HOURS}-hour grace period starts at Admin confirmation, then hourly late fees may apply up to the deposit.</>}
+              {choice === "DISMISS" && "If Admin dismisses, neither person loses points for this return. Regular billing may continue."}
+              {" "}The item still needs to be returned.
+            </p>
+          )}
+          <button type="submit" className="action-primary" disabled={busy || !choice || choice === review.mine}>
+            {saving ? "Saving…" : "Confirm my choice"}
+          </button>
+        </form>
+      </Disclosure>
+      {message && <p role="alert" className="text-danger">{message}</p>}
+      <button type="button" className="action-secondary" disabled={busy} onClick={() => refresh(() => router.refresh())}>
+        {refreshing ? "Refreshing…" : "Refresh finding"}
+      </button>
+    </div>
+  );
 }
 
 function RescheduleReturn({ handoff, owner }: { handoff: MemberHandoff; owner: boolean }) {
@@ -355,8 +440,9 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
             ) : handoff.stage === "RETURN" ? (
               <>
                 <p>
-                  Admins must wait {RETURN_REVIEW_HOURS} hours after the return deadline to decide who missed the return.
-                  The earliest decision time is <time dateTime={new Date(review).toISOString()}>{formatRentalTime(new Date(review))}</time>.
+                  Admin can investigate now. The {RETURN_REVIEW_HOURS}-hour wait for a decision ends at{" "}
+                  <time dateTime={new Date(review).toISOString()}>{formatRentalTime(new Date(review))}</time>.
+                  {handoff.returnReview && " You can both confirm the same finding for an earlier decision."}
                   Regular hourly charges may still apply.
                 </p>
                 {!statement && <p>{canSubmit
@@ -384,6 +470,13 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
         ) : decision && <p>Any remaining handoff steps still apply.</p>}
         {missedBy && disputeOpen && handoff.returnOutstanding && !windowClosed && <p>Rescheduling is paused while the dispute is open.</p>}
       </div>
+      {handoff.stage === "RETURN" && handoff.returnOutstanding && !decision && !disputeOpen && !canDecide &&
+        (handoff.returnReview ? (
+          <ConfirmFinding key={handoff.returnReview.revision} bookingId={handoff.bookingId}
+            dueAt={handoff.dueAt} review={handoff.returnReview} />
+        ) : Date.parse(handoff.asOf) < Date.parse(handoff.dueAt) && (
+          <button type="button" className="action-secondary" onClick={() => router.refresh()}>Refresh return options</button>
+        ))}
       {missedBy === "RENTER" && !disputeOpen && <LateEstimate handoff={handoff} />}
       {missedBy === "RENTER" && <LateReturnFees handoff={handoff} deposit={returnOptions?.deposit} />}
       {handoff.stage === "RETURN" && handoff.returnOutstanding && returnOptions && (

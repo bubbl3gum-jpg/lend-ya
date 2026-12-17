@@ -5,7 +5,7 @@ import { parseRequiredString } from "@/lib/api-validation";
 import { prisma } from "@/lib/prisma";
 import { stagingOrigin } from "@/lib/staging-config";
 import { trustEnabled } from "./service";
-import { writeAttendance } from "./ledger";
+import { confirmReturnFinding, returnReviewInstalled, writeAttendance } from "./ledger";
 import { RETURN_REVIEW_HOURS } from "./policy";
 
 export async function checkAttendanceRequest(request: Request) {
@@ -19,8 +19,28 @@ export async function checkAttendanceRequest(request: Request) {
     throw new AdminInputError("Use the attendance form.");
 }
 
+function validRevision(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 2147483647;
+}
+
+export async function confirmFinding(actor: number, id: number, body: Record<string, unknown>) {
+  const { stage, action, finding, revision } = body;
+  if (stage !== "RETURN" || action !== "CONFIRM_FINDING" || !validRevision(revision) ||
+      (finding !== "OWNER" && finding !== "RENTER" && finding !== "DISMISS") ||
+      Object.keys(body).some(key => !["action", "stage", "finding", "revision"].includes(key)))
+    throw new AdminInputError("Check the return appointment and proposed finding.");
+  const token = await currentSessionToken();
+  if (!token) throw new AdminInputError("Sign in again.", 401);
+  const row = await confirmReturnFinding(prisma, token, actor, id, finding, revision);
+  if (row.result === "denied") throw new AdminInputError("Only participants can confirm this finding.", 403);
+  if (row.result === "invalid") throw new AdminInputError("Check the proposed finding.");
+  if (row.result !== "created" && row.result !== "replayed")
+    throw new AdminInputError("The return has changed or confirmation is unavailable. Refresh the booking.", 409);
+  return { ok: true, replayed: row.result === "replayed" };
+}
+
 export async function recordAttendance(actor: number, id: number, stage: unknown, action: string,
-  message: unknown, review: unknown = null) {
+  message: unknown, review: unknown = null, revision?: unknown) {
   const note = parseRequiredString(message, 500);
   if (!note || note.includes("\0") || (stage !== "PICKUP" && stage !== "RETURN"))
     throw new AdminInputError("Choose the handoff and enter 1 to 500 characters.");
@@ -29,7 +49,15 @@ export async function recordAttendance(actor: number, id: number, stage: unknown
     throw new AdminInputError("Review both sides before confirming a no-show.");
   const token = await currentSessionToken();
   if (!token) throw new AdminInputError("Sign in again.", 401);
-  const row = await writeAttendance(prisma, token, actor, id, stage, action, note, review);
+  if (stage === "RETURN" && (action === "OWNER" || action === "RENTER" || action === "DISMISS")) {
+    const installed = await returnReviewInstalled(prisma);
+    if (installed ? !validRevision(revision) : revision !== undefined)
+      throw new AdminInputError("Refresh the return and review the current appointment.", 409);
+  } else if (revision !== undefined) {
+    throw new AdminInputError("Check the handoff.");
+  }
+  const row = await writeAttendance(prisma, token, actor, id, stage, action, note, review,
+    validRevision(revision) ? revision : undefined);
   if (row.result === "waiting")
     throw new AdminInputError(`Allow both participants ${RETURN_REVIEW_HOURS} hours from the scheduled return time to explain the delay.`, 409);
   if (row.result === "denied") throw new AdminInputError("You can't review this booking.", 403);

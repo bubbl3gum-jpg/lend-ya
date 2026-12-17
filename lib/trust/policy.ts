@@ -12,6 +12,15 @@ export function noShowPoints(stage: Stage, role: "OWNER" | "RENTER") {
 type Reschedule = { at: string; accepted: boolean; declined: boolean; missed?: boolean; version: number };
 export type Stage = "PICKUP" | "RETURN";
 export type Decision = "OWNER" | "RENTER" | "DISMISS" | "REVERSE";
+export type ReturnFinding = Exclude<Decision, "REVERSE">;
+type ReturnReview = {
+  reviewAt?: string;
+  returnReview?: {
+    revision: number;
+    mine: ReturnFinding | null;
+    agreed: ReturnFinding | null;
+  } | null;
+};
 export type TrustSummary = { score: number; base: number; rewarded: number; misses: number; ownerReturnMisses: number; disputePoints?: number };
 // The first return decision is timed from the agreed end. A renter no-show
 // finding starts a new, independent grace period for late fees.
@@ -28,7 +37,7 @@ export function recoveryWindow(confirmedAt: Date | null): RecoveryWindow {
   return { graceEndsAt: after(RETURN_GRACE_HOURS), returnLimitAt: after(RETURN_LIMIT_HOURS) };
 }
 
-export type MemberHandoff = RecoveryWindow & {
+export type MemberHandoff = RecoveryWindow & ReturnReview & {
   lateEstimate?: { hours: number; fee: string; capped: boolean } | null;
   bookingId: number;
   stage: Stage;
@@ -41,7 +50,9 @@ export type MemberHandoff = RecoveryWindow & {
   returnMissedBy?: "OWNER" | "RENTER" | null;
   note: string | null;
 };
-export type TrustRow = RecoveryWindow & {
+export type TrustRow = RecoveryWindow & ReturnReview & {
+  ownerFinding?: ReturnFinding | null;
+  renterFinding?: ReturnFinding | null;
   asOf?: string;
   followUp?: {
     contactedAt: string | null;

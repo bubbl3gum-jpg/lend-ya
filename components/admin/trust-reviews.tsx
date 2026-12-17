@@ -3,16 +3,26 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition, type FormEvent } from "react";
-import { attendanceReviewAt, GRACE_MINUTES, noShowPoints, type Stage, type TrustRow } from "@/lib/trust/policy";
+import { attendanceReviewAt, GRACE_MINUTES, noShowPoints, type Stage, type TrustRow, type ReturnFinding } from "@/lib/trust/policy";
 import { AdminRecordLink, adminDate } from "./ui";
 
 function rowId(row: TrustRow) {
-  return `${row.bookingId}-${row.stage}-${row.decision}`;
+  return `${row.bookingId}-${row.stage}-${row.decision}-${row.returnReview?.revision ?? "regular"}`;
 }
 
-function canReview(row: TrustRow, reviewAt = attendanceReviewAt(row.stage, Date.parse(row.dueAt))) {
+function decisionTime(row: TrustRow) {
+  return row.reviewAt ? Date.parse(row.reviewAt) : attendanceReviewAt(row.stage, Date.parse(row.dueAt));
+}
+
+function earlyFinding(row: TrustRow) {
+  return row.stage === "RETURN" && !row.decision && row.asOf &&
+    Date.parse(row.asOf) >= Date.parse(row.dueAt) && Date.parse(row.asOf) < decisionTime(row)
+    ? row.returnReview?.agreed : null;
+}
+
+function canReview(row: TrustRow) {
   if (row.decision) return row.decision === "OWNER" || row.decision === "RENTER";
-  return row.openDisputeId == null && !!row.asOf && Date.parse(row.asOf) >= reviewAt;
+  return row.openDisputeId == null && !!row.asOf && (Date.parse(row.asOf) >= decisionTime(row) || !!earlyFinding(row));
 }
 
 function missedLabel(stage: Stage, role: "OWNER" | "RENTER") {
@@ -84,6 +94,34 @@ function Participant({ role, name, checkIn, note }: {
       </p>
       <p dir="auto" className="mt-2 whitespace-pre-wrap text-sm">{note || "No statement submitted."}</p>
     </div>
+  );
+}
+
+function findingLabel(finding?: ReturnFinding | null) {
+  if (!finding) return "No confirmation";
+  return finding === "DISMISS" ? "Dismiss without a deduction" : missedLabel("RETURN", finding);
+}
+
+function InvestigateReturn({ row }: { row: TrustRow }) {
+  const statementAt = new Date(Date.parse(row.dueAt) + GRACE_MINUTES * 60_000);
+  return (
+    <details className="mt-2 text-sm">
+      <summary className="cursor-pointer py-3 font-medium text-brand">Investigate return</summary>
+      {row.asOf && Date.parse(row.asOf) < statementAt.getTime() && (
+        <p className="mb-3">Private statements open at <time dateTime={statementAt.toISOString()}>{adminDate(statementAt)}</time>.</p>
+      )}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Participant role="Owner" name={row.owner} checkIn={row.ownerCheckIn} note={row.ownerNote} />
+        <Participant role="Renter" name={row.renter} checkIn={row.renterCheckIn} note={row.renterNote} />
+      </div>
+      {row.returnReview && (
+        <div className="mt-3 border-t border-line pt-3">
+          <p>Owner’s choice · {findingLabel(row.ownerFinding)}</p>
+          <p>Renter’s choice · {findingLabel(row.renterFinding)}</p>
+          <p className="text-muted">Only matching confirmations for this appointment allow an early decision.</p>
+        </div>
+      )}
+    </details>
   );
 }
 
@@ -315,12 +353,14 @@ function ReviewForm({ row, cancel, finish }: {
   const [checked, setChecked] = useState(false);
   const { save, busy, error, setError } = useTrustAction(row, finish);
   const confirming = decision === "OWNER" || decision === "RENTER";
-  const ready = decision && reason.trim() && (!confirming || checked);
+  const early = earlyFinding(row);
+  const ready = decision && (!early || early === decision) && reason.trim() && (!confirming || checked);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!ready || !decision) return;
-    const data: Record<string, string> = { decision, reason: reason.trim() };
+    const data: Record<string, string | number> = { decision, reason: reason.trim() };
+    if (!reversing && row.returnReview) data.revision = row.returnReview.revision;
     if (confirming && checked) data.review = `both:${row.ownerNote ? 1 : 0}${row.renterNote ? 1 : 0}`;
     void save(data, `${stage.toLowerCase()} ${reversing ? "decision reversed" : "decision saved"}`);
   }
@@ -345,9 +385,10 @@ function ReviewForm({ row, cancel, finish }: {
             Check both statements and the booking record. A check-in attempt cannot prove attendance. A missing scan alone cannot establish a no-show.
             {" "}If a statement is missing, follow up with both participants before deciding. If the evidence is inconclusive, wait or dismiss the case.
           </p>
+          {early && <p className="font-medium">Both participants confirmed “{findingLabel(early)}”. Only this finding is available early. If the evidence differs, wait.</p>}
           <fieldset disabled={busy} className="min-w-0">
             <legend className="font-semibold">What did you establish?</legend>
-            {(["OWNER", "RENTER", "DISMISS"] as const).map(choice => (
+            {(["OWNER", "RENTER", "DISMISS"] as const).filter(choice => !early || choice === early).map(choice => (
               <label key={choice} className="flex cursor-pointer items-start gap-3 py-2">
                 <input
                   type="radio" name="decision" value={choice} required className="mt-1 size-4 shrink-0"
@@ -448,8 +489,9 @@ export function TrustReviews({ outstanding = [], pending, reviewed }: {
           <ol className="divide-y divide-line">
             {group.rows.map(row => {
               const id = rowId(row);
-              const reviewAt = attendanceReviewAt(row.stage, Date.parse(row.dueAt));
-              const actionable = canReview(row, reviewAt);
+              const reviewAt = decisionTime(row);
+              const actionable = canReview(row);
+              const early = earlyFinding(row);
               const privateReview = row.stage === "RETURN" && row.decision === "RENTER" && row.returnOutstanding;
               const { missedMeetup, limitReached } = followUpPriority(row);
               const deciding = editing?.id === id && !editing.action;
@@ -481,13 +523,15 @@ export function TrustReviews({ outstanding = [], pending, reviewed }: {
                       )}
                       {row.returnOutstanding && !row.decision && !actionable && row.openDisputeId == null && (
                         <p className="mt-2 text-sm text-muted">
-                          Both people have time to explain the delay. Refresh reviews at{" "}
+                          Investigate now. Refresh reviews at{" "}
                           <time dateTime={new Date(reviewAt).toISOString()}>{adminDate(new Date(reviewAt))}</time>{" "}
-                          to review attendance.
+                          for a decision{row.returnReview ? " or earlier if both participants confirm the same finding" : ""}.
                         </p>
                       )}
                       {row.returnOutstanding && actionable && !row.decision && (
-                        <p className="mt-2 text-sm font-medium">Awaiting attendance review</p>
+                        <p className="mt-2 text-sm font-medium">
+                          {early ? <>Both confirmed “{findingLabel(early)}”. Early review available.</> : "Awaiting attendance review"}
+                        </p>
                       )}
                       {row.decision && (
                         <div className="mt-3 text-sm">
@@ -510,6 +554,7 @@ export function TrustReviews({ outstanding = [], pending, reviewed }: {
                       </button>
                     )}
                   </div>
+                  {row.returnOutstanding && !row.decision && !deciding && <InvestigateReturn row={row} />}
                   {privateReview ? (
                     <PrivateFollowUp
                       row={row} disabled={reviewing || refreshing}
