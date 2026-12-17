@@ -1,9 +1,11 @@
 import Image from "next/image";
 import { formatRentalTime } from "@/lib/booking-time";
-import { checklistItems } from "@/lib/rental-checklist";
+import { message, type Locale } from "@/lib/i18n/core";
+import { checklistAnswers, checklistItems } from "@/lib/rental-checklist";
 
 type Photo = { id: string; stage: string; preparationRole?: string | null };
 export function RentalEvidence({
+  locale = "en",
   bookingId,
   evidenceBase,
   title,
@@ -16,6 +18,7 @@ export function RentalEvidence({
   confirmation,
   serialNumber,
 }: {
+  locale?: Locale;
   bookingId: number;
   evidenceBase?: string;
   title: string;
@@ -45,33 +48,34 @@ export function RentalEvidence({
       <h3 className="font-semibold">{title}</h3>
       <p className="text-sm">
         {submittedAt
-          ? `${actor} · ${formatRentalTime(submittedAt)}`
+          ? `${actor} · ${formatRentalTime(submittedAt, locale === "zh-TW" ? locale : "en-US")}`
           : "Not submitted yet"}
       </p>
       {confirmation ? (
         <p className="text-sm font-medium">{confirmation}</p>
       ) : null}
       <p className="whitespace-pre-wrap text-sm">
-        {notes || "No condition notes recorded."}
+        {notes || message(locale, "pickup.noNotes")}
       </p>
       {serialNumber ? (
-        <p className="text-sm">Serial number: {serialNumber}</p>
+        <p className="text-sm">{message(locale, "pickup.serial")}: {serialNumber}</p>
       ) : null}
       {entries.length ? (
-        <details className="disclosure"><summary>Recorded condition checklist</summary><dl className="space-y-2 text-sm">
+        <details className="disclosure"><summary>{message(locale, "pickup.record")}</summary><dl className="space-y-2 text-sm">
           {entries.map(([key, value]) => (
             <div key={key} className="flex flex-wrap justify-between gap-2">
               <dt>
-                {checklistItems[key as keyof typeof checklistItems] ?? key}
+                {Object.hasOwn(checklistItems, key)
+                  ? message(locale, `pickup.${key as keyof typeof checklistItems}`) : key}
               </dt>
               <dd className="font-medium">
                 {typeof value === "boolean"
-                  ? value
-                    ? "yes"
-                    : "no"
+                  ? message(locale, value ? "pickup.yes" : "pickup.no")
                   : typeof value === "string"
-                    ? value.replaceAll("_", " ")
-                    : "unknown"}
+                    ? checklistAnswers.some(answer => answer === value)
+                      ? message(locale, `pickup.${value as typeof checklistAnswers[number]}`)
+                      : value.replaceAll("_", " ")
+                    : message(locale, "pickup.unknown")}
               </dd>
             </div>
           ))}
@@ -91,8 +95,8 @@ export function RentalEvidence({
               {photo.preparationRole && (
                 <span className="block text-sm font-medium">
                   {photo.preparationRole === "CAMERA"
-                    ? "Required camera photo"
-                    : "Supporting photo"}
+                    ? message(locale, "pickup.camera")
+                    : message(locale, "pickup.extra")}
                 </span>
               )}
               <Image
@@ -100,7 +104,7 @@ export function RentalEvidence({
                 src={`${evidenceBase ?? `/api/bookings/${bookingId}/evidence`}/${photo.id}`}
                 width={640}
                 height={480}
-                alt={`${title} condition photo ${index + 1}`}
+                alt={message(locale, "pickup.photo", { title, number: index + 1 })}
                 className="h-auto max-h-80 w-full rounded-lg object-contain"
               />
             </a>

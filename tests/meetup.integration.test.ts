@@ -1827,7 +1827,7 @@ test(
           });
           await resumed
             .getByRole("button", {
-              name: "Confirm receipt as borrower",
+              name: "Accept item",
               exact: true,
             })
             .click();

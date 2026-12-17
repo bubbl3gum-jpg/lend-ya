@@ -212,7 +212,7 @@ export function MeetupVerification({
           Date.parse(c.confirmationExpiresAt ?? "") > Date.now()
           ? c.id
           : null,
-        value.automatic ? !!value.readyForEvidence : true,
+        value.automatic || value.physicalStage === "HANDOFF_PENDING" ? !!value.readyForEvidence : true,
       );
     } catch (error) {
       if (
