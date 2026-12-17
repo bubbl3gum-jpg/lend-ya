@@ -10,17 +10,38 @@ export function developmentNavigation() {
     if(states.has(page))return;
     const state = {pending:new Set<Request>(),changed:Date.now(),rebuilding:false};
     states.set(page,state);
+    let committing: Request | undefined;
     page.on("request",request=>{
       const document=request.isNavigationRequest() && request.frame()===page.mainFrame();
-      // A replacement document supersedes the previous document's RSC streams.
-      // Dev reloads can abandon a stream without delivering a terminal event.
-      if(document){state.pending.clear();state.rebuilding=false;}
       if(document || request.headers()["rsc"] === "1") {
         state.pending.add(request);state.changed=Date.now();
         if(request.isNavigationRequest())state.rebuilding=false;
       }
     });
-    const finished=(request:Request)=>{if(state.pending.delete(request))state.changed=Date.now();};
+    // During reload, the old document can still issue a refresh between the
+    // navigation request and commit. Chromium can abandon that RSC stream
+    // without a terminal event. A failed load or SPA history change must not
+    // discard requests belonging to the still-current document.
+    page.on("response", response => {
+      const request = response.request();
+      const code = response.status();
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame() &&
+          code !== 204 && code !== 205 && (code < 300 || code >= 400)) committing = request;
+    });
+    page.on("framenavigated", frame => {
+      if (frame !== page.mainFrame() || !committing ||
+          frame.url().split("#")[0] !== committing.url().split("#")[0]) return;
+      for (const request of state.pending) {
+        if (!request.isNavigationRequest()) state.pending.delete(request);
+      }
+      committing = undefined;
+      state.changed = Date.now();
+      state.rebuilding = false;
+    });
+    const finished = (request: Request) => {
+      if (request === committing) committing = undefined;
+      if (state.pending.delete(request)) state.changed = Date.now();
+    };
     page.on("requestfinished",finished);page.on("requestfailed",finished);
     page.on("domcontentloaded",()=>{state.changed=Date.now();state.rebuilding=false;});
     page.on("load",()=>{state.changed=Date.now();});
