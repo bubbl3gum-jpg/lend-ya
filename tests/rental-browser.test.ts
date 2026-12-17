@@ -617,7 +617,14 @@ test(
           await owner
             .getByLabel("Concern details", { exact: true })
             .fill("The supplied accessory was not returned.");
-          await owner.getByRole("button", { name: "Submit dispute" }).click();
+          const [submittedDispute] = await Promise.all([
+            owner.waitForResponse(response =>
+              response.request().method() === "POST" &&
+              response.url() === `${base}/api/bookings/${id}/dispute`),
+            owner.getByRole("button", { name: "Submit dispute" }).click(),
+          ]);
+          assert.equal(submittedDispute.status(), 201);
+          await navigation.settle(owner);
           await expect(
             owner.getByText("DISPUTED", { exact: true }),
           ).toBeVisible();
