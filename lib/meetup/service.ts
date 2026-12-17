@@ -1,4 +1,6 @@
 import "server-only";
+import { recordPickupDecline } from "./decline-ledger";
+import { pickupDeclineAvailable } from "./pickup-decline";
 import { rentalCustody, returnPhase } from "../rental-custody";
 import {AUTOMATIC_ENROLLMENT} from "./enrollment";
 export {activateNewBooking} from "./enrollment";
@@ -997,7 +999,7 @@ export async function status(id: number, userId: number) {
     let blockedReason="";
     const custody = await rentalCustody(tx, id);
     const physicalStage = p === "PICKUP" ? b.status : returnPhase(custody) ?? (custody.receivedAt ? "RECEIVED" : "UNAVAILABLE");
-    if(automatic && ["CONFIRMED","IN_USE"].includes(physicalStage)) {
+    if (physicalStage === "HANDOFF_PENDING" || (automatic && ["CONFIRMED", "IN_USE"].includes(physicalStage))) {
       try { await arrivals(tx,b,p); readyForEvidence=true; }
       catch(error) { if(!(error instanceof RentalError)) throw error; blockedReason=error.message; }
     }
@@ -1125,6 +1127,49 @@ export async function replayReceipt(
     );
   return true;
 }
+export async function declinePickup(
+  id: number,
+  userId: number,
+  body: Record<string, unknown>,
+  token: string,
+) {
+  fields(body, ["reason", "challengeId"]);
+  if (body.reason !== undefined && (typeof body.reason !== "string" ||
+      body.reason.length > 2000 || body.reason.includes("\0")))
+    throw new RentalError("Use at most 2,000 characters for pickup observations.", 400);
+  if (body.challengeId !== undefined && (typeof body.challengeId !== "string" ||
+      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(body.challengeId)))
+    throw new RentalError("Invalid pickup challenge.", 400);
+  const reason = body.reason?.trim() || null;
+  const challengeId = body.challengeId ?? null;
+  let generation: string | undefined;
+  const result = await prisma.$transaction(async (tx) => {
+    const b = await locked(tx, id, userId);
+    if (b.renterId !== userId) throw new RentalError("Only the renter can decline pickup.", 403);
+    if (!await pickupDeclineAvailable(tx))
+      throw new RentalError("Pickup decline is unavailable in this workspace.", 503);
+    // A retry only reads the exact persisted outcome. For a new decline,
+    // require either the current redeemed scan or fresh arrivals. Do not
+    // record physical receipt or consume another challenge to decline.
+    if (b.status !== "CANCELLED") {
+      if (b.status !== "HANDOFF_PENDING") throw new RentalError("Pickup is not pending inspection.");
+      if (challengeId) {
+        const c = await tx.meetupChallenge.findUnique({ where: { id: challengeId } });
+        if (!c?.consumedAt || c.verifierId !== userId)
+          throw new RentalError("This pickup scan is no longer valid.");
+        generation = await validChallenge(tx, b, c, "PICKUP");
+      } else {
+        await eligible(tx, b, "PICKUP");
+        await arrivals(tx, b, "PICKUP");
+        generation = currentTestCentre(id)?.generation;
+      }
+    }
+    return recordPickupDecline(tx, id, userId, reason, challengeId, token);
+  }, { isolationLevel: "ReadCommitted" });
+  if (generation) retireTestCentre(id, generation);
+  return result;
+}
+
 export async function receiveReturn(
   id: number,
   userId: number,

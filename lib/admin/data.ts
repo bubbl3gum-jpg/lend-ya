@@ -308,6 +308,10 @@ export async function getAdminBooking(id: number) {
       cancelledBy: true,
       cancelledAt: true,
       cancellationReason: true,
+      meetup: { select: { events: {
+        where: { purpose: "PICKUP", kind: "PICKUP_DECLINED" },
+        select: { id: true }, take: 1,
+      } } },
       handoff: {
         select: {
           timestamp: true,
@@ -338,5 +342,13 @@ export async function getAdminBooking(id: number) {
       },
     },
   });
-  return booking ? { ...booking, dispute: booking.disputes[0] ?? null } : null;
+  if (!booking) return null;
+  // Pickup observations belong to the participants. Preserve the existing
+  // Admin cancellation history without disclosing private inspection notes.
+  const { meetup, ...record } = booking;
+  return {
+    ...record,
+    cancellationReason: meetup?.events.length ? "Renter declined pickup" : record.cancellationReason,
+    dispute: booking.disputes[0] ?? null,
+  };
 }

@@ -1,3 +1,4 @@
+import { checkFreshDeclineProposal, exerciseDeclineProposal } from "./support/decline-proposal-tests";
 import { checkFreshReturnProposal, exerciseReturnProposal } from "./support/return-proposal-tests";
 import { exerciseTrustBilling } from "./support/trust-billing";
 import assert from "node:assert/strict";
@@ -104,7 +105,10 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
       command("npm", "run", "db:migrate");
       command("npm", "run", "mrt:import");
       await installStagingAccess(owner);
-      if (!run) await checkFreshReturnProposal(owner);
+      if (!run) {
+        await checkFreshReturnProposal(owner);
+        await checkFreshDeclineProposal(owner);
+      }
       assert.equal(await runtime.mrtStation.count(), 120);
       assert.equal((await runtime.$queryRaw<{ enabled: boolean }[]>`SELECT enabled FROM manual_panel.location_event`).length, 1);
       assert.equal(await runtime.user.count({ where: { role: "ADMIN" } }), 1);
@@ -160,6 +164,7 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
       await installStagingAccess(owner);
       assert.deepEqual((await history()).rows, saved);
       await exerciseReturnProposal(runtime, app, owner);
+      await exerciseDeclineProposal(runtime, app, owner);
       for (const statement of [
         'UPDATE "User" SET role=\'ADMIN\'',
         'UPDATE "User" SET "identityVerified"=true',

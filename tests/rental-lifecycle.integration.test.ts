@@ -31,6 +31,10 @@ type StageDto = {
   inspectionChecklist: Record<string, string>;
 };
 type BookingDto = {
+  listingId: number;
+  cancelledAt: string | null;
+  cancelledBy: number | null;
+  cancellationReason: string | null;
   id: number;
   status: string;
   ownerId: number;
@@ -43,6 +47,10 @@ type BookingDto = {
   dispute: { status: string } | null;
 };
 type Payload = {
+  replayed?: boolean;
+  released?: string;
+  challengeId?: string;
+  qrPayload?: string;
   error?: string;
   user: { id: number };
   listing: { id: number; media: { url: string }[] };
@@ -95,11 +103,13 @@ test("Milestone 3: real participant lifecycle, protected evidence, reviews and d
     cookie = "",
     method = "GET",
     body?: object | FormData,
+    origin?: string,
   ) => {
     const response = await fetch(`${process.env.TEST_BASE_URL}${url}`, {
       method,
       headers: {
         Cookie: cookie,
+        ...(origin ? { Origin: origin } : {}),
         ...(body instanceof FormData
           ? {}
           : { "Content-Type": "application/json" }),
@@ -250,6 +260,156 @@ test("Milestone 3: real participant lifecycle, protected evidence, reviews and d
       assert.equal((await patch(id, owner.cookie, "inspect")).status, 200);
       return id;
     };
+    const decline = (id: number, body: object, cookie = borrower.cookie) =>
+      api(`/api/bookings/${id}/meetup/decline`, cookie, "POST", body, process.env.TEST_BASE_URL);
+    const scannedPickup = async () => {
+      const id = await confirmed();
+      assert.equal((await submit(id, "handoff", owner.cookie)).status, 200);
+      const challengeId = pickupProof.get(id)!.meetupChallengeId;
+      return { id, challengeId };
+    };
+    const pickupDecisions = async (id: number) =>
+      (await pool.query(
+        `SELECT kind, "actorId" FROM "MeetupEvent" WHERE "bookingId"=$1 AND purpose='PICKUP'
+         AND kind IN ('PICKUP_DECLINED', 'PHYSICAL_RECEIPT_ACK') ORDER BY id`, [id],
+      )).rows;
+
+    await t.test("only the renter at inspection can decline, without supplying a reason or photos", async () => {
+      const id = await confirmed();
+      assert.equal((await decline(id, {})).status, 409);
+      const preparation = new FormData();
+      preparation.set("payload", JSON.stringify(evidence));
+      preparation.append("cameraPhoto", new File([image], "camera.png", { type: "image/png" }));
+      assert.equal((await api(`/api/bookings/${id}/handoff`, owner.cookie, "POST", preparation)).status, 200);
+      assert.equal((await decline(id, {}, "")).status, 401);
+      for (const actor of [owner, outsider])
+        assert.equal((await decline(id, {}, actor.cookie)).status, 403);
+      assert.equal((await api(`/api/bookings/${id}/meetup/decline`, borrower.cookie, "POST", {},
+        "https://other.example.test")).status, 403);
+      for (const body of [{ reason: "x".repeat(2001) }, { reason: 3 }, { physicalReceipt: true }])
+        assert.equal((await decline(id, body)).status, 400);
+      assert.deepEqual(await pickupDecisions(id), []);
+      const issued = await api(`/api/bookings/${id}/meetup/issue`, owner.cookie, "POST",
+        { purpose: "PICKUP", requestKey: randomUUID() });
+      assert.equal(issued.status, 200);
+      const declined = await decline(id, {});
+      assert.equal(declined.status, 200);
+      assert.equal(declined.json.released, "0.00", "No wallet hold exists in this isolated suite");
+      const staleScan = await api(`/api/bookings/${id}/meetup/verify`, borrower.cookie, "POST", {
+        purpose: "PICKUP", requestKey: randomUUID(),
+        challengeId: issued.json.challengeId, qrPayload: issued.json.qrPayload,
+      });
+      assert.equal(staleScan.status, 409);
+      const saved = await detail(id);
+      assert.equal(saved.status, "CANCELLED");
+      assert.equal(saved.cancelledBy, borrower.id);
+      assert.ok(saved.cancelledAt);
+      assert.equal(saved.handoff.confirmedAt, null);
+      assert.deepEqual(await pickupDecisions(id), [{ kind: "PICKUP_DECLINED", actorId: borrower.id }]);
+    });
+
+    await t.test("decline binds to the current scan, is idempotent and keeps evidence private", async () => {
+      const { id, challengeId: superseded } = await scannedPickup();
+      const replacement = await verification.scanPayload(id, "PICKUP");
+      pickupProof.set(id, replacement);
+      const body = { challengeId: replacement.meetupChallengeId, reason: "One accessory missing" };
+      const before = await detail(id);
+      assert.equal((await decline(id, { challengeId: superseded })).status, 409);
+      assert.equal((await decline(id, { challengeId: randomUUID() })).status, 409);
+      const results = await Promise.all([decline(id, body), decline(id, body)]);
+      assert.deepEqual(results.map(r => r.status), [200, 200]);
+      assert.deepEqual(results.map(r => r.json.replayed).sort(), [false, true]);
+      assert.equal((await decline(id, body)).json.replayed, true);
+      assert.equal((await decline(id, { ...body, reason: "Edit after cancellation" })).status, 409);
+      assert.equal((await submit(id, "handoff", borrower.cookie)).status, 409);
+      assert.equal((await api(`/api/bookings/${id}/meetup/issue`, owner.cookie, "POST",
+        { purpose: "PICKUP", requestKey: randomUUID() })).status, 409);
+      const challenge = (await pool.query(
+        'SELECT "consumedAt", "revokedAt", "completedAt" FROM "MeetupChallenge" WHERE id=$1',
+        [body.challengeId],
+      )).rows[0];
+      assert.ok(challenge.consumedAt && challenge.revokedAt);
+      assert.equal(challenge.completedAt, null);
+      assert.deepEqual(await pickupDecisions(id), [{ kind: "PICKUP_DECLINED", actorId: borrower.id }]);
+      const saved = await detail(id);
+      assert.equal(saved.status, "CANCELLED");
+      assert.equal(saved.cancellationReason, body.reason);
+      assert.deepEqual(saved.handoff, before.handoff);
+      assert.deepEqual(saved.evidencePhotos, before.evidencePhotos);
+      const url = `/api/bookings/${id}/evidence/${saved.evidencePhotos[0].id}`;
+      for (const actor of [owner, borrower]) {
+        const photo = await fetch(`${process.env.TEST_BASE_URL}${url}`, { headers: { Cookie: actor.cookie } });
+        assert.equal(photo.status, 200);
+        assert.equal(photo.headers.get("cache-control"), "private, no-store");
+        assert.equal((await sharp(Buffer.from(await photo.arrayBuffer())).metadata()).width, 8);
+        assert.equal((await api(`/api/bookings/${id}/reviews`, actor.cookie, "POST", { rating: 5 })).status, 409);
+      }
+      assert.equal((await api(url, outsider.cookie)).status, 403);
+      assert.equal((await pool.query('SELECT FROM "VerifiedReview" WHERE "bookingId"=$1', [id])).rowCount, 0);
+      const rebook = await api("/api/bookings", outsider.cookie, "POST", {
+        listingId: saved.listingId,
+        meetingStationId: stationId,
+        startAt: "2035-01-01T10:00+08:00",
+        endAt: "2035-01-02T10:01+08:00",
+      });
+      assert.equal(rebook.status, 201);
+    });
+
+    await t.test("a receipt or an existing case prevents a late pickup decline", async () => {
+      const inUseId = await inUse();
+      assert.equal((await decline(inUseId, { challengeId: pickupProof.get(inUseId)!.meetupChallengeId })).status, 409);
+      assert.equal((await detail(inUseId)).status, "IN_USE");
+      assert.deepEqual(await pickupDecisions(inUseId), [{ kind: "PHYSICAL_RECEIPT_ACK", actorId: borrower.id }]);
+      const { id, challengeId } = await scannedPickup();
+      // Existing case with a stale booking status, deliberately inconsistent in this isolated fixture.
+      await pool.query(`INSERT INTO "Dispute" ("bookingId", "openedBy", reason, description)
+        VALUES ($1, $2, 'Pickup concern', 'Synthetic open case')`, [id, owner.id]);
+      assert.equal((await decline(id, { challengeId })).status, 409);
+      assert.equal((await detail(id)).dispute?.status, "OPEN");
+      assert.deepEqual(await pickupDecisions(id), []);
+    });
+
+    await t.test("simultaneous decline and physical receipt commit exactly one custody outcome", async () => {
+      const { id, challengeId } = await scannedPickup();
+      const [declined, received] = await Promise.all([
+        decline(id, { challengeId }),
+        submit(id, "handoff", borrower.cookie),
+      ]);
+      assert.deepEqual([declined.status, received.status].sort(), [200, 409]);
+      const saved = await detail(id);
+      const accepted = received.status === 200;
+      assert.equal(saved.status, accepted ? "IN_USE" : "CANCELLED");
+      assert.equal(saved.handoff.confirmedBy, accepted ? borrower.id : null);
+      assert.equal(saved.cancelledBy, accepted ? null : borrower.id);
+      assert.equal(saved.evidencePhotos.length, accepted ? 2 : 1);
+      assert.deepEqual(await pickupDecisions(id), [{
+        kind: accepted ? "PHYSICAL_RECEIPT_ACK" : "PICKUP_DECLINED", actorId: borrower.id,
+      }]);
+    });
+
+    await t.test("failed decline rolls back the booking, event and QR revocation together", async () => {
+      const { id, challengeId } = await scannedPickup();
+      const before = await detail(id);
+      await pool.query(`
+        CREATE FUNCTION fail_pickup_decline() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'Synthetic cancellation persistence failure'; END $$;
+        CREATE TRIGGER fail_pickup_decline AFTER UPDATE OF status ON "Booking"
+        FOR EACH ROW WHEN (NEW.status = 'CANCELLED') EXECUTE FUNCTION fail_pickup_decline()`);
+      try {
+        assert.equal((await decline(id, { challengeId })).status, 503);
+      } finally {
+        await pool.query('DROP TRIGGER fail_pickup_decline ON "Booking"; DROP FUNCTION fail_pickup_decline()');
+      }
+      assert.deepEqual(await detail(id), before);
+      assert.deepEqual(await pickupDecisions(id), []);
+      const scan = await pool.query(
+        `SELECT FROM "MeetupChallenge" WHERE id=$1 AND "consumedAt" IS NOT NULL
+         AND "revokedAt" IS NULL AND "completedAt" IS NULL`, [challengeId],
+      );
+      assert.equal(scan.rowCount, 1);
+      assert.equal((await decline(id, { challengeId })).status, 200);
+      assert.equal((await detail(id)).status, "CANCELLED");
+    });
     await t.test(
       "owner-only handoff, explicit consent, borrower review and bilateral concurrency",
       async () => {
