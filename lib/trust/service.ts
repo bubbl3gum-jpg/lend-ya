@@ -6,6 +6,7 @@ import { currentSessionToken, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { stagingOrigin } from "@/lib/staging-config";
 import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
+import { countTrustReviews } from "./ledger";
 import { recoveryWindow, scoreHistory, type MemberHandoff, type TrustRow, type TrustChange, type TrustSummary } from "./policy";
 
 export const trustEnabled = cache(async () =>
@@ -141,11 +142,7 @@ export async function memberHandoffs(ids: number[]) {
 export async function pendingTrustCount() {
   await requireAdminPage();
   if (!(await trustEnabled())) return null;
-  const [row] = await prisma.$queryRaw<{ count: number; returns: number }[]>`
-    SELECT count(*) FILTER (WHERE action IS NULL AND open_dispute_id IS NULL)::int AS count,
-           count(*) FILTER (WHERE outstanding)::int AS returns
-    FROM manual_panel.attendance_queue`;
-  return row;
+  return countTrustReviews(prisma);
 }
 
 export async function adminTrustQueue(page = 1) {

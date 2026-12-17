@@ -13,8 +13,12 @@ type Reschedule = { at: string; accepted: boolean; declined: boolean; missed?: b
 export type Stage = "PICKUP" | "RETURN";
 export type Decision = "OWNER" | "RENTER" | "DISMISS" | "REVERSE";
 export type TrustSummary = { score: number; base: number; rewarded: number; misses: number; ownerReturnMisses: number; disputePoints?: number };
-// The 30-minute threshold makes a handoff reviewable. Only an Admin finding
-// starts the separate clock for return recovery and additional fees.
+// The first return decision is timed from the agreed end. A renter no-show
+// finding starts a new, independent grace period for late fees.
+export const RETURN_REVIEW_HOURS = 24;
+export function attendanceReviewAt(stage: Stage, due: number) {
+  return due + (stage === "RETURN" ? RETURN_REVIEW_HOURS * 3_600_000 : GRACE_MINUTES * 60_000);
+}
 export const RETURN_GRACE_HOURS = 24;
 export const RETURN_LIMIT_HOURS = 14 * 24;
 type RecoveryWindow = { graceEndsAt?: string; returnLimitAt?: string };

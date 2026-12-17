@@ -4,6 +4,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { Client } from "pg";
 import { activateNewBooking } from "../../lib/meetup/enrollment";
 import { GRACE_MINUTES, NO_SHOW_POINTS, OWNER_RETURN_POINTS, REWARD_POINTS, type Stage } from "../../lib/trust/policy";
+import { countTrustReviews, writeAttendance } from "../../lib/trust/ledger";
 import { approveRental, readWallet, recordGrant } from "../../lib/wallet/ledger";
 import { historicalMeetupProof } from "./historical-meetup-proof";
 import { withPreparationPhoto } from "./preparation-photo";
@@ -45,7 +46,8 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
 
   const grace = GRACE_MINUTES * 60_000;
   const hour = 3_600_000;
-  const late = new Date(Date.now() - grace - 2 * hour);
+  const pickupLate = new Date(Date.now() - grace - 2 * hour);
+  const late = new Date(Date.now() - 25 * hour);
   const request = async (title: string, startAt = late) => {
     const { id: listingId } = await db.listing.create({ data: {
       ownerId, title, description: "Synthetic attendance fixture", category: "Camping",
@@ -72,9 +74,7 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
     SELECT stage, user_id, points FROM manual_panel.trust_event WHERE booking_id = ${id} ORDER BY user_id`;
   const record = async (actor: Actor, id: number, phase: Stage, action: string,
     review: string | null = null, note = "Synthetic account of the meeting") => {
-    const [row] = await db.$queryRaw<{ result: string }[]>`
-      SELECT manual_panel.record_attendance(${actor.token}::text, ${actor.id}::int, ${id}::int,
-        ${phase}::text, ${action}::text, ${note}::text, ${review}::text) AS result`;
+    const row = await writeAttendance(db, actor.token, actor.id, id, phase, action, note, review);
     return row.result;
   };
   const followUp = async (actor: Actor, id: number, action: string, reference: string | null = null) => {
@@ -113,10 +113,10 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
   assert.equal(await record(admin, waiting, "PICKUP", "RENTER", "both:00"), "unavailable");
   await db.booking.update({ where: { id: waiting }, data: { status: "CANCELLED", cancelledBy: ownerId } });
   assert.deepEqual(await stage(waiting), []);
-  const id = await request("Past pickup");
+  const id = await request("Past pickup", pickupLate);
   assert.deepEqual(await stage(id), []);
   await accept(id);
-  assert.deepEqual(await stage(id), [{ stage: "PICKUP", due_at: late, reviewable: true }]);
+  assert.deepEqual(await stage(id), [{ stage: "PICKUP", due_at: pickupLate, reviewable: true }]);
   const before = await snapshot(id);
   const revoked = await session(admin);
   await db.authSession.deleteMany({ where: { tokenHash: createHash("sha256").update(revoked.token).digest("hex") } });
@@ -181,8 +181,26 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
     } });
     await db.booking.update({ where, data: { status: "IN_USE" } });
   };
+  // One hour rental, 23h59 overdue. Statements are private and single-use.
+  // The item is still outstanding but an admin cannot decide or dismiss it.
+  const beforeReturn = await countTrustReviews(db);
+  const stillWaiting = new Date(Date.now() - 25 * hour + 60_000);
+  const explaining = await request("Waiting for return statements", stillWaiting);
+  await pickup(explaining, stillWaiting);
+  assert.equal(await record(owner, explaining, "RETURN", "NOTE"), "created");
+  assert.equal(await record(renter, explaining, "RETURN", "NOTE"), "created");
+  assert.equal(await record(stranger, explaining, "RETURN", "NOTE"), "denied");
+  assert.equal(await record(owner, explaining, "RETURN", "NOTE", null, "Change"), "conflict");
+  for (const decision of ["OWNER", "RENTER", "DISMISS"]) {
+    assert.equal(await record(admin, explaining, "RETURN", decision, "both:11"), "waiting");
+  }
+  assert.deepEqual(await countTrustReviews(db), { count: beforeReturn.count, returns: beforeReturn.returns + 1 });
+  assert.deepEqual(await audit(explaining), []);
+  assert.deepEqual(await points(explaining), []);
+
   const missed = await request("Past return");
   await pickup(missed);
+  assert.equal((await countTrustReviews(db)).count, beforeReturn.count + 1);
   assert.deepEqual(await stage(missed), [{ stage: "RETURN", due_at: new Date(+late + hour), reviewable: true }]);
   assert.deepEqual(await queue(missed), [{ stage: "RETURN", outstanding: true, action: null, disputed: false }]);
   const proposeAt = new Date(Date.now() + hour).toISOString();

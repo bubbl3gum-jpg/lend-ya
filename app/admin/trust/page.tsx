@@ -5,7 +5,7 @@ import { AdminTitle } from "@/components/admin/ui";
 import { requireAdminPage } from "@/lib/admin/auth";
 import type { SearchParams } from "@/lib/admin/query";
 import { parsePathId } from "@/lib/api-validation";
-import { GRACE_MINUTES } from "@/lib/trust/policy";
+import { GRACE_MINUTES, RETURN_REVIEW_HOURS } from "@/lib/trust/policy";
 import { adminTrustQueue, trustEnabled } from "@/lib/trust/service";
 
 export default async function AdminTrustPage({
@@ -26,7 +26,7 @@ export default async function AdminTrustPage({
     <>
       <AdminTitle
         title="Trust reviews"
-        description={`Review pickups and returns after the ${GRACE_MINUTES}-minute grace period. No one loses points automatically.`}
+        description={`Wait ${GRACE_MINUTES} minutes after a missed pickup or ${RETURN_REVIEW_HOURS} hours after the scheduled return before deciding. Read both statements first. No one loses points automatically.`}
       />
       <TrustReviews key={page} outstanding={outstanding} pending={pending} reviewed={reviewed} />
       {(page > 1 || hasNext) && (

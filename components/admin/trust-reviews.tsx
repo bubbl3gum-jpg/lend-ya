@@ -3,16 +3,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition, type FormEvent } from "react";
-import { GRACE_MINUTES, noShowPoints, type Stage, type TrustRow } from "@/lib/trust/policy";
+import { attendanceReviewAt, GRACE_MINUTES, noShowPoints, type Stage, type TrustRow } from "@/lib/trust/policy";
 import { AdminRecordLink, adminDate } from "./ui";
 
 function rowId(row: TrustRow) {
   return `${row.bookingId}-${row.stage}-${row.decision}`;
 }
 
-function canReview(row: TrustRow) {
+function canReview(row: TrustRow, reviewAt = attendanceReviewAt(row.stage, Date.parse(row.dueAt))) {
   if (row.decision) return row.decision === "OWNER" || row.decision === "RENTER";
-  return row.openDisputeId == null;
+  return row.openDisputeId == null && !!row.asOf && Date.parse(row.asOf) >= reviewAt;
 }
 
 function missedLabel(stage: Stage, role: "OWNER" | "RENTER") {
@@ -448,7 +448,8 @@ export function TrustReviews({ outstanding = [], pending, reviewed }: {
           <ol className="divide-y divide-line">
             {group.rows.map(row => {
               const id = rowId(row);
-              const actionable = canReview(row);
+              const reviewAt = attendanceReviewAt(row.stage, Date.parse(row.dueAt));
+              const actionable = canReview(row, reviewAt);
               const privateReview = row.stage === "RETURN" && row.decision === "RENTER" && row.returnOutstanding;
               const { missedMeetup, limitReached } = followUpPriority(row);
               const deciding = editing?.id === id && !editing.action;
@@ -476,6 +477,13 @@ export function TrustReviews({ outstanding = [], pending, reviewed }: {
                             Open dispute #{row.openDisputeId}
                           </Link>
                           {!row.decision && " · Attendance review is paused until the dispute is resolved."}
+                        </p>
+                      )}
+                      {row.returnOutstanding && !row.decision && !actionable && row.openDisputeId == null && (
+                        <p className="mt-2 text-sm text-muted">
+                          Both people have time to explain the delay. Refresh reviews at{" "}
+                          <time dateTime={new Date(reviewAt).toISOString()}>{adminDate(new Date(reviewAt))}</time>{" "}
+                          to review attendance.
                         </p>
                       )}
                       {row.returnOutstanding && actionable && !row.decision && (
