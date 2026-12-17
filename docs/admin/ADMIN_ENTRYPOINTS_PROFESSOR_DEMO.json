@@ -10,7 +10,7 @@
     },
     {
       "file": "app/api/admin/trust/route.ts",
-      "sha256": "7cb35897f975b44978cc9154fe33b23078ff6e8234c1e31440c384549e992130"
+      "sha256": "b3a3a5bff8a7fdd296147deecde06f88aee2e945f40b9136c5299db26d970924"
     },
     {
       "file": "app/api/admin/wallet/route.ts",
