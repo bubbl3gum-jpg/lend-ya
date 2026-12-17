@@ -1923,7 +1923,20 @@ test(
           await start(ids);
           assert.equal((await opage.request.get(`${base}/api/auth/me`)).status(), 200);
           assert.equal((await bpage.request.get(`${base}/api/auth/me`)).status(), 200);
-          await opage.goto(`${base}/bookings/${id}`);
+          // The receipt control is rendered only after the restarted server
+          // restores the scanned challenge. Document load alone can precede
+          // that status read, especially during cold route compilation.
+          const [restored] = await Promise.all([
+            opage.waitForResponse(response =>
+              response.request().method() === "GET" &&
+              response.url() === `${base}/api/bookings/${id}/meetup/status`),
+            opage.goto(`${base}/bookings/${id}`),
+          ]);
+          assert.equal(restored.status(), 200);
+          const state = await restored.json();
+          assert.equal(state.bookingStatus, "RETURN_PENDING");
+          assert.equal(state.challenge?.id, returnIssued.challengeId);
+          assert.equal(state.challenge?.confirmationEligible, true);
           await expect(
             opage.getByLabel(
               "I have physically received the returned equipment. This does not accept its condition.",
