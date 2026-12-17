@@ -334,6 +334,10 @@ test(
         const submitted = page.waitForResponse(response => new URL(response.url()).pathname === `/api/bookings/${id}/${action}` && response.request().method() === "POST");
         await button.click();
         assert.equal((await submitted).status(),200);
+        // The POST confirms persistence. BookingActions then refreshes the
+        // server component that removes this form. Observe that navigation
+        // before checking the resulting UI, just as we do when reopening.
+        await navigation.settle(page);
         await expect(form).toHaveCount(0);
       };
       await t.test(

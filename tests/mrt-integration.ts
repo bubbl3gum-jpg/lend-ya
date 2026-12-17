@@ -606,6 +606,10 @@ async function main() {
     // Booking UI assertions are complete. End its polling lifecycle before this API-only
     // negative-auth phase; real open-page session loss is exercised separately.
     traces.forEach(t=>t.mark("NAVIGATE_PUBLIC"));
+    // The phone copied this session into a separate browser context. Its
+    // signed-in header would otherwise continue polling unread messages
+    // after the API logout invalidated the session in both contexts.
+    await mobile.close();
     for (const view of borrower.pages()) await view.goto("/login");
     traces.forEach(t=>t.mark("LOGOUT_BEGIN"));
     await check(await borrower.request.post("/api/auth/logout"));
