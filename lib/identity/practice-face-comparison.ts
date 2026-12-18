@@ -1,6 +1,7 @@
 type Direction = "left" | "right";
 type Comparison =
   | "similar"
+  | "uncertain"
   | "different"
   | "different-held"
   | "retake-card"
@@ -12,7 +13,7 @@ type Comparison =
 type Challenge = "moved" | "retry";
 type Request =
   | { mode: "document"; images: ImageData[] }
-  | { mode: "compare"; images: ImageData[] }
+  | { mode: "compare"; images: ImageData[]; forStorage: boolean }
   | { mode: "challenge"; images: ImageData[]; direction: Direction };
 
 export function randomPracticeDirection(): Direction {
@@ -90,9 +91,11 @@ export function comparePracticePortraits(
   selfie: ImageData,
   signal: AbortSignal,
   heldPortrait: ImageData,
+  forStorage = false,
 ) {
-  return runWorker<Comparison>({ mode: "compare", images: [card, selfie, heldPortrait] }, signal, [
+  return runWorker<Comparison>({ mode: "compare", images: [card, selfie, heldPortrait], forStorage }, signal, [
     "similar",
+    "uncertain",
     "different",
     "different-held",
     "retake-card",

@@ -19,7 +19,7 @@ Use your saved **professor** resume command to keep your existing accounts and b
 
 ## Compare an ID with a selfie
 
-New owners and renters see this step at first sign-in on the configured app. An existing participant can open **Account → Face comparison & trust → Start face comparison**. The screens below are from Chromium using fictional camera inputs. You do not need to make or print a card.
+New owners and renters see this step at first sign-in on the configured app. An existing participant can open **Account center → Face comparison & trust**. Choose **Redo face comparison** to add a first pair of photos on sites with storage available. If a pair is already saved, another comparison runs only on the device. The screens below are from Chromium using fictional camera inputs.
 
 The ID camera and both review photos show text the right way round. The live selfie preview starts mirrored. You can switch **Mirror preview** off at any time during the selfie or movement check. Once the guides turn green, hold still for one second. The bar fills as the camera confirms your position and resets if you move out of place. The shutter buttons still work manually. Keep an eye on the message beside the camera or just below it on a narrow screen.
 
@@ -41,7 +41,7 @@ Open the selfie camera. Look straight ahead in the larger box and hold the same 
 
 ### 3. Follow the arrow
 
-Keep the ID still. Lean sideways a little while looking straight ahead. Watch which way your face moves **on screen**. With the mirror on, lean in the direction the arrow points. With it off, lean the other way.
+Once the arrow appears, you can lower the ID. The app has already taken the selfie with your ID. Lean sideways a little while looking straight ahead. Watch which way your face moves **on screen**. With the mirror on, lean in the direction the arrow points. With it off, lean the other way.
 
 ![Direction to move in the preview](move-guide.png)
 
@@ -51,7 +51,7 @@ When the arrow becomes a tick, hold the pose for one second. The movement frame 
 
 ### 4. Review the photos
 
-Check your face and both views of the printed portrait. Retake either shot or press **Compare faces**. After a successful first sign-in comparison select **Continue**.
+Check your face and both views of the printed portrait. Retake either shot or press **Compare faces**. Where [photo storage](../signup-photo-review.md) is available, you can opt in and press **Compare and save if matched**. After a successful first sign-in comparison select **Continue**.
 
 ![Review and retake either capture](photo-review.png)
 

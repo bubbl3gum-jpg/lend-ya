@@ -109,6 +109,10 @@ test("camera guidance checks the document area across different layouts, sizes a
         skewed.drawImage(source, 0, 0, sw, sh);
         const shifted = create(sw, sh);
         shifted.drawImage(source, -sw * 0.05, sh * 0.05, sw, sh);
+        // A dim front camera with the card shifted toward its printed side.
+        const dimShift = create(sw, sh);
+        dimShift.filter = "brightness(42%)";
+        dimShift.drawImage(source, sw * (reversed ? -0.16 : 0.16), 0, sw, sh);
         const wrong = draw(w, h, !reversed);
         const blank = create(sw, sh);
         blank.fillStyle = "#ddd";
@@ -122,6 +126,7 @@ test("camera guidance checks the document area across different layouts, sizes a
           steady: documentInFrame(source, steady.canvas),
           skewed: documentInFrame(source, skewed.canvas),
           shifted: documentInFrame(source, shifted.canvas),
+          dimShift: documentInFrame(source, dimShift.canvas),
           changedLayout: documentInFrame(source, wrong),
           blankFirst: documentInFrame(blank.canvas),
           blankHeld: documentInFrame(source, blank.canvas),
@@ -190,7 +195,7 @@ test("camera guidance checks the document area across different layouts, sizes a
   assert.equal(results.outputs.length, 6);
   for (const [index, observed] of results.outputs.entries()) {
     assert.deepEqual(observed, {
-      first: true, steady: true, skewed: true, shifted: true, changedLayout: false,
+      first: true, steady: true, skewed: true, shifted: true, dimShift: true, changedLayout: false,
       blankFirst: false, blankHeld: false, isolatedPortrait: false, cleared: false,
     }, "layout " + index);
   }

@@ -54,12 +54,8 @@ async function check() {
   ort.env.wasm.proxy = false;
   const detector = await session("detector.onnx");
   const recognizer = await session("recognizer.onnx");
-  const portrait = await evaluate({ mode: "document", images: [images[0]] }, detector, recognizer, ort);
-  if (portrait !== "portrait") return false;
-  // Require stronger agreement on all three crops before retaining sensitive
-  // evidence. The practice cutoff accepted two distinct synthetic faces.
-  // This is still a heuristic and does not establish identity.
-  return await evaluate({ mode: "compare", images }, detector, recognizer, ort, 0.5) === "similar";
+  // Always enforce the retention checks independently of the browser.
+  return await evaluate({ mode: "compare", images }, detector, recognizer, ort, true) === "similar";
 }
 
 // A crash or unavailable model must never be mistaken for acceptance.

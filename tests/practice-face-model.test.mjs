@@ -5,6 +5,20 @@ import { once } from "node:events";
 import { extname, resolve } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright";
+import { comparePortraits } from "../public/practice-face/model.mjs";
+
+test("saving can tolerate a changed appearance only with corroborating portraits", () => {
+  const selfie = [1, 0];
+  const view = similarity => [similarity, Math.sqrt(1 - similarity ** 2)];
+  assert.equal(comparePortraits(view(0.47), selfie, view(0.44), true), "similar");
+  assert.equal(comparePortraits(view(0.50), selfie, view(0.38), true), "similar");
+  assert.equal(comparePortraits(view(0.42), selfie, view(0.68), true), "uncertain");
+  assert.equal(comparePortraits(view(0.46), selfie, view(0.37), true), "uncertain");
+  assert.equal(comparePortraits(view(0.32), selfie, view(0.75), true), "different");
+  assert.equal(comparePortraits(view(0.85), selfie, view(0.31), true), "different-held");
+  assert.equal(comparePortraits(view(0.9), selfie, [0.7, -0.7], true), "different-held");
+  assert.equal(comparePortraits(view(0.9), selfie, [0, 0], true), "different-held");
+});
 
 test("local WASM models compare original synthetic avatars and evaluate directional movement", async (t) => {
   const assets = [
@@ -71,19 +85,34 @@ test("local WASM models compare original synthetic avatars and evaluate directio
     await route.abort();
   });
   await page.goto(origin);
-  const run = (mode, names, direction, step, preview) =>
+  const run = (mode, names, direction, step, preview, forStorage = false) =>
     page.evaluate(
-      async ({ mode, names, direction, step, preview }) => {
+      async ({ mode, names, direction, step, preview, forStorage }) => {
         const side = preview ? 640 : 320;
         const images = [];
         for (const name of names) {
           const ctx = new OffscreenCanvas(side, side).getContext("2d");
           if (name !== "empty") {
-            const file = ["two", "close", "cropped"].includes(name) ? "a-front" : name;
+            const file = ["two", "close", "cropped", "small-print"].includes(name) ? "a-front" :
+              ["offset", "small-move", "glasses"].includes(name) ? "a-selfie" : name;
             const img = await createImageBitmap(await (await fetch("/fixtures/" + file)).blob());
             if (name === "two") {
               ctx.drawImage(img, 0, side * 70 / 320, side / 2, side / 2);
               ctx.drawImage(img, side / 2, side * 70 / 320, side / 2, side / 2);
+            } else if (name === "small-print") {
+              ctx.fillStyle = "#807f77";
+              ctx.fillRect(0, 0, side, side);
+              ctx.filter = "brightness(55%)";
+              ctx.drawImage(img, side * 0.64, side * 0.4, side * 0.21, side * 0.21);
+            } else if (name === "offset" || name === "small-move") {
+              ctx.drawImage(img, side * (name === "offset" ? 0.165 : 0.095), 0, side, side);
+            } else if (name === "glasses") {
+              ctx.filter = "brightness(55%)";
+              ctx.drawImage(img, 0, 0, side, side);
+              ctx.strokeStyle = "#292934";
+              ctx.lineWidth = side * 0.012;
+              for (const eye of [0.39, 0.61])
+                ctx.strokeRect(side * (eye - 0.086), side * 0.393, side * 0.172, side * 0.105);
             } else if (name === "close" || name === "cropped") {
               // Keep all landmarks for the close-up. A larger crop loses the face.
               const width = side * (name === "close" ? 1.35 : 1.5);
@@ -106,13 +135,13 @@ test("local WASM models compare original synthetic avatars and evaluate directio
               clearTimeout(timeout);
               resolve(e.data);
             };
-            w.postMessage({ mode, images, direction, step });
+            w.postMessage({ mode, images, direction, step, forStorage });
           });
         } finally {
           if (!preview) w.terminate();
         }
       },
-      { mode, names, direction, step, preview },
+      { mode, names, direction, step, preview, forStorage },
     );
   // One long-lived session serving consecutive previews, with no SFace model.
   const preview = await page.evaluateHandle(
@@ -121,7 +150,11 @@ test("local WASM models compare original synthetic avatars and evaluate directio
   const hints = [
     ["card portrait", "card", ["a-front"], undefined, "ready"],
     ["oversized portrait", "card", ["close"], undefined, "too-close"],
-    ["cropped card", "card", ["cropped"], undefined, "missing"],
+    ["cropped card still requires backing away", "card", ["cropped"], undefined, "too-close"],
+    ["small dim printed face", "card", ["small-print"], undefined, "ready"],
+    ["a printed-size face is too small for the selfie", "selfie", ["small-print"], undefined, "missing"],
+    ["slightly off center", "selfie", ["offset"], undefined, "ready"],
+    ["short lean", "movement", ["a-selfie", "small-move"], "right", "ready"],
     ["missing portrait", "card", ["empty"], undefined, "missing"],
     ["single centered face", "selfie", ["a-selfie"], undefined, "ready"],
     ["face too far left", "selfie", ["a-left"], undefined, "center-right"],
@@ -153,6 +186,19 @@ test("local WASM models compare original synthetic avatars and evaluate directio
   await preview.evaluate((worker) => worker.terminate());
   await preview.dispose();
   assert.deepEqual(modelRequests, ["/practice-face/assets/detector.onnx"]);
+  assert.equal(await run("document", ["small-print"]), "portrait");
+  assert.ok(modelRequests.every(url => url.endsWith("detector.onnx")));
+  for (const [name, images, expected] of [
+    ["new glasses in dim light", ["a-front", "glasses", "a-front"], "similar"],
+    ["different ID despite glasses", ["b-front", "glasses", "b-front"], "reject"],
+    ["unchanged face with smaller printed portrait", ["a-front", "a-selfie", "small-print"], "similar"],
+  ]) {
+    await t.test("save: " + name, async () => {
+      const result = await run("compare", images, undefined, undefined, undefined, true);
+      if (expected === "reject") assert.ok(["different", "uncertain", "different-held"].includes(result), result);
+      else assert.equal(result, expected);
+    });
+  }
 
   const cases = [
     [
@@ -186,6 +232,7 @@ test("local WASM models compare original synthetic avatars and evaluate directio
     ],
     ["requested movement to left", "challenge", ["a-front", "a-left"], "left", "moved"],
     ["requested movement to right", "challenge", ["a-front", "a-right"], "right", "moved"],
+    ["short controlled movement", "challenge", ["a-selfie", "small-move"], "right", "moved"],
     ["stationary challenge", "challenge", ["a-front", "a-front"], "left", "retry"],
     ["opposite movement", "challenge", ["a-front", "a-right"], "left", "retry"],
   ];

@@ -125,10 +125,12 @@ for (const onboarding of [false, true]) test(onboarding
     await expect(button(next)).toBeVisible();
   };
   const expectCoach = async (state: "ready" | "move" | "missing" | "recenter" | "center-left" | "center-right", instruction: string | RegExp, screenshot?: string) => {
-    const coach = panel.getByTestId("camera-coach");
-    await expect(coach).toBeVisible();
-    await expect(coach).toHaveAttribute("data-state", state, { timeout: 60000 });
-    await expect(coach).toContainText(instruction);
+    // Observe state and instruction together. Playwright's default backoff
+    // reaches one second and can skip the entire automatic shutter prompt.
+    const coach = panel.getByTestId("camera-coach").and(panel.locator('[data-state="' + state + '"]'));
+    await expect.poll(() => coach.filter({ hasText: instruction }).isVisible(), {
+      message: "camera shows " + state + " with " + instruction, intervals: [50, 100], timeout: 60000,
+    }).toBe(true);
     if (screenshot) await panel.screenshot({ path: path.join(workspace.dir, screenshot) });
   };
   const expectMirror = async (selector: string, count: number, mirrored: boolean) => {
@@ -206,7 +208,7 @@ for (const onboarding of [false, true]) test(onboarding
     await expect(button("Start movement challenge")).toBeEnabled();
     await presentFrame(page);
     const aligned = panel.getByRole("status").filter({ hasText: /ID lined up/i });
-    await expect(aligned).toBeVisible({ timeout: 15000 });
+    await expect.poll(() => aligned.isVisible(), { intervals: [50, 100], timeout: 15000 }).toBe(true);
     const mirror = panel.getByLabel("Mirror preview");
     await expect(mirror).toBeChecked();
     if (automatic) {
@@ -311,6 +313,8 @@ for (const onboarding of [false, true]) test(onboarding
       // arrow while mirrored, with the same challenge and camera stream.
       const screenLeft = direction === "right";
       await expectCoach("move", screenLeft ? /lean a little to your left/i : /lean a little to your right/i, "move-guide.png");
+      await expect(panel.getByText(/you can put the ID down/i)).toBeVisible();
+      await expect(panel.getByText(/Same ID$/)).toHaveCount(0);
       const arrow = await panel.getByText(screenLeft ? "←" : "→", { exact: true }).boundingBox();
       const video = await panel.locator("video").boundingBox();
       const coach = await panel.getByTestId("camera-coach").boundingBox();

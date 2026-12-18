@@ -178,8 +178,8 @@ export function LivePracticeCamera({ shot, guide, action, onCapture, cancel, onI
     <div className={error && !ready ? "hidden" : "relative mx-auto aspect-[4/3] w-full max-w-[min(100%,70vh)] overflow-hidden rounded-xl bg-black"}>
       <video ref={preview} muted playsInline aria-label={t.camera} className="block size-full transform-none scale-none object-cover"
         style={mirrored ? { transform: "scaleX(-1)" } : undefined} />
-      <CameraGuide rect={previewBox(idBox, mirrored)} label={shot === "card" ? hints.card : hints.held}
-        good={!!hint.aligned && (shot !== "card" || positioned)} />
+      {!direction && <CameraGuide rect={previewBox(idBox, mirrored)} label={shot === "card" ? hints.card : hints.held}
+        good={!!hint.aligned && (shot !== "card" || positioned)} />}
       {shot === "selfie" && <CameraGuide rect={faceBox} label={hints.person} good={positioned} />}
       {linedUp && <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[2.5%] max-h-2 bg-black/60">
         <div className="h-full bg-emerald-300 motion-safe:transition-[width] motion-safe:duration-200"
@@ -201,7 +201,7 @@ export function LivePracticeCamera({ shot, guide, action, onCapture, cancel, onI
             data-state={!needsRestart && hint.aligned === false ? "adjust" : hint.position}
             className="grid content-start gap-1 rounded-xl border border-line bg-surface p-3 text-sm @min-[42rem]:min-h-32">
             <p className={"font-semibold " + (linedUp ? "text-brand" : "text-[var(--clay)]")}>
-              {shot === "selfie" && hint.aligned && <span className="text-brand">{hints.aligned} · </span>}
+              {shot === "selfie" && !direction && hint.aligned && <span className="text-brand">{hints.aligned} · </span>}
               {title}
             </p>
             {!checking && <p>{instruction(hints, hint, mirrored)}</p>}

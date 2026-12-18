@@ -128,6 +128,9 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
   // Both automatic and manual shots must pass the same document checks.
   const checkFraming = useCallback((video: HTMLVideoElement) => {
     if (!kind) return false;
+    // Only the frontal selfie is kept. Once it contains the same ID, the
+    // disposable movement frame just needs to show the same person moving.
+    if (direction) return true;
     const rects = guides(kind, vertical);
     if (stage === "card") {
       const crop = cropFrame(video, rects.card);
@@ -137,7 +140,7 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
     const aligned = !!card.current && inFrame(card.current, video, rects);
     if (aligned) setFeedback(previous => previous === "sameCardRetry" ? null : previous);
     return aligned;
-  }, [kind, vertical, stage]);
+  }, [kind, vertical, stage, direction]);
 
   const previewPixels = useCallback((video: HTMLVideoElement | HTMLCanvasElement, follow: boolean) => {
     if (stage === "card" && kind) return [portraitPixels(video, guides(kind, vertical).card)];
@@ -188,7 +191,7 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
         return;
       }
       if (stage !== "selfie" || !card.current) return;
-      if (!inFrame(card.current, frame, boxes)) {
+      if ((!direction || !center.current) && !inFrame(card.current, frame, boxes)) {
         if (current()) { interrupt(); setFeedback("sameCardRetry"); }
         return;
       }
@@ -240,7 +243,7 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
       inputs.push(portraitPixels(card.current, boxes.card));
       inputs.push(portraitPixels(selfie.current, faceRect));
       inputs.push(portraitPixels(selfie.current, boxes.held));
-      const verdict = await comparePracticePortraits(inputs[0], inputs[1], controller.signal, inputs[2]);
+      const verdict = await comparePracticePortraits(inputs[0], inputs[1], controller.signal, inputs[2], !!uploadStep && savePhotos);
       inputs.splice(0).forEach(releasePixels);
       if (controller.signal.aborted) return;
       if (verdict !== "similar") { setFeedback(verdict); return; }

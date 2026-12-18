@@ -347,7 +347,7 @@ test("consented signup photo evidence stays tied to its account", { timeout: 180
     });
   }
 
-  if (process.env.MRT_BROWSER_PATH) await t.test("mobile redo saves only after fresh consent", async () => {
+  if (process.env.MRT_BROWSER_PATH) await t.test("mobile redo saves a dim VGA capture only after fresh consent", async () => {
     const actor = await account("USER", false);
     const browser = await launchBrowser();
     try {
@@ -367,14 +367,17 @@ test("consented signup photo evidence stays tied to its account", { timeout: 180
       for (const action of ["decline", "save", "compareAgain"] as const) {
         const optIn = action === "save";
         const saved = action !== "decline";
+        await page.evaluate(enabled => { window.portraitTestCamera.dimVga = enabled; }, optIn);
         await button(action === "compareAgain" ? "Compare on this device only" : "Redo face comparison").click();
         await panel.getByLabel("Taiwan National ID").check();
         await panel.getByLabel(/I agree to camera/).check();
         await paintCameraFrame(page, "national", "a-front");
         await button("Open camera").click();
+        await expect(panel.locator("video")).toHaveJSProperty("videoWidth", optIn ? 640 : 800);
         await button("Open selfie camera").waitFor({ timeout: 30_000 });
         await paintCameraFrame(page, "national", "a-front", "a-selfie");
         await button("Open selfie camera").click();
+        await expect(panel.locator("video")).toHaveJSProperty("videoHeight", optIn ? 480 : 600);
         const challenge = panel.locator("[data-direction]");
         await challenge.waitFor({ timeout: 30_000 });
         const left = await challenge.getAttribute("data-direction") === "left";
