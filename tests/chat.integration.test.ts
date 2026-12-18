@@ -299,6 +299,96 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       const older=await api(`/api/conversations/${other}/messages?limit=50&before=${latest.json.nextBefore}`,outsider.cookie);assert.ok(older.json.messages.some(m=>m.id===held.json.message.id));
       await db.query('DELETE FROM "ChatRateLimit"');
     });
+    await t.test("full transcripts require an independent active admin, a purpose and a successful audit for each page", async () => {
+      const logs = "/api/admin/chat/logs";
+      const purpose = "LATE_RETURN";
+      const transcript = (cookie: string, options: object = {}) =>
+        api(logs, cookie, "POST", { conversationId: cid, purpose, ...options });
+      const lookup = `${logs}?conversationId=${cid}`;
+      const participants = { id: { in: [owner.id, borrower.id] } };
+      for (const [cookie, status] of [["", 401], [outsider.cookie, 403], [owner.cookie, 403]] as const) {
+        assert.equal((await api(lookup, cookie)).status, status);
+        const denied = await transcript(cookie);
+        assert.equal(denied.status, status);
+        assert.ok(!denied.bytes.toString().includes(tag));
+      }
+      assert.equal((await api(logs, plainAdmin.cookie, "POST", { conversationId: cid })).status, 400);
+      assert.equal((await transcript(plainAdmin.cookie, { purpose: "OTHER" })).status, 400);
+      assert.equal((await transcript(plainAdmin.cookie, { limit: 51 })).status, 400);
+      try {
+        await prisma.user.updateMany({ where: participants, data: { role: "ADMIN" } });
+        for (const actor of [owner, borrower]) {
+          assert.deepEqual((await api(lookup, actor.cookie)).json.conversations, []);
+          assert.equal((await transcript(actor.cookie)).status, 404);
+        }
+      } finally {
+        await prisma.user.updateMany({ where: participants, data: { role: "USER" } });
+      }
+      try {
+        await prisma.user.update({ where: { id: plainAdmin.id }, data: { accountStatus: "SUSPENDED" } });
+        assert.equal((await transcript(plainAdmin.cookie)).status, 403);
+      } finally {
+        await prisma.user.update({ where: { id: plainAdmin.id }, data: { accountStatus: "ACTIVE" } });
+      }
+
+      const stored = await prisma.chatMessage.findMany({
+        where: { conversationId: cid }, orderBy: { sequence: "asc" },
+        select: { id: true, sequence: true, senderId: true, body: true, bookingId: true, status: true },
+      });
+      assert.ok(stored.some(m => m.status === "HELD") && stored.some(m => m.status === "REJECTED"));
+      const bookingId = stored.find(m => m.bookingId !== null)?.bookingId;
+      assert.ok(bookingId);
+      const lookupByBooking = await api(`${logs}?bookingId=${bookingId}`, plainAdmin.cookie);
+      assert.equal(lookupByBooking.status, 200);
+      assert.deepEqual(lookupByBooking.json.conversations.map(c => c.id), [cid]);
+      assert.ok(stored.every(m => !lookupByBooking.bytes.toString().includes(m.body)));
+
+      // Reading a transcript does not grant access to moderation decisions.
+      assert.equal((await read(plainAdmin, heldCase)).status, 403);
+      const pageIds: number[][] = [];
+      const received: Message[] = [];
+      let before: number | null = null;
+      do {
+        const result = await transcript(plainAdmin.cookie, { limit: 7, ...(before === null ? {} : { before }) });
+        assert.equal(result.status, 200);
+        const { messages, nextBefore } = result.json;
+        assert.equal(messages.length, Math.min(7, stored.length - received.length));
+        pageIds.push(messages.map(m => m.id));
+        received.unshift(...messages);
+        if (nextBefore !== null) {
+          assert.ok(received.length < stored.length);
+          assert.equal(nextBefore, messages[0].sequence);
+        }
+        before = nextBefore;
+      } while (before !== null);
+      assert.ok(pageIds.length > 1);
+      assert.deepEqual(received.map(({ id, sequence, senderId, body, bookingId, status }) =>
+        ({ id, sequence, senderId, body, bookingId, status })), stored);
+      const audits = (await db.query(`
+        SELECT "adminId", reason, "newState" FROM "AdminAuditLog"
+        WHERE action='CHAT_LOG_VIEWED' AND "targetType"='CONVERSATION' AND "targetId"=$1 ORDER BY id`, [cid])).rows;
+      assert.deepEqual(audits.map(row => row.newState.messageIds), pageIds);
+      assert.ok(audits.every(row => row.adminId === plainAdmin.id && row.reason === purpose));
+      assert.ok(!JSON.stringify(audits).includes(tag));
+
+      await db.query(`
+        CREATE FUNCTION chat_fail_log_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.action='CHAT_LOG_VIEWED' THEN RAISE EXCEPTION 'Injected transcript audit failure'; END IF;
+          RETURN NEW;
+        END $$;
+        CREATE TRIGGER chat_fail_log_audit BEFORE INSERT ON "AdminAuditLog"
+        FOR EACH ROW EXECUTE FUNCTION chat_fail_log_audit()`);
+      try {
+        const denied = await transcript(admin.cookie);
+        assert.equal(denied.status, 500);
+        assert.ok(!denied.bytes.toString().includes(tag));
+        assert.equal(denied.json.messages, undefined);
+      } finally {
+        await db.query('DROP TRIGGER chat_fail_log_audit ON "AdminAuditLog"; DROP FUNCTION chat_fail_log_audit()');
+      }
+      assert.equal((await transcript(admin.cookie, { purpose: "CHAT_ABUSE" })).status, 200);
+    });
     await t.test("real two-user browser polling, read indicators, report/block controls and admin case UI",async(browserTest)=>{
       // Close active tabs even on assertion failure so they cannot poll the restart fixture.
       browserTest.after(async () => {
@@ -355,6 +445,9 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       await pages[1].getByRole("button",{name:"Chat with Owner",exact:true}).click();
       assert.equal((await conversationResponse).status(),200);
       await expect(pages[1]).toHaveURL(`${base}/messages/${cid}`,{timeout:30000});await pages[0].goto(`${base}/messages/${cid}`);
+      for (const participant of [pages[0], pages[1]]) {
+        await expect(participant.getByText(/Messages are saved\. Admins can review the full chat/)).toBeVisible({ timeout: 15000 });
+      }
       const hello = `Browser message ${tag}`;
       const safety = pages[1].getByRole("button", { name: "Contact and safety", exact: true });
       const dialog = pages[1].getByRole("dialog");
@@ -462,6 +555,7 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
         await expect(renterPage.getByText("Not delivered · Links aren’t allowed")).toBeVisible();
         await expect(renterPage.getByRole("region", { name: "Conversation" }).getByRole("alert")).toContainText("Remove the web address");
         await expect(linkDraft).toHaveValue(blocked);
+        await expect(renterPage.getByText(/Admins can review the full chat/)).toBeVisible({ timeout: 15000 });
         const question = "Is the camera available this Saturday?";
         await renterPage.getByLabel("Message", { exact: true }).fill(question);
         await renterPage.getByRole("button", { name: "Send message", exact: true }).click();
@@ -560,6 +654,7 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       assert.equal(queue.status,200);
       assert.match(queue.bytes.toString(),/needs separate chat reviewer access/);
       assert.equal((await api("/api/admin/chat/cases",plainAdmin.cookie)).status,403);
+      assert.ok(queue.bytes.toString().includes("/admin/chat/logs"));
       const audit=await api("/admin/audit-logs?targetType=CHAT_CASE",plainAdmin.cookie);
       assert.equal(audit.status,200);
       const page=audit.bytes.toString();

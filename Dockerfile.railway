@@ -14,7 +14,7 @@ COPY lib/ ./lib/
 COPY prisma/ ./prisma/
 COPY public/ ./public/
 COPY next.config.ts postcss.config.mjs prisma7.config.ts proxy.ts tsconfig.json ./
-COPY scripts/staging-*.ts scripts/staging-start.sh scripts/import-mrt.ts scripts/email-worker.ts ./scripts/
+COPY scripts/staging-*.ts scripts/staging-start.sh scripts/import-mrt.ts scripts/email-worker.ts scripts/signup-photo-match.mjs ./scripts/
 # Railway's private network and secrets are unnecessary during the build.
 RUN DATABASE_URL=postgresql://localhost/unused npm run db:generate
 RUN DATABASE_URL=postgresql://localhost/unused npm run build && mkdir -p .next/cache && chown -R node:node .next/cache

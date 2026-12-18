@@ -10,18 +10,22 @@ export default async function Page() {
     where: { userId: admin.id },
     select: { enabled: true },
   });
-  if (!reviewer?.enabled) {
-    return (
-      <>
-        <AdminTitle
-          title="Chat moderation"
-          description="This account needs separate chat reviewer access to see the queue. Only the reviewer assigned to a case can read its message evidence."
-        />
-        <Link className="action-secondary" href="/admin/support">
-          Review listing reports and rental disputes
-        </Link>
-      </>
-    );
-  }
-  return <ChatQueue />;
+  return (
+    <>
+      <Link className="action-secondary mb-4" href="/admin/chat/logs">
+        Chat logs
+      </Link>
+      {reviewer?.enabled ? <ChatQueue /> : (
+        <>
+          <AdminTitle
+            title="Chat moderation"
+            description="This account needs separate chat reviewer access to see the queue. To review a full conversation, open Chat logs and choose a review reason."
+          />
+          <Link className="action-secondary" href="/admin/support">
+            Review listing reports and rental disputes
+          </Link>
+        </>
+      )}
+    </>
+  );
 }

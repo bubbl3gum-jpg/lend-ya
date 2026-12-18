@@ -16,6 +16,7 @@
     "test:mvp": "tsx tests/run-isolated.ts --mvp",
     "mrt:import": "tsx scripts/import-mrt.ts",
     "test": "npm run test:unit",
+    "test:signup-photos": "tsx tests/run-isolated.ts --signup-photos",
     "test:chat": "tsx tests/run-isolated.ts --chat",
     "test:stability": "tsx tests/run-isolated.ts --stability",
     "test:rental-api": "tsx tests/run-isolated.ts --rental-api",
@@ -146,6 +147,7 @@
     "test:local-face-practice": "tsx --test tests/local-face-practice.integration.test.ts"
   },
   "dependencies": {
+    "@napi-rs/canvas": "0.1.80",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "@simplewebauthn/server": "14.0.3",

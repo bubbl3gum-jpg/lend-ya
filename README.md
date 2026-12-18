@@ -1,5 +1,7 @@
 # Lend-Ya
 
+See [admin chat logs and moderation](docs/MILESTONE2_CHAT_MODERATION.md#admin-chat-logs-and-case-reviews) and [consented signup photo review](docs/signup-photo-review.md) for access, retention and staging setup.
+
 Lend-Ya is a booking-based peer-to-peer marketplace MVP built with Next.js, Prisma, and PostgreSQL. A Booking owns the rental lifecycle; handoff, return, and dispute records are attached directly to it.
 
 For the current [camera and email walkthrough](docs/identity-email/README.md), prepare the face models and follow the [Gmail and Resend instructions](docs/identity-email/resend.md).

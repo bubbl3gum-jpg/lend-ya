@@ -106,7 +106,7 @@ function align(face, canvas) {
   context.drawImage(canvas, 0, 0);
   return context.getImageData(0, 0, 112, 112);
 }
-export function similar(a, b) {
+export function similar(a, b, floor = cosineCutoff) {
   let dot = 0,
     aa = 0,
     bb = 0;
@@ -116,7 +116,7 @@ export function similar(a, b) {
     bb += b[i] * b[i];
   }
   const cosine = dot / Math.sqrt(aa * bb);
-  return Number.isFinite(cosine) && cosine >= cosineCutoff;
+  return Number.isFinite(cosine) && cosine >= Math.max(cosineCutoff, floor);
 }
 // Share the exact same YuNet decoding and evidence bounds with camera hints.
 // A preview never aligns the face or extracts an SFace embedding.
@@ -203,7 +203,7 @@ export async function extract(image, detector, recognizer, ort) {
     return { issue: "retake" };
   return { feature, width, height, center };
 }
-export async function evaluate(request, detector, recognizer, ort) {
+export async function evaluate(request, detector, recognizer, ort, floor = cosineCutoff) {
   const features = [];
   try {
     for (const [index, image] of request.images.entries()) {
@@ -223,8 +223,8 @@ export async function evaluate(request, detector, recognizer, ort) {
         ? "moved"
         : "retry";
     }
-    if (!similar(a.feature, b.feature)) return "different";
-    if (!similar(a.feature, held.feature) || !similar(b.feature, held.feature))
+    if (!similar(a.feature, b.feature, floor)) return "different";
+    if (!similar(a.feature, held.feature, floor) || !similar(b.feature, held.feature, floor))
       return "different-held";
     return "similar";
   } finally {

@@ -19,6 +19,7 @@ scripts/**
 !scripts/staging-start.sh
 !scripts/import-mrt.ts
 !scripts/email-worker.ts
+!scripts/signup-photo-match.mjs
 !scripts/prepare-practice-face.mjs
 !package.json
 !package-lock.json

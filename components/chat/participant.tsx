@@ -175,7 +175,7 @@ export function Inbox({ userId }: { userId: number }) {
       </section>
       <aside className="context-panel task-stack text-sm">
         <h2 className="section-title">Private messages</h2>
-        <p>Messages are kept without automatic deletion for rental disputes and safety reviews, including blocked link attempts. Only the participants can open a chat. Assigned reviewers can see up to five messages per case. Chat is not end-to-end encrypted.</p>
+        <p>Messages are kept without automatic deletion for rental disputes and safety reviews, including blocked link attempts. Admins can review the full conversation and their access is logged. Assigned reviewers see up to five messages in each case snapshot. Chat is not end-to-end encrypted.</p>
         {(cases.length > 0 || notices.length > 0) && <h3 className="font-semibold">Safety notices and case decisions</h3>}
         {notices.map((n) => <p key={n.id}>{n.corrected ? "Corrected warning" : "Warning"}: {n.reason}</p>)}
         {cases.some((c) => c.status === "DECIDED" && c.kind !== "APPEAL") && (
@@ -557,6 +557,9 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
       </div>
 
       <footer className={styles.footer} data-development={process.env.NODE_ENV === "development"}>
+        <p id="chat-retention" className="px-2 pb-2 text-xs leading-relaxed text-muted">
+          Messages are saved. Admins can review the full chat for late returns, missing items or abuse. Access is logged.
+        </p>
         {meta.contactRestricted && (
           <p role="status" className="px-2 pb-2 text-sm">Free-text contact is restricted. Use <button className={link} onClick={() => openSafety(null)}>Safety options</button> for reports and rental coordination.</p>
         )}
@@ -579,7 +582,7 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
               </svg>
             </button>
             <textarea
-              ref={draft} aria-label="Message" rows={1} placeholder="Message" enterKeyHint="send"
+              ref={draft} aria-label="Message" aria-describedby="chat-retention" rows={1} placeholder="Message" enterKeyHint="send"
               value={content} onChange={(e) => {
                 setContent(e.target.value);
                 if (error === linkError) setError("");
@@ -607,7 +610,7 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
           <button className={styles.icon} aria-label="Close" onClick={() => safety.current?.close()}>✕</button>
         </div>
         {error && <p role="alert" className="text-danger">{error}</p>}
-        <p>Chat keeps messages and blocked link attempts for safety reviews and rental disputes. Assigned reviewers can see up to five messages per case. Reports and flags do not automatically penalize accounts.</p>
+        <p>Chat keeps messages and blocked link attempts for safety reviews and rental disputes. Admins can review the full conversation and their access is logged. Assigned reviewers see up to five messages in each case snapshot. Reports and flags do not automatically penalize accounts.</p>
         <button className={button} onClick={() => perform(async () => {
           await requestChat(`${url}/block`, { blocked: !meta.blockedByMe });
           poll.refresh();

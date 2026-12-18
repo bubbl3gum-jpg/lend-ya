@@ -52,6 +52,7 @@ enum DisputeStatus {
 
 model User {
   photoOnboarding PhotoOnboarding?
+  signupPhotoPair SignupPhotoPair?
   passwordRecovery PasswordRecovery?
   emailOutbox EmailOutbox[]
   recoveryProposals DevRecoveryProposal[]
@@ -126,6 +127,15 @@ model PhotoOnboarding {
   userId      Int       @id
   completedAt DateTime?
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Optional account security evidence. Keep ciphertext off normal user reads.
+model SignupPhotoPair {
+  userId         Int      @id
+  consentedAt    DateTime @db.Timestamptz(3)
+  consentVersion String   @db.VarChar(40)
+  ciphertext     Bytes
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 }
 
 model AuthSession {

@@ -1,4 +1,5 @@
 import { LocaleProvider } from "@/components/i18n/locale";
+import { signupPhotoStorageEnabled } from "@/lib/identity/signup-photos";
 import { readLocale } from "@/lib/i18n/server";
 import { LogoutButton } from "./logout-button";
 import { FaceComparison } from "./face-comparison";
@@ -14,7 +15,7 @@ export async function ProfessorOnboarding({ step }: { step: string }) {
           <LogoutButton />
         </div>
         <h1 className="text-3xl font-semibold">{zh ? "完成一次人臉比對" : "Complete your one-time face comparison"}</h1>
-        <FaceComparison onboardingStep={step} />
+        <FaceComparison onboardingStep={step} savePhotosAvailable={signupPhotoStorageEnabled()} />
       </main>
     </LocaleProvider>
   );

@@ -1,5 +1,6 @@
 import { T } from "@/components/i18n/locale";
 import { FaceComparison } from "@/components/face-comparison";
+import { signupPhotoStorageEnabled } from "@/lib/identity/signup-photos";
 import { photoComparisonEnabled, professorStep } from "@/lib/identity/professor-onboarding";
 import { readLocale } from "@/lib/i18n/server";
 import { identityActor } from "@/lib/identity/service";
@@ -83,7 +84,7 @@ export default async function VerificationPage() {
       <h1 className="mb-4 text-3xl font-semibold">
         <T id="account.trust" />
       </h1>
-      {enabled && <FaceComparison onboardingStep={await professorStep(user) ?? undefined} />}
+      {enabled && <FaceComparison onboardingStep={await professorStep(user) ?? undefined} savePhotosAvailable={signupPhotoStorageEnabled()} />}
       {participant && !enabled && <p className="context-panel mb-6" role="status">
         {zh ? "目前無法使用人臉比對，請稍後再試。" : "Face comparison is currently unavailable. Please try again later."}
       </p>}

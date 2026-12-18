@@ -1,6 +1,8 @@
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { primaryStagingOrigin } from "../lib/staging-config";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
 import { stagingDatabase, stagingDatabaseBinding, stagingRole } from "../lib/staging-workspace";
@@ -46,7 +48,7 @@ async function atomic(client: Client, work: () => Promise<void>) {
 // Lock the entire predeploy, including Prisma and the MRT import. A partially
 // migrated first deployment may resume only under the same two ownership marks.
 const claimed = new WeakMap<Client, { marker: string; databaseMarker: string }>();
-export async function claimStagingDatabase(client: Client, env: NodeJS.ProcessEnv = process.env) {
+export async function claimStagingDatabase(client: Client, env: NodeJS.ProcessEnv = process.env, existingOnly = false) {
   claimed.delete(client);
   const { app, marker, databaseMarker } = setupBinding(env);
   const { rows: [db] } = await client.query(`
@@ -67,7 +69,7 @@ export async function claimStagingDatabase(client: Client, env: NodeJS.ProcessEn
     claimed.set(client, { marker, databaseMarker });
     return;
   }
-  if (db.marker !== null || db.present) throw new Error("Refusing an unrelated staging database or role.");
+  if (existingOnly || db.marker !== null || db.present) throw new Error("Refusing an unrelated staging database or role.");
   await atomic(client, async () => {
     const { rows: [check] } = await client.query(`
       SELECT NOT EXISTS (SELECT FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname NOT IN ('public','information_schema'))
@@ -139,7 +141,7 @@ export async function installStagingAccess(client: Client) {
       CREATE POLICY staging_event ON "AnnouncementEvent" FOR INSERT TO ${stagingRole}
         WITH CHECK (action IN ('CREATE','EDIT','ARCHIVE','WITHDRAW') AND EXISTS (SELECT FROM "User"
           WHERE id="actorId" AND role='ADMIN' AND "accountStatus"='ACTIVE'));
-      GRANT SELECT,INSERT ON "AdminAuditLog","BookingEvidencePhoto","MeetupCheckIn","MeetupEvent",
+      GRANT SELECT,INSERT ON "SignupPhotoPair","AdminAuditLog","BookingEvidencePhoto","MeetupCheckIn","MeetupEvent",
         "Dispute","VerifiedReview","ChatWarning","ChatOutboxEvent","MessageReport" TO ${stagingRole};
       GRANT SELECT,INSERT,UPDATE ON "Booking","Handoff","Return","ListingReport","MeetupFallback",
         "MeetupChallenge","MeetupRate","Conversation","ConversationParticipant","ChatMessage",
@@ -201,11 +203,33 @@ export async function installStagingAccess(client: Client) {
   });
 }
 
+// The secondary app shares the primary database. Only add its evidence
+// table to a previously claimed database. Never run a general migration,
+// import reference data, seed accounts or change existing grants here.
+export async function installSignupPhotoTable(client: Client, env: NodeJS.ProcessEnv) {
+  if (!primaryStagingOrigin(env)) throw new Error("Wrong staging service.");
+  await claimStagingDatabase(client, env, true);
+  const sql = await readFile(resolve("prisma/migrations/20261218120000_signup_photo_pair/migration.sql"), "utf8");
+  await atomic(client, async () => {
+    await client.query("SET LOCAL lock_timeout = '4s'");
+    await client.query(sql);
+    await client.query('GRANT SELECT, INSERT ON public."SignupPhotoPair" TO lendya_staging_app');
+  });
+}
+
 async function deploy() {
+  const secondary = !!primaryStagingOrigin();
+  if (process.argv.includes("--signup-photos-only") && !secondary) throw new Error("Wrong staging origin.");
+  if (secondary && !process.env.STAGING_OWNER_DATABASE_URL) return;
   const { owner, app } = setupBinding();
   const client = new Client({ connectionString: owner.toString(), connectionTimeoutMillis: 10_000 });
   try {
     await client.connect();
+    if (secondary) {
+      await installSignupPhotoTable(client, process.env);
+      console.log("Staging signup photo table ready.");
+      return;
+    }
     await claimStagingDatabase(client);
     const runtime = new Client({ connectionString: app.toString(), connectionTimeoutMillis: 10_000 });
     try { await runtime.connect(); }

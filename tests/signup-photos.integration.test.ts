@@ -1,0 +1,256 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { closeSync, openSync, readFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { setTimeout as pause } from "node:timers/promises";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
+import sharp from "sharp";
+import { photoSessionStep } from "../lib/identity/portrait-workspace";
+import { nextDevBundlerArgs } from "./support/next-bundler";
+import { connectTestDatabase } from "./support/test-database";
+
+async function syntheticFrames(subject: "a" | "b") {
+  const fixture = (name: string) => loadImage("tests/fixtures/face-practice/" + name + ".png");
+  const card = createCanvas(630, 396);
+  const ctx = card.getContext("2d");
+  ctx.fillStyle = "#e6e9df";
+  ctx.fillRect(0, 0, 630, 396);
+  ctx.drawImage(await fixture(subject + "-front"), 358, 81, 234, 234);
+  ctx.fillStyle = "#374638";
+  ctx.font = "bold 22px sans-serif";
+  ctx.fillText("FICTION", 50, 99);
+  for (let i = 1; i <= 5; i++) ctx.fillRect(50, 99 + i * 40, 630 * (0.4 - i * 0.035), 9);
+
+  async function render(person?: "a" | "b") {
+    const frame = createCanvas(800, 600);
+    const f = frame.getContext("2d");
+    f.fillStyle = "#363533";
+    f.fillRect(0, 0, 800, 600);
+    if (person) {
+      f.drawImage(await fixture(person + "-selfie"), 20, 72, 448, 448);
+      // Keep the held card identical even when the person holding it changes.
+      f.drawImage(card, 486, 208, 292, 184);
+    } else {
+      f.drawImage(card, 85, 102, 630, 396);
+    }
+    return frame.toBuffer("image/jpeg", 92);
+  }
+  return { idPhoto: await render(), selfie: await render(subject), mismatch: await render(subject === "a" ? "b" : "a") };
+}
+
+function captureForm(step: string, photos: { idPhoto: Buffer; selfie: Buffer }) {
+  const fields = new FormData();
+  fields.set("step", step);
+  fields.set("kind", "national");
+  fields.set("vertical", "false");
+  for (const name of ["idPhoto", "selfie"] as const) {
+    fields.set(name, new Blob([Uint8Array.from(photos[name])], { type: "image/jpeg" }), name + ".jpg");
+  }
+  return fields;
+}
+
+test("consented signup photo evidence stays tied to its account", { timeout: 180_000 }, async t => {
+  const db = await connectTestDatabase();
+  t.after(() => db.end());
+  await db.query("SET TIME ZONE 'UTC'");
+  const port = process.env.TEST_ADMIN_PORT!;
+  assert.match(port, /^\d{4,5}$/);
+  const origin = "http://localhost:" + port;
+  const secret = randomBytes(32).toString("base64url");
+  Object.assign(process.env, {
+    NODE_ENV: "development", PHOTO_ONBOARDING_ORIGIN: origin, SIGNUP_PHOTO_KEY: secret,
+  });
+  const { prisma } = await import("../lib/prisma");
+  t.after(() => prisma.$disconnect());
+  const { saveSignupPhotos, openSignupPhotos } = await import("../lib/identity/signup-photos");
+  const logPath = path.join(process.env.MRT_TEST_ARTIFACT_DIR!, "signup-photos.log");
+  const log = openSync(logPath, "w");
+  const server = spawn(process.execPath, [
+    "node_modules/next/dist/bin/next", "dev", ...nextDevBundlerArgs(), "--hostname", "localhost", "--port", port,
+  ], { stdio: ["ignore", log, log] });
+  t.after(async () => {
+    if (server.exitCode === null && server.signalCode === null) {
+      const stopped = once(server, "exit");
+      server.kill("SIGTERM");
+      await stopped;
+    }
+    closeSync(log);
+  });
+  for (let attempt = 0; ; attempt++) {
+    if (server.exitCode !== null || attempt >= 100) throw Error("Signup photo test server did not start.");
+    try {
+      const response = await fetch(origin + "/api/auth/me", { signal: AbortSignal.timeout(5_000) });
+      if (response.status === 401) break;
+    } catch { /* The server may still be starting. */ }
+    await pause(200);
+  }
+
+  async function account(role: "USER" | "ADMIN" = "USER") {
+    const token = randomBytes(32).toString("base64url");
+    const { id } = await prisma.user.create({ data: {
+      email: randomUUID() + "@example.test", name: "Synthetic member", passwordHash: "no-login-fixture", role,
+      authSessions: { create: {
+        tokenHash: createHash("sha256").update(token).digest("hex"), expiresAt: new Date(Date.now() + 600_000),
+      } },
+      ...(role === "USER" ? { photoOnboarding: { create: {} } } : {}),
+    }, select: { id: true } });
+    return { id, token, cookie: "p2p_session=" + token };
+  }
+  const member = await account(), other = await account(), admin = await account("ADMIN");
+  // Solid-color cards cannot pass face comparison. Only the persistence unit below
+  // receives these bytes directly as a synthetic substitute for an approved pair.
+  const jpeg = (background: string) => sharp({ create: { width: 800, height: 600, channels: 3, background } }).jpeg().toBuffer();
+  const photos = { idPhoto: await jpeg("red"), selfie: await jpeg("blue") };
+  const consent = "account-lifetime-v1";
+  const post = (url: string, cookie: string, data: object, source = origin) => fetch(origin + url, {
+    method: "POST",
+    headers: { Origin: source, Cookie: cookie, ...(data instanceof FormData ? {} : { "Content-Type": "application/json" }) },
+    body: data instanceof FormData ? data : JSON.stringify(data),
+  });
+  const onboarding = "/api/account/photo-onboarding";
+  const where = { userId: member.id };
+  const saved = () => prisma.signupPhotoPair.findUniqueOrThrow({ where });
+
+  await t.test("declined, invalid, and unsuccessful submissions store neither image", async () => {
+    const step = photoSessionStep(other.id, other.token);
+    const fields = captureForm(step, photos);
+    assert.equal((await post(onboarding, other.cookie, fields)).status, 400);
+    fields.set("consent", consent);
+    assert.equal((await post(onboarding, member.cookie, fields)).status, 403);
+    assert.equal((await post(onboarding, other.cookie, fields, "https://elsewhere.example")).status, 403);
+    assert.equal((await post(onboarding, other.cookie, fields)).status, 422);
+    assert.equal(await prisma.photoOnboarding.count({ where: { completedAt: { not: null } } }), 0);
+    assert.equal((await post(onboarding, other.cookie, { step })).status, 204);
+    assert.equal(await saveSignupPhotos(prisma, other.id, other.token, photos), false);
+    assert.equal(await prisma.signupPhotoPair.count(), 0);
+  });
+
+  await t.test("saving requires the right live session and commits with completion or rolls back", async () => {
+    assert.equal(await saveSignupPhotos(prisma, member.id, other.token, photos), false);
+    await db.query('UPDATE "AuthSession" SET "expiresAt" = NOW() - interval \'1 minute\' WHERE "userId" = $1', [member.id]);
+    assert.equal(await saveSignupPhotos(prisma, member.id, member.token, photos), false);
+    await db.query('UPDATE "AuthSession" SET "expiresAt" = NOW() + interval \'10 minutes\' WHERE "userId" = $1', [member.id]);
+    await db.query('ALTER TABLE "SignupPhotoPair" ADD CONSTRAINT test_photo_failure CHECK (false)');
+    try {
+      await assert.rejects(saveSignupPhotos(prisma, member.id, member.token, photos));
+      assert.equal((await prisma.photoOnboarding.findUniqueOrThrow({ where })).completedAt, null);
+    } finally {
+      await db.query('ALTER TABLE "SignupPhotoPair" DROP CONSTRAINT test_photo_failure');
+    }
+    assert.equal(await saveSignupPhotos(prisma, member.id, member.token, photos), true);
+    const row = await saved();
+    assert.equal(row.consentVersion, consent);
+    assert.ok((await prisma.photoOnboarding.findUniqueOrThrow({ where })).completedAt);
+    assert.equal(await saveSignupPhotos(prisma, member.id, member.token, photos), true);
+    const swapped = { idPhoto: photos.selfie, selfie: photos.idPhoto };
+    assert.equal(await saveSignupPhotos(prisma, member.id, member.token, swapped), false);
+    assert.equal(await prisma.signupPhotoPair.count(), 1);
+    assert.ok(Buffer.from(row.ciphertext).equals((await saved()).ciphertext));
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: member.id } });
+    assert.equal(user.identityVerified, false);
+    assert.equal(user.verificationStatus, "UNVERIFIED");
+    assert.ok(!("ciphertext" in user));
+  });
+
+  await t.test("ciphertext authenticates the subject, consent and encrypted bytes", async () => {
+    const row = await saved();
+    const pair = openSignupPhotos(row);
+    for (const key of ["idPhoto", "selfie"] as const) {
+      assert.ok(!Buffer.from(row.ciphertext).includes(photos[key]));
+      assert.ok(pair[key].equals(photos[key]));
+    }
+    assert.throws(() => openSignupPhotos({ ...row, userId: other.id }));
+    assert.throws(() => openSignupPhotos({ ...row, consentedAt: new Date(0) }));
+    assert.throws(() => openSignupPhotos({ ...row, consentVersion: "changed" }));
+    const damaged = Buffer.from(row.ciphertext);
+    damaged[damaged.length - 1] ^= 1;
+    assert.throws(() => openSignupPhotos({ ...row, ciphertext: damaged }));
+  });
+
+  const review = "/api/admin/users/" + member.id + "/signup-photos";
+  const reason = { viewerId: admin.id, purpose: "ACCOUNT_SECURITY" };
+  const logWhere = { action: "SIGNUP_PHOTOS_VIEWED", targetType: "USER", targetId: member.id };
+  await t.test("only a current admin viewing another account for a stated purpose can open the pair", async () => {
+    assert.equal((await post(review, "", reason)).status, 401);
+    assert.equal((await post(review, other.cookie, { ...reason, viewerId: other.id })).status, 403);
+    assert.equal((await post(review, admin.cookie, { ...reason, viewerId: other.id })).status, 403);
+    assert.equal((await post(review, admin.cookie, { ...reason, purpose: "" })).status, 400);
+    assert.equal((await post(review, admin.cookie, reason, "https://elsewhere.example")).status, 403);
+    assert.equal((await post("/api/admin/users/" + admin.id + "/signup-photos", admin.cookie, reason)).status, 403);
+    assert.equal((await post("/api/admin/users/" + other.id + "/signup-photos", admin.cookie, reason)).status, 404);
+    await prisma.user.update({ where: { id: admin.id }, data: { accountStatus: "SUSPENDED" } });
+    try {
+      assert.equal((await post(review, admin.cookie, reason)).status, 403);
+    } finally {
+      await prisma.user.update({ where: { id: admin.id }, data: { accountStatus: "ACTIVE" } });
+    }
+    assert.equal(await prisma.adminAuditLog.count({ where: logWhere }), 0);
+    const response = await post(review, admin.cookie, reason);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+    const fields = await response.formData();
+    assert.equal(fields.get("consentedAt"), (await saved()).consentedAt.toISOString());
+    for (const name of ["idPhoto", "selfie"] as const) {
+      const file = fields.get(name);
+      assert.ok(file instanceof File && file.type === "image/jpeg");
+      assert.ok(Buffer.from(await file.arrayBuffer()).equals(photos[name]));
+    }
+    assert.deepEqual(await prisma.adminAuditLog.findMany({
+      where: logWhere, select: { adminId: true, reason: true, previousState: true, newState: true },
+    }), [{ adminId: admin.id, reason: reason.purpose, previousState: {}, newState: {} }]);
+  });
+
+  await t.test("audit failure returns no image, and deleting the subject removes the pair", async () => {
+    await db.query('ALTER TABLE "AdminAuditLog" ADD CONSTRAINT test_audit_failure CHECK (false) NOT VALID');
+    try {
+      const denied = await post(review, admin.cookie, reason);
+      assert.equal(denied.status, 500);
+      assert.match(denied.headers.get("content-type") ?? "", /application\/json/);
+      const bytes = Buffer.from(await denied.arrayBuffer());
+      assert.ok(!bytes.includes(photos.idPhoto) && !bytes.includes(photos.selfie));
+    } finally {
+      await db.query('ALTER TABLE "AdminAuditLog" DROP CONSTRAINT test_audit_failure');
+    }
+    const logs = readFileSync(logPath);
+    for (const data of [secret, member.token, admin.token, photos.idPhoto, photos.selfie]) {
+      assert.ok(!logs.includes(data));
+    }
+    await prisma.user.delete({ where: { id: member.id } });
+    assert.equal(await prisma.signupPhotoPair.count({ where }), 0);
+    assert.equal((await post(review, admin.cookie, reason)).status, 404);
+    assert.equal(await prisma.adminAuditLog.count({ where: logWhere }), 1);
+  });
+
+  for (const subject of ["a", "b"] as const) {
+    await t.test("multipart comparison rejects a different face then encrypts the matching pair for " + subject, async () => {
+      const actor = await account();
+      const where = { userId: actor.id };
+      const step = photoSessionStep(actor.id, actor.token);
+      const { idPhoto, selfie, mismatch } = await syntheticFrames(subject);
+      const submit = (face: Buffer) => {
+        const fields = captureForm(step, { idPhoto, selfie: face });
+        fields.set("consent", consent);
+        return post(onboarding, actor.cookie, fields);
+      };
+      assert.equal((await submit(mismatch)).status, 422);
+      assert.equal(await prisma.signupPhotoPair.count({ where }), 0);
+      assert.equal((await prisma.photoOnboarding.findUniqueOrThrow({ where })).completedAt, null);
+
+      assert.equal((await submit(selfie)).status, 204);
+      const row = await prisma.signupPhotoPair.findUniqueOrThrow({ where });
+      assert.equal(row.userId, actor.id);
+      assert.equal(row.consentVersion, consent);
+      assert.ok((await prisma.photoOnboarding.findUniqueOrThrow({ where })).completedAt);
+      const pair = openSignupPhotos(row);
+      const submitted = { idPhoto, selfie };
+      for (const name of ["idPhoto", "selfie"] as const) {
+        const cleaned = await sharp(submitted[name]).jpeg({ quality: 94 }).toBuffer();
+        assert.ok(!Buffer.from(row.ciphertext).includes(cleaned));
+        assert.ok(pair[name].equals(cleaned));
+      }
+    });
+  }
+});

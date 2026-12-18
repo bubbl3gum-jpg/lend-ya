@@ -29,6 +29,19 @@ export async function verificationReady() {
     if (!await verifiedStagingWorkspace(prisma) || !await prisma.mrtStation.count()) {
       throw new Error("Staging setup incomplete.");
     }
+    if (process.env.SIGNUP_PHOTO_KEY !== undefined) {
+      const key = process.env.SIGNUP_PHOTO_KEY;
+      const [access] = await prisma.$queryRaw<{ ready: boolean }[]>`
+        SELECT has_table_privilege('public."SignupPhotoPair"', 'SELECT')
+          AND has_table_privilege('public."SignupPhotoPair"', 'INSERT')
+          AND NOT has_table_privilege('public."SignupPhotoPair"', 'UPDATE, DELETE, TRUNCATE')
+          AND EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'public."SignupPhotoPair"'::regclass
+            AND confrelid = 'public."User"'::regclass AND contype = 'f' AND confdeltype = 'c') AS ready
+      `;
+      if (!access?.ready || !/^[\w-]{43}$/.test(key) || Buffer.from(key, "base64url").toString("base64url") !== key) {
+        throw new Error("Staging signup photo storage unavailable.");
+      }
+    }
     if (globalChatEnabled()) {
       // Verify actual runtime privileges without reading or writing member data.
       const [grants] = await prisma.$queryRaw<{ ready: boolean }[]>`
