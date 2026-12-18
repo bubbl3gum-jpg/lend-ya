@@ -7,8 +7,11 @@ import path from "node:path";
 import test from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
+import { expect } from "playwright/test";
 import sharp from "sharp";
 import { photoSessionStep } from "../lib/identity/portrait-workspace";
+import { launchBrowser } from "./support/browser";
+import { installSyntheticCamera, paintCameraFrame, retainedCaptures } from "./support/document-camera";
 import { nextDevBundlerArgs } from "./support/next-bundler";
 import { connectTestDatabase } from "./support/test-database";
 
@@ -65,7 +68,7 @@ test("consented signup photo evidence stays tied to its account", { timeout: 180
   });
   const { prisma } = await import("../lib/prisma");
   t.after(() => prisma.$disconnect());
-  const { saveSignupPhotos, openSignupPhotos } = await import("../lib/identity/signup-photos");
+  const { accountPhotoStep, saveSignupPhotos, openSignupPhotos } = await import("../lib/identity/signup-photos");
   const logPath = path.join(process.env.MRT_TEST_ARTIFACT_DIR!, "signup-photos.log");
   const log = openSync(logPath, "w");
   const server = spawn(process.execPath, [
@@ -88,14 +91,14 @@ test("consented signup photo evidence stays tied to its account", { timeout: 180
     await pause(200);
   }
 
-  async function account(role: "USER" | "ADMIN" = "USER") {
+  async function account(role: "USER" | "ADMIN" = "USER", enrolled = true) {
     const token = randomBytes(32).toString("base64url");
     const { id } = await prisma.user.create({ data: {
       email: randomUUID() + "@example.test", name: "Synthetic member", passwordHash: "no-login-fixture", role,
       authSessions: { create: {
         tokenHash: createHash("sha256").update(token).digest("hex"), expiresAt: new Date(Date.now() + 600_000),
       } },
-      ...(role === "USER" ? { photoOnboarding: { create: {} } } : {}),
+      ...(role === "USER" && enrolled ? { photoOnboarding: { create: {} } } : {}),
     }, select: { id: true } });
     return { id, token, cookie: "p2p_session=" + token };
   }
@@ -253,4 +256,150 @@ test("consented signup photo evidence stays tied to its account", { timeout: 180
       }
     });
   }
+
+  function rejected({ status }: Response) {
+    assert.ok(status >= 400 && status < 500 && status !== 429, `Expected a validation or access error, got ${status}`);
+  }
+
+  await t.test("a voluntary photo step cannot complete or bypass pending first sign-in", async () => {
+    const actor = await account();
+    const where = { userId: actor.id };
+    const step = accountPhotoStep(actor.id, actor.token);
+    const fields = captureForm(step, await syntheticFrames("a"));
+    fields.set("consent", consent);
+    rejected(await post(onboarding, actor.cookie, { step }));
+    rejected(await post(onboarding, actor.cookie, fields));
+    assert.equal((await prisma.photoOnboarding.findUniqueOrThrow({ where })).completedAt, null);
+    assert.equal(await prisma.signupPhotoPair.count({ where }), 0);
+  });
+
+  await t.test("account uploads recheck live access and serialize concurrent first saves", async () => {
+    const actor = await account("USER", false);
+    const step = accountPhotoStep(actor.id, actor.token);
+    const save = (pair = photos) => saveSignupPhotos(prisma, actor.id, actor.token, pair, step);
+    await prisma.user.update({ where: { id: actor.id }, data: { accountStatus: "SUSPENDED" } });
+    assert.equal(await save(), false);
+    await prisma.user.update({ where: { id: actor.id }, data: { accountStatus: "ACTIVE" } });
+    const swapped = { idPhoto: photos.selfie, selfie: photos.idPhoto };
+    const results = await Promise.all([save(), save(swapped)]);
+    assert.equal(results.filter(Boolean).length, 1);
+    const winner = results[0] ? photos : swapped;
+    assert.equal(await save(winner), true);
+    await prisma.authSession.deleteMany({ where: { userId: actor.id } });
+    assert.equal(await save(winner), false);
+    assert.equal(await prisma.signupPhotoPair.count({ where: { userId: actor.id } }), 1);
+  });
+
+  for (const enrolled of [false, true]) {
+    await t.test("existing member can opt in after " + (enrolled ? "device-only completion" : "legacy signup"), async () => {
+      const actor = await account("USER", enrolled);
+      const where = { userId: actor.id };
+      const initialStep = photoSessionStep(actor.id, actor.token);
+      if (enrolled) assert.equal((await post(onboarding, actor.cookie, { step: initialStep })).status, 204);
+      const accountState = () => prisma.user.findUniqueOrThrow({
+        where: { id: actor.id },
+        select: { id: true, trustScore: true, verificationStatus: true, identityVerified: true, photoOnboarding: true },
+      });
+      const original = await accountState();
+      const accountPage = async () => {
+        const result = await fetch(origin + "/account/verification", { headers: { Cookie: actor.cookie }, redirect: "error" });
+        assert.equal(result.status, 200);
+        return result.text();
+      };
+      assert.ok((await accountPage()).includes("Redo face comparison"));
+      const step = accountPhotoStep(actor.id, actor.token);
+      const frames = await syntheticFrames("a");
+      const submit = (proof: string, capture = frames, optIn = true) => {
+        const form = captureForm(proof, capture);
+        if (optIn) form.set("consent", consent);
+        return post(onboarding, actor.cookie, form);
+      };
+      rejected(await submit(step, frames, false));
+      rejected(await submit(initialStep));
+      rejected(await submit(accountPhotoStep(actor.id, other.token)));
+      rejected(await submit(accountPhotoStep(other.id, actor.token)));
+      rejected(await submit(accountPhotoStep(actor.id, actor.token, Date.now() - 31 * 60_000)));
+      rejected(await submit(accountPhotoStep(actor.id, actor.token, Date.now() + 60_000)));
+      rejected(await submit(step.slice(0, -1) + (step.endsWith("a") ? "b" : "a")));
+      assert.equal((await submit(step, { ...frames, selfie: frames.mismatch })).status, 422);
+      assert.equal(await prisma.signupPhotoPair.count({ where }), 0);
+      assert.deepEqual(await accountState(), original);
+
+      assert.equal((await submit(step)).status, 204);
+      const first = await prisma.signupPhotoPair.findUniqueOrThrow({ where });
+      assert.equal(first.consentVersion, consent);
+      assert.ok((await accountPage()).includes("ID and selfie saved"));
+      rejected(await submit(accountPhotoStep(actor.id, actor.token), await syntheticFrames("b")));
+      const retained = await prisma.signupPhotoPair.findUniqueOrThrow({ where });
+      assert.ok(Buffer.from(first.ciphertext).equals(retained.ciphertext));
+      assert.deepEqual(await accountState(), original);
+
+      const reviewed = await post("/api/admin/users/" + actor.id + "/signup-photos", admin.cookie, reason);
+      assert.equal(reviewed.status, 200);
+      const fields = await reviewed.formData();
+      assert.equal(fields.get("consentedAt"), first.consentedAt.toISOString());
+      for (const name of ["idPhoto", "selfie"] as const) {
+        const cleaned = await sharp(frames[name]).jpeg({ quality: 94 }).toBuffer();
+        assert.ok(!Buffer.from(first.ciphertext).includes(cleaned));
+        const file = fields.get(name);
+        assert.ok(file instanceof File && Buffer.from(await file.arrayBuffer()).equals(cleaned));
+      }
+    });
+  }
+
+  if (process.env.MRT_BROWSER_PATH) await t.test("mobile redo saves only after fresh consent", async () => {
+    const actor = await account("USER", false);
+    const browser = await launchBrowser();
+    try {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+      await page.context().addCookies([{ url: origin, name: "p2p_session", value: actor.token, httpOnly: true }]);
+      let uploads = 0;
+      page.on("request", req => {
+        if (req.url() === origin + onboarding && req.method() === "POST") uploads++;
+      });
+      await page.goto(origin + "/account/verification");
+      const panel = page.getByTestId("face-comparison");
+      const button = (name: string) => panel.getByRole("button", { name, exact: true });
+      await installSyntheticCamera(page);
+      await expect(button("Redo face comparison")).toBeVisible();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await panel.screenshot({ path: path.join(process.env.MRT_TEST_ARTIFACT_DIR!, "redo-mobile.png") });
+      for (const action of ["decline", "save", "compareAgain"] as const) {
+        const optIn = action === "save";
+        const saved = action !== "decline";
+        await button(action === "compareAgain" ? "Compare on this device only" : "Redo face comparison").click();
+        await panel.getByLabel("Taiwan National ID").check();
+        await panel.getByLabel(/I agree to camera/).check();
+        await paintCameraFrame(page, "national", "a-front");
+        await button("Open camera").click();
+        await button("Open selfie camera").waitFor({ timeout: 30_000 });
+        await paintCameraFrame(page, "national", "a-front", "a-selfie");
+        await button("Open selfie camera").click();
+        const challenge = panel.locator("[data-direction]");
+        await challenge.waitFor({ timeout: 30_000 });
+        const left = await challenge.getAttribute("data-direction") === "left";
+        await paintCameraFrame(page, "national", "a-front", left ? "a-left" : "a-right");
+        const consent = panel.getByLabel(/I agree to upload/);
+        await button("Compare faces").waitFor({ timeout: 30_000 });
+        if (action === "compareAgain") {
+          await expect(consent).toHaveCount(0);
+        } else {
+          await expect(consent).not.toBeChecked();
+          if (optIn) await consent.check();
+        }
+        await button(optIn ? "Compare and save if matched" : "Compare faces").click();
+        const result = action === "compareAgain" ? "cleared from this tab" : optIn ? "encrypted and saved" : "on this device";
+        await expect(panel.getByRole("status")).toContainText(result, { timeout: 40_000 });
+        await expect.poll(() => retainedCaptures(page)).toEqual({ liveTracks: 0, imageUrls: 0 });
+        assert.equal(uploads, Number(saved));
+        assert.equal(await prisma.signupPhotoPair.count({ where: { userId: actor.id } }), Number(saved));
+      }
+      await page.reload();
+      await expect(panel.getByText("ID and selfie saved")).toBeVisible();
+      await expect(button("Redo face comparison")).toHaveCount(0);
+      await expect(button("Compare on this device only")).toBeVisible();
+    } finally {
+      await browser.close();
+    }
+  });
 });

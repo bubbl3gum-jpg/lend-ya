@@ -1,8 +1,12 @@
 # Signup photo review
 
-The first sign-in camera flow offers a separate, unchecked storage choice at review. The user can finish with an on-device comparison alone. The ordinary account comparison and the professor practice workspace do not collect photos. Existing completed accounts have no pair to recover.
+The first sign-in camera flow offers a separate, unchecked storage choice at review. The user can finish with an on-device comparison alone. The professor practice workspace keeps comparisons on the device.
 
-On opt-in, the browser submits two JPEGs after the local comparison and movement step. The server checks the current session, pending account, form shape, size, image format, card continuity and the three portrait regions. It removes metadata, rechecks the cleaned frames locally and encrypts the successful pair. It does not send photos to an external service, save movement frames or persist face embeddings. A mismatch or cancellation before submission saves no photos. A lost response after commitment can still mean the photos were saved. The same submission can be retried without replacing the original pair.
+On sites with photo storage enabled, active members without saved photos can open **Account center → Face comparison & trust → Redo face comparison**. This includes older accounts and anyone who previously chose an on-device comparison. Take fresh photos, select the optional upload checkbox at review and press **Compare and save if matched**. For a device-only comparison, leave the checkbox unchecked. Earlier captures cannot be recovered.
+
+The voluntary step expires 30 minutes after the account page issues it and is bound to the current member and sign-in session. Reload the page for a new step. The server checks eligibility again before saving. This flow leaves the original first-sign-in record alone. Once the account shows **ID and selfie saved**, further comparisons run on the device and cannot replace the saved pair.
+
+On opt-in, the browser submits two JPEGs after the local comparison and movement step. The server checks the current session, the first-sign-in or voluntary step, form shape, size, image format, card continuity and the three portrait regions. It removes metadata, rechecks the cleaned frames locally and encrypts the successful pair. It does not send photos to an external service, save movement frames or persist face embeddings. A mismatch or cancellation before submission saves no photos. A lost response after commitment can still mean the photos were saved. The same submission can be retried without replacing the original pair.
 
 The server uses an SFace cosine similarity floor of 0.5 for storage. The lower practice threshold accepted two different synthetic faces. Neither threshold has been validated for real documents. This is review evidence only. It cannot prove document authenticity, ownership, liveness or identity. It never changes account verification or trust.
 

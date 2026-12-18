@@ -5,7 +5,9 @@ import { apiError, readJsonObject } from "@/lib/api-response";
 import { photoComparisonEnabled } from "@/lib/identity/professor-onboarding";
 import { photoOnboardingOrigin, photoRequestAllowed, photoSessionStep, recordPhotoAcknowledgement } from "@/lib/identity/portrait-workspace";
 import { photoDocuments } from "@/lib/identity/practice-camera-frames";
-import { maxPhotoBytes, photoConsentVersion, saveSignupPhotos, signupPhotoStorageEnabled } from "@/lib/identity/signup-photos";
+import {
+  maxPhotoBytes, photoConsentVersion, saveSignupPhotos, signupPhotoStorageEnabled, validAccountPhotoStep,
+} from "@/lib/identity/signup-photos";
 import { confirmSignupPortraits } from "@/lib/identity/signup-photo-match";
 import { prisma } from "@/lib/prisma";
 
@@ -75,12 +77,18 @@ async function submit(request: Request) {
   if (!await photoComparisonEnabled(user)) return reopen();
   const form = await photoForm(request);
   if (!form || form.get("consent") !== photoConsentVersion) return apiError("Photo consent is required.", 400);
-  if (form.get("step") !== step) return reopen();
+  const proof = form.get("step");
+  if (typeof proof !== "string") return reopen();
+  const accountStep = proof === step ? undefined : proof;
+  if (accountStep !== undefined && !validAccountPhotoStep(accountStep, user.id, token)) return reopen();
   const kind = photoDocuments.find(value => value === form.get("kind"));
   const vertical = form.get("vertical");
   if (!kind || (vertical !== "true" && vertical !== "false") || (vertical === "true" && kind !== "student"))
     return apiError("Invalid document framing.", 400);
-  if (!await prisma.photoOnboarding.findUnique({ where: { userId: user.id }, select: { userId: true } })) return reopen();
+  const onboarding = await prisma.photoOnboarding.findUnique({
+    where: { userId: user.id }, select: { completedAt: true },
+  });
+  if (accountStep === undefined ? !onboarding : onboarding?.completedAt === null) return reopen();
   const limited = await authenticationLimit("signup-photo", String(user.id));
   if (limited) return limited;
 
@@ -90,8 +98,8 @@ async function submit(request: Request) {
     if (!idPhoto || !selfie || !await confirmSignupPortraits(idPhoto, selfie, kind, vertical === "true"))
       return apiError("Retake both photos.", 422);
     if (request.signal.aborted) return reopen();
-    if (!await saveSignupPhotos(prisma, user.id, token, { idPhoto, selfie }))
-      return apiError("Reopen account setup. These photos could not be attached.", 409);
+    if (!await saveSignupPhotos(prisma, user.id, token, { idPhoto, selfie }, accountStep))
+      return apiError("These photos could not be attached. Reload the page to check your account.", 409);
     return done();
   } finally {
     idPhoto?.fill(0);

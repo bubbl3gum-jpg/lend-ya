@@ -2,6 +2,15 @@ import type { Locale } from "./core";
 
 const en = {
   title: "Compare your ID and selfie", open: "Start face comparison",
+  redo: "Redo face comparison",
+  redoIntro: "You can add an ID photo and selfie to this account. At review, tick the box to save them after a match, or leave it unchecked to compare on this device only.",
+  savedTitle: "ID and selfie saved",
+  savedNote: "Your encrypted photos are linked to this account. Comparing again on this device keeps your saved photos unchanged.",
+  localOnly: "Compare on this device only",
+  compareAndSave: "Compare and save if matched",
+  deviceOnly: "You completed the comparison on this device. To save photos, redo the comparison and select the upload option at review.",
+  photoExpired: "Your photo session has expired or changed. Reload this page and start again.",
+  photoLimit: "Too many attempts. Exit to clear the photos and try again in 15 minutes.",
   intro: "Show your ID, hold it next to your face, then follow the arrow. Hold each position for 1 second when the guides turn green. The camera takes each photo automatically.",
   limits: "This checks facial similarity only. It cannot confirm that an ID is genuine or verify your account.",
   unavailable: "Face comparison is unavailable. Check your connection and try again, or exit to clear the photos from this tab.",
@@ -70,6 +79,15 @@ const en = {
 };
 const zh: Record<keyof typeof en, string> = {
   title: "比對證件照與自拍照", open: "開始人臉比對",
+  redo: "重新比對人臉",
+  redoIntro: "您可以將證件照和自拍照儲存至此帳號。檢視照片時勾選上傳選項，比對相符後就會儲存。若不勾選，僅在此裝置上比對。",
+  savedTitle: "證件照和自拍照已儲存",
+  savedNote: "照片已加密並連結至此帳號。在此裝置上再次比對不會更換已儲存的照片。",
+  localOnly: "僅在此裝置上比對",
+  compareAndSave: "比對人臉，相符後儲存",
+  deviceOnly: "已在此裝置上完成比對。若要儲存照片，請重新比對，並在檢視照片時勾選上傳選項。",
+  photoExpired: "比對已逾時或登入狀態已變更。請重新載入頁面並再次開始。",
+  photoLimit: "嘗試次數過多。請離開以清除照片，並於 15 分鐘後再試。",
   intro: "依序拍攝證件、手持證件自拍，再跟著箭頭移動。每當框線變綠，保持姿勢 1 秒，相機就會自動拍攝。",
   limits: "這項比對僅檢查人臉相似度，無法判定證件真偽或驗證帳號。",
   unavailable: "目前無法進行人臉比對。請檢查連線後再試一次，或離開以清除此分頁中的照片。",

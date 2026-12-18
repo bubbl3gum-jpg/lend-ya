@@ -1,6 +1,8 @@
 import { T } from "@/components/i18n/locale";
 import { FaceComparison } from "@/components/face-comparison";
-import { signupPhotoStorageEnabled } from "@/lib/identity/signup-photos";
+import { currentSessionToken } from "@/lib/auth";
+import { accountPhotoStep, signupPhotoStorageEnabled } from "@/lib/identity/signup-photos";
+import { prisma } from "@/lib/prisma";
 import { photoComparisonEnabled, professorStep } from "@/lib/identity/professor-onboarding";
 import { readLocale } from "@/lib/i18n/server";
 import { identityActor } from "@/lib/identity/service";
@@ -70,12 +72,26 @@ function ScoreDetails({ scoring }: { scoring: TrustSummary }) {
   );
 }
 
+// Existing members can opt in without changing the first-sign-in gate used
+// elsewhere. The browser only gets a status or a session-bound upload step.
+async function accountPhotoChoice(userId: number) {
+  const saved = await prisma.signupPhotoPair.findUnique({
+    where: { userId }, select: { userId: true },
+  });
+  if (saved) return "saved" as const;
+  const token = await currentSessionToken();
+  return token ? { step: accountPhotoStep(userId, token) } : undefined;
+}
+
 export default async function VerificationPage() {
   const account = await getOwnTrustProfile();
   if (!account) return null;
   const { user, profile, scoring } = account;
   const participant = user.role === "USER" && user.accountStatus === "ACTIVE";
   const enabled = participant && await photoComparisonEnabled(user);
+  const onboardingStep = enabled ? await professorStep(user) : null;
+  const storage = enabled && signupPhotoStorageEnabled();
+  const choice = storage && !onboardingStep ? await accountPhotoChoice(user.id) : undefined;
   const zh = await readLocale() === "zh-TW";
   let identityCandidate = false;
   try { await identityActor(); identityCandidate = true; } catch { /* Optional owned-development entry only. */ }
@@ -84,7 +100,8 @@ export default async function VerificationPage() {
       <h1 className="mb-4 text-3xl font-semibold">
         <T id="account.trust" />
       </h1>
-      {enabled && <FaceComparison onboardingStep={await professorStep(user) ?? undefined} savePhotosAvailable={signupPhotoStorageEnabled()} />}
+      {enabled && <FaceComparison key={user.id} onboardingStep={onboardingStep ?? undefined}
+        savePhotosAvailable={storage} accountPhotos={choice} />}
       {participant && !enabled && <p className="context-panel mb-6" role="status">
         {zh ? "目前無法使用人臉比對，請稍後再試。" : "Face comparison is currently unavailable. Please try again later."}
       </p>}

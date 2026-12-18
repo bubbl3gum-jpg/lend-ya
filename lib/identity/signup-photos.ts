@@ -1,5 +1,5 @@
 import "server-only";
-import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 import type { PrismaClient, SignupPhotoPair } from "@prisma/client";
 import { photoOnboardingOrigin } from "./portrait-workspace";
 
@@ -23,6 +23,22 @@ function keyOrThrow() {
   const key = photoKey();
   if (!key) throw new Error("Signup photo storage unavailable.");
   return key;
+}
+
+// Only the account page issues this step. First-sign-in receipts cannot be
+// reused to opt in after an earlier on-device comparison.
+export function accountPhotoStep(userId: number, token: string, now = Date.now()) {
+  const signingKey = hkdfSync("sha256", keyOrThrow(), "", "account-photo-step-v1", 32);
+  const signature = createHmac("sha256", Buffer.from(signingKey))
+    .update(`${userId}:${token}:${now}`).digest("hex");
+  return `${now}.${signature}`;
+}
+
+export function validAccountPhotoStep(value: string, userId: number, token: string, now = Date.now()) {
+  if (!/^[1-9]\d{12}\.[a-f0-9]{64}$/.test(value)) return false;
+  const issued = Number(value.slice(0, 13));
+  if (issued > now || now - issued >= 30 * 60_000) return false;
+  return timingSafeEqual(Buffer.from(value), Buffer.from(accountPhotoStep(userId, token, issued)));
 }
 
 // Authenticate the account and the consent receipt along with the encrypted data.
@@ -68,22 +84,40 @@ function equal(a: Buffer, b: Buffer) {
 }
 
 // The camera endpoint calls this only after consent and a successful server comparison.
-// The first completion wins, including when the user chooses local-only completion.
-export async function saveSignupPhotos(db: PrismaClient, userId: number, token: string, photos: Photos): Promise<boolean> {
+// The first saved pair wins across tabs and sessions. A voluntary retry never
+// creates, reopens or rewrites a first-sign-in receipt.
+export async function saveSignupPhotos(
+  db: PrismaClient, userId: number, token: string, photos: Photos, accountStep?: string,
+): Promise<boolean> {
   if (!signupPhotoStorageEnabled()) return false;
   const tokenHash = createHash("sha256").update(token).digest("hex");
   return db.$transaction(async tx => {
+    if (accountStep !== undefined) {
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+    }
     const now = new Date();
     const where = { userId, user: {
       role: "USER" as const, accountStatus: "ACTIVE" as const, staffAssociation: null, chatReviewer: null,
       authSessions: { some: { tokenHash, expiresAt: { gt: now } } },
     } };
-    const result = await tx.photoOnboarding.updateMany({
-      where: { ...where, completedAt: null }, data: { completedAt: now },
-    });
-    if (!result.count) {
-      // A network retry must never replace a previous pair or opt in retroactively.
-      if (!await tx.photoOnboarding.findFirst({ where, select: { userId: true } })) return false;
+    let retry: boolean;
+    if (accountStep !== undefined) {
+      if (!validAccountPhotoStep(accountStep, userId, token, now.getTime())) return false;
+      const member = await tx.user.findFirst({
+        where: { id: userId, ...where.user },
+        select: { photoOnboarding: { select: { completedAt: true } }, signupPhotoPair: { select: { userId: true } } },
+      });
+      if (!member || member.photoOnboarding?.completedAt === null) return false;
+      retry = !!member.signupPhotoPair;
+    } else {
+      const result = await tx.photoOnboarding.updateMany({
+        where: { ...where, completedAt: null }, data: { completedAt: now },
+      });
+      retry = result.count === 0;
+      if (retry && !await tx.photoOnboarding.findFirst({ where, select: { userId: true } })) return false;
+    }
+    if (retry) {
+      // A lost response may be retried only with the same two images.
       const prior = await tx.signupPhotoPair.findUnique({ where: { userId } });
       if (!prior) return false;
       const saved = openSignupPhotos(prior);
