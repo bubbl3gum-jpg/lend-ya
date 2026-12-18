@@ -18,10 +18,10 @@ import { claimAnalysis, finishAnalysis, processAnalysis } from "../lib/chat/anal
 import { MockProvider, type AnalysisProvider } from "../lib/chat/analysis/provider";
 import { checklistItems } from "../lib/rental-checklist";
 type Actor = {id:number;email:string;cookie:string};
-type Message = {id:number;body:string;status:string;sequence:number;updatedSequence:number;deliverySequence:number|null;senderId:number};
-type Case = {id:number;messageId:number|null;version:number;status:string;kind:string;targetUserId:number};
+type Message = {id:number;body:string;status:string;sequence:number;updatedSequence:number;bookingId:number|null;linkBlocked:boolean;deliverySequence:number|null;senderId:number};
+type Case = {id:number;messageId:number|null;version:number;status:string;kind:string;bookingId:number|null;targetUserId:number};
 type Payload = {unreadCount:number;analysis:{id:number;messageId:number;status:string;recommendation:{suggestedOutcome:string;requiresHumanReview:boolean;providerVersion:string}|null}[];user:{id:number};listing:{id:number};conversationId:number;message:Message;messages:Message[];cursor:number;hasMore:boolean;nextBefore:number|null;conversation:{unreadCount:number;lastReadSequence:number};cases:Case[];case:Case;caseId:number;booking:{id:number;status:string};notices:{corrected:boolean}[];quote:{dailyPrice:string;totalPrice:string;deposit:string};code:string;outcome:string;replayed:boolean;conversations:{id:number;lastActivityAt:string}[]};
-test("Milestone 2: isolated chat, multilingual safety, scoped review, browser delivery and restart persistence",{timeout:300000},async(t)=>{
+test("Milestone 2: isolated chat, multilingual safety, scoped review, browser delivery and restart persistence",{timeout:480000},async(t)=>{
   const db=await connectTestDatabase();
   // These SQL queue/lease fixtures use NOW() in UTC-convention timestamp
   // columns. Pin only this already ownership-verified fixture connection.
@@ -145,6 +145,45 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       try{const denied=await read(admin,heldCase);assert.equal(denied.status,500);assert.ok(!denied.bytes.toString().includes(`I will kill you ${tag}`));}finally{await db.query('DROP TRIGGER chat_fail_audit ON "AdminAuditLog"; DROP FUNCTION chat_fail_audit()');}
       assert.ok(!readFileSync(logfile,"utf8").includes(`I will kill you ${tag}`),"Ordinary application logs must not contain private message bodies");
     });
+    await t.test("links are retained once as private evidence and cannot be delivered on appeal", async () => {
+      const body = `Check https://example.com/${tag}/.`, key = randomUUID();
+      const unread = await countUnread(borrower);
+      const result = await send(owner, body, {}, key);
+      assert.equal(result.status, 200);
+      const { message } = result.json;
+      assert.equal(message.status, "REJECTED");
+      assert.equal(message.linkBlocked, true);
+      assert.equal(message.deliverySequence, null);
+      const retry = await send(owner, body, {}, key);
+      assert.equal(retry.status, 200);
+      assert.equal(retry.json.replayed, true);
+      assert.deepEqual(retry.json.message, message);
+
+      const historyUrl = `/api/conversations/${cid}/messages`;
+      const sender = await api(historyUrl, owner.cookie);
+      assert.ok(sender.json.messages.some(m => m.id === message.id && m.body === body && m.linkBlocked));
+      const caseId = await caseFor(message.id);
+      assert.equal((await claim(admin, caseId)).status, 200);
+      const detail = await read(admin, caseId);
+      assert.ok(detail.json.messages.some(m => m.id === message.id && m.body === body));
+      assert.equal((await decide(admin, caseId, "DISMISS")).status, 200);
+      const appeal = await api(`/api/chat/cases/${caseId}/appeal`, owner.cookie, "POST", { reason: "Please review this blocked link" });
+      assert.equal(appeal.status, 200);
+      assert.equal((await claim(admin2, appeal.json.caseId)).status, 200);
+      assert.equal((await decide(admin2, appeal.json.caseId, "RELEASE")).status, 409);
+
+      const recipient = await api(historyUrl, borrower.cookie);
+      assert.equal(recipient.status, 200);
+      assert.ok(!recipient.json.messages.some(m => m.id === message.id));
+      assert.ok(!(await api("/api/conversations", borrower.cookie)).bytes.toString().includes(body));
+      assert.equal(await countUnread(borrower), unread);
+      assert.deepEqual(await prisma.chatMessage.findMany({
+        where: { senderId: owner.id, clientMessageId: key },
+        select: { id: true, body: true, status: true, deliverySequence: true },
+      }), [{ id: message.id, body, status: "REJECTED", deliverySequence: null }]);
+      assert.equal(await prisma.chatOutboxEvent.count({ where: { dedupKey: `message:${message.id}:visible` } }), 0);
+      assert.ok(!readFileSync(logfile, "utf8").includes(body));
+    });
     await t.test("fixed classifications preserve original text and enqueue exactly one shadow job per idempotent message",async()=>{
       await db.query('DELETE FROM "ChatRateLimit"');
       const idiom=await send(owner,`I will kill you with kindness ${tag}`);assert.equal(idiom.json.message.status,"ALLOWED");
@@ -198,10 +237,29 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       const b=await api("/api/bookings",borrower.cookie,"POST",input),bid=b.json.booking.id;assert.equal(b.status,201);assert.equal((await send(borrower,`Related booking ${tag}`,{bookingId:bid})).status,200);assert.equal((await send(outsider,"Foreign booking",{bookingId:bid})).status,404);
       const foreign=await api("/api/bookings",outsider.cookie,"POST",input);assert.equal(foreign.status,201);assert.equal((await send(borrower,"Wrong pair",{bookingId:foreign.json.booking.id})).status,400);
       assert.equal((await api(`/api/bookings/${bid}`,owner.cookie,"PATCH",{action:"accept"})).status,200);
+      // A sixth, older tagged message precedes this exchange. Untagged and undelivered
+      // messages must not displace any of the five most recent booking messages.
+      const taggedIds: number[] = [];
+      for (const [i, actor] of [owner, borrower, owner, borrower, owner].entries()) {
+        const reply = await send(actor, `Return arrangements ${i} ${tag}`, { bookingId: bid });
+        assert.equal(reply.json.message.status, "ALLOWED");
+        taggedIds.push(reply.json.message.id);
+      }
+      assert.equal((await send(borrower, `Unrelated question ${tag}`)).json.message.status, "ALLOWED");
+      assert.equal((await send(owner, `https://example.com/return/${tag}`, { bookingId: bid })).json.message.status, "REJECTED");
       assert.equal((await api(`/api/conversations/${cid}/block`,borrower.cookie,"POST",{blocked:true})).status,200);assert.equal((await send(owner,"Blocked owner")).status,403);assert.equal((await send(borrower,"Blocked borrower")).status,403);
       assert.equal((await api(`/api/conversations/${cid}/messages`,borrower.cookie)).status,200);
       const support=await api(`/api/conversations/${cid}/coordination`,borrower.cookie,"POST",{bookingId:bid});assert.equal(support.status,200);assert.equal((await api(`/api/conversations/${cid}/coordination`,borrower.cookie,"POST",{bookingId:bid})).json.caseId,support.json.caseId);
       assert.equal((await api(`/api/conversations/${cid}/coordination`,borrower.cookie,"POST",{bookingId:foreign.json.booking.id})).status,400);
+      const coordinationId = support.json.caseId;
+      assert.equal((await read(admin, coordinationId)).status, 403);
+      assert.equal((await claim(admin, coordinationId)).status, 200);
+      assert.equal((await read(admin2, coordinationId)).status, 403);
+      const coordination = await read(admin, coordinationId);
+      assert.equal(coordination.status, 200);
+      assert.equal(coordination.json.case.bookingId, bid);
+      assert.deepEqual(coordination.json.messages.map(m => m.id), taggedIds);
+      assert.ok(coordination.json.messages.every(m => m.bookingId === bid));
       const evidence={checklist:Object.fromEntries(Object.keys(checklistItems).map(k=>[k,"yes"])),conditionConfirmed:true,returnConfirmed:true};
       const verification=meetupFixture(base,owner.cookie,borrower.cookie);
       await verification.arrivals(bid,"PICKUP");
@@ -329,8 +387,10 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       for(let n=0;n<100;n++){if(!(await processAnalysis(prisma)).processed)break;}
       // Compile the authenticated dev page before testing its client transition.
       // This does not claim the case or read its protected evidence.
-      // Webpack can reload a mounted queue while compiling its first mutation,
-      // discarding a successful claim response. Warm the endpoints with no session.
+      // A cold Webpack compilation of the queue read or a mutation can reload
+      // the page during a successful claim. Warm all queue routes before clicking.
+      assert.equal((await api("/api/admin/chat/cases?limit=20")).status, 401);
+      assert.equal((await pages[2].request.get(base + "/admin/chat")).status(), 200);
       const reviewPath = `/api/admin/chat/cases/${caseId}`;
       assert.equal((await api(`${reviewPath}/claim`, "", "POST", {})).status, 401);
       assert.equal((await api(`${reviewPath}/decision`, "", "POST", {})).status, 401);
@@ -341,7 +401,9 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       await pages[2].getByRole("button",{name:`Claim case #${caseId}`,exact:true}).click();
       assert.equal((await claimed).status(),200);
       await expect(pages[2]).toHaveURL(`${base}/admin/chat/${caseId}`,{timeout:30000});
-      await expect(pages[2].getByText(review.json.message.body,{exact:true})).toBeVisible({timeout:30000});await expect(pages[2].getByText(`Unverified shadow analysis · message #${review.json.message.id}`,{exact:true})).toBeVisible();await pages[2].getByLabel("Decision",{exact:true}).selectOption("DISMISS");await pages[2].getByLabel("Decision explanation").fill("Harmless external link reviewed in context");await pages[2].getByRole("button",{name:"Save moderation decision"}).click();await expect(pages[2].getByText(/Decision: DISMISS/)).toBeVisible();
+      await expect(pages[2].getByText(review.json.message.body,{exact:true})).toBeVisible({timeout:30000});
+      await expect(pages[2].getByLabel("Decision", { exact: true }).locator('option[value="RELEASE"]')).toHaveCount(0);
+      await expect(pages[2].getByText(`Unverified shadow analysis · message #${review.json.message.id}`,{exact:true})).toBeVisible();await pages[2].getByLabel("Decision",{exact:true}).selectOption("DISMISS");await pages[2].getByLabel("Decision explanation").fill("Blocked external link reviewed in context");await pages[2].getByRole("button",{name:"Save moderation decision"}).click();await expect(pages[2].getByText(/Decision: DISMISS/)).toBeVisible();
       await browserTest.test("a renter checks the owner profile and gets a private reply before booking", async () => {
         const [ownerPage, renterPage] = pages;
         // The earlier listing already has bookings. Give this inquiry its own listing.
@@ -393,6 +455,13 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
         await expect(renterPage).toHaveURL(/\/messages\/\d+$/, { timeout: 30000 });
         const thread = new URL(renterPage.url()).pathname;
         assert.notEqual(thread, `/messages/${cid}`);
+        const linkDraft = renterPage.getByLabel("Message", { exact: true });
+        const blocked = "Check example[.]com/.";
+        await linkDraft.fill(blocked);
+        await renterPage.getByRole("button", { name: "Send message", exact: true }).click();
+        await expect(renterPage.getByText("Not delivered · Links aren’t allowed")).toBeVisible();
+        await expect(renterPage.getByRole("region", { name: "Conversation" }).getByRole("alert")).toContainText("Remove the web address");
+        await expect(linkDraft).toHaveValue(blocked);
         const question = "Is the camera available this Saturday?";
         await renterPage.getByLabel("Message", { exact: true }).fill(question);
         await renterPage.getByRole("button", { name: "Send message", exact: true }).click();
@@ -401,6 +470,7 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
         await ownerPage.bringToFront();
         await expect(inquiry.getByText(question, { exact: true })).toBeVisible({ timeout: 15000 });
         await expect(inquiry).toHaveAttribute("href", thread);
+        await expect(inquiry).not.toContainText(blocked);
         await expect(inquiry.getByText("1 unread", { exact: true })).toBeVisible();
         await expect(ownerPage.getByRole("link", { name: "Inbox", exact: true })).toHaveAccessibleDescription(/Unread messages/, { timeout: 22000 });
         await expect(bubble(renterPage, question).getByText("Sent", { exact: true })).toHaveCount(1);

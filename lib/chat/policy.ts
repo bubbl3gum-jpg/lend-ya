@@ -1,5 +1,7 @@
+import { containsChatLink } from "./links";
+
 /** Explainable review signals, not a legal verdict or comprehensive language understanding. */
-export const CHAT_POLICY_VERSION = "deterministic-2.2-1";
+export const CHAT_POLICY_VERSION = "deterministic-2.2-2";
 export type ModerationOutcome = "ALLOWED" | "FLAGGED" | "HELD" | "REJECTED";
 export function normalizeMessage(text: string): string {
   return text.normalize("NFKC").replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -42,7 +44,11 @@ export function moderateText(body: string): { outcome: ModerationOutcome; catego
     if (/\bsend (?:me )?(?:your )?(?:otp|verification code|password)\b|(?:傳|給)我.*(?:驗證碼|密碼)|\bkirim.{0,20}(?:kode otp|password|kata sandi)\b|\bpay.{0,25}(?:gift cards?|crypto wallet)\b|(?:付款|支付).{0,12}(?:禮品卡|私人錢包)|\bbayar.{0,20}(?:kartu hadiah|dompet kripto)\b/.test(clause)) { categories.add("SCAMS"); codes.add(context?"SCAM_CONTEXT_REVIEW":"CREDENTIAL_OR_PAYMENT_RISK"); }
     if (/\byou are (?:an? )?(?:idiot|moron)\b|你是(?:個)?白痴|\bkamu (?:itu )?bodoh\b/.test(clause)) { categories.add("HARASSMENT");codes.add(context?"INSULT_CONTEXT_REVIEW":"DIRECT_INSULT"); }
   }
-  if (/https?:\/\//i.test(text)) { categories.add("LINK_RISK");codes.add("EXTERNAL_LINK_REVIEW"); }
+  const blockedLink = containsChatLink(body);
+  if (blockedLink) { categories.add("LINK_RISK"); codes.add("LINK_BLOCKED"); }
   if (/(.)\1{49}/u.test(text) || (text.match(/https?:\/\//g)?.length ?? 0) >= 3) { categories.add("SPAM");codes.add("REPETITIVE_CONTENT"); }
-  return {outcome:held?"HELD":categories.size?"FLAGGED":"ALLOWED",categories:[...categories],ruleCodes:[...codes]};
+  return {
+    outcome: blockedLink ? "REJECTED" : held ? "HELD" : categories.size ? "FLAGGED" : "ALLOWED",
+    categories: [...categories], ruleCodes: [...codes],
+  };
 }

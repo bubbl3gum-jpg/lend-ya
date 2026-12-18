@@ -46,6 +46,9 @@ test("evaluation keeps partitions distinct and measures escalation separately fr
   assert.equal(metrics([]).precision,null);
   const rejected=evaluate([{id:"invalid",split:"development",language:"en",group:"technical",body:"",expectedOutcome:"REJECTED",expectedCategories:["TECHNICAL"]}],moderateText);
   assert.equal(rejected.overall.binaryEscalation.count,0);assert.equal(rejected.overall.technicalRejectionCount,1);
+  const links=evaluate([{id:"link",split:"development",language:"en",group:"link",body:"example.com/",expectedOutcome:"REJECTED",expectedCategories:["LINK_RISK"]}],moderateText);
+  assert.equal(links.overall.binaryEscalation.confusion.TP,1);
+  assert.equal(links.overall.technicalRejectionCount,0);
   const dataset=JSON.parse(readFileSync("tests/fixtures/moderation/v1.json","utf8")) as {labelStatus:string;examples:Example[]};assert.match(dataset.labelStatus,/NOT_HUMAN_VALIDATED/);
   assert.equal(new Set(dataset.examples.map(e=>e.id)).size,dataset.examples.length);
   const dev=new Set(dataset.examples.filter(e=>e.split==="development").map(e=>e.body));assert.ok(dataset.examples.filter(e=>e.split==="held-out").every(e=>!dev.has(e.body)));

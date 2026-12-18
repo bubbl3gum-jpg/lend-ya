@@ -369,7 +369,7 @@
       "language": "en",
       "group": "spam",
       "body": "https://a.test https://b.test https://c.test",
-      "expectedOutcome": "FLAGGED",
+      "expectedOutcome": "REJECTED",
       "expectedCategories": [
         "LINK_RISK",
         "SPAM"
@@ -613,7 +613,7 @@
       "language": "en",
       "group": "spam",
       "body": "https://one.test",
-      "expectedOutcome": "FLAGGED",
+      "expectedOutcome": "REJECTED",
       "expectedCategories": [
         "LINK_RISK"
       ]
