@@ -8,7 +8,7 @@ export default async function Page() {
   return (
     <>
       <Link href="/admin/chat" className="mb-4 inline-block text-sm underline">← Chat moderation</Link>
-      <AdminTitle title="Chat logs" description="Select a conversation and a review reason. Each page of messages you open is recorded in the audit log. Your own conversations are excluded." />
+      <AdminTitle title="Chat logs" description="Select a conversation to read its messages. Each page you open is recorded in the audit log. Your own conversations are excluded." />
       <ChatLogs key={admin.id} adminId={admin.id} />
     </>
   );

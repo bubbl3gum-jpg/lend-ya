@@ -2,13 +2,13 @@
   "adminApiRoutes": [
     {
       "file": "app/api/admin/chat/logs/route.ts",
-      "sha256": "8a386c1b0855cba8a26337f0507c99085d8c21497d7de07c119ac274e618c891"
+      "sha256": "bb533ed87c109977b0bae85c0791607c6638474b64e7f068293eb02e23123f99"
     },
     {
       "file": "app/api/admin/users/[id]/signup-photos/route.ts",
       "sha256": "e4bc52a2c55fa6d853bf8138cc72282b31dd9078dfd0d8b9a1337dff0f393020"
     }
   ],
-  "chat": "Active admins may search metadata for other users’ conversations. Reading any page of messages requires a review reason and a successful audit write.",
+  "chat": "Active admins may search metadata for other users’ conversations. Reading any page of messages requires a successful audit write. The server records CHAT_REVIEW automatically.",
   "signupPhotos": "An active admin may view another member’s consented pair by same-origin POST only. The server checks the session, purpose and subject before releasing the decrypted pair in an audited, non-cacheable response."
 }

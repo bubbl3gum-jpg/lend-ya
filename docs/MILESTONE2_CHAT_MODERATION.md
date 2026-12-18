@@ -18,7 +18,7 @@ Chat is disabled by default. This branch adds persistent listing-scoped conversa
 | Read state | Monotonic delivered-message cursor; unread counts and other-participant read indicators. Hidden message IDs cannot advance read state. |
 | Safety | Server normalization, bounded input, duplicate detection, rate buckets, explainable rules and user reports. Flags never automatically suspend or change trust. |
 | Case reviewer access | Persisted active ADMIN plus explicit enabled ChatReviewer grant, case claim, no own-conversation review, independent appeal reviewer. Queue exposes metadata only. |
-| Chat logs | Active admins can look up conversations and open each page of the complete transcript with a recorded reason. The server excludes their own conversations. |
+| Chat logs | Active admins can look up conversations and open a full transcript directly. Each page is audited. The server excludes their own conversations. |
 | Case evidence | Immutable message text/hashes and bounded snapshot references (at most five messages); evidence read commits a persistent audit before returning content. Audit failure withholds content. |
 | Decisions | Explicit reason and classification; warning, dismissal, held release/rejection; stale concurrent decisions fail. Corrections append an appeal decision and preserve original warning/history. |
 | Blocks | Directional pair-wide block records; either direction prevents new free text and held release, including on other listings. Own block alone can be removed. History/reporting remain accessible. |
@@ -31,10 +31,10 @@ Chat is disabled by default. This branch adds persistent listing-scoped conversa
 Open **Admin → Chat moderation → Chat logs** (`/admin/chat/logs`). An active `ADMIN` can use this read-only view without a `ChatReviewer` grant, a report or a case assignment. The server checks the current role and account status and excludes conversations in which the admin is the owner or renter. The participant inbox and chat explain retention and admin access. A notice stays visible beside the message composer.
 
 1. Find the conversation by booking or conversation number, or browse the directory. This step shows participant names and IDs, listing details and last activity without message text. A booking lookup matches the listing, owner and renter. The conversation may span several bookings and include untagged messages or discussions before a rental.
-2. Select **Review chat**, choose **Late return**, **Item not returned** or **Chat abuse**, then choose **View messages**. The server requires a permitted reason for every page. Review the sender, timestamp, booking reference and delivery status alongside the original text. Held and rejected messages, including blocked link attempts, were withheld from the recipient.
+2. Select **Review chat** to open the latest messages immediately. Review the sender, timestamp, booking reference and delivery status alongside the original text. Held and rejected messages, including blocked link attempts, were withheld from the recipient.
 3. Use **Older messages** to review earlier pages. Each page shows messages in original send order. Opening a page leaves participant read receipts, delivery, case decisions, rental status and fees unchanged.
 
-Each transcript read writes a `CHAT_LOG_VIEWED` entry to `AdminAuditLog` for the `CONVERSATION` target. The record contains the admin, timestamp, conversation ID, fixed purpose and IDs of the messages on that page. Message bodies stay out of the audit trail and operational logs. The server inserts the audit entry before retrieving bodies and returns content only after the transaction commits. If auditing fails, the caller receives no messages. Responses use `private, no-store`.
+Each transcript read writes a `CHAT_LOG_VIEWED` entry to `AdminAuditLog` for the `CONVERSATION` target. The record contains the admin, timestamp, conversation ID, automatic label `CHAT_REVIEW` and IDs of the messages on that page. Message bodies stay out of the audit trail and operational logs. The server inserts the audit entry before retrieving bodies and returns content only after the transaction commits. If auditing fails, the caller receives no messages. Responses use `private, no-store`.
 
 The separate **moderation queue** still requires an enabled reviewer grant. Reading a case requires assignment and exposes its fixed snapshot of up to five messages. That access creates a `CHAT_EVIDENCE_VIEWED` audit entry. Viewing a transcript grants no moderation powers and never expands a case snapshot.
 
@@ -69,7 +69,7 @@ All routes require the existing cookie session. Participant routes additionally 
 | GET `/api/chat/cases` | Paginated own-target/reporter case decisions and explanations |
 | POST `/api/chat/cases/:id/appeal` | `{reason}`; one appeal of a decided original case; at most 1,000 characters |
 | GET `/api/admin/chat/logs` | Metadata only. Optional `bookingId`, `conversationId`, `limit` (1–50, default 20) and `before` (exclusive conversation ID). |
-| POST `/api/admin/chat/logs` | Audited transcript page. Send `{conversationId, purpose, before?, limit?}` with `LATE_RETURN`, `NON_RETURN` or `CHAT_ABUSE`. Limit 1–50, default 50. Pass `nextBefore` as the exclusive sequence cursor for the next older page until it returns null. |
+| POST `/api/admin/chat/logs` | Audited transcript page. Send `{conversationId, before?, limit?}`. Limit 1–50, default 50. Pass `nextBefore` as the exclusive sequence cursor for the next older page until it returns null. |
 | GET `/api/admin/chat/cases` | Reviewer-only OPEN queue, `limit`/`before`; metadata only |
 | POST `/api/admin/chat/cases/:id/claim` | `{}`; atomic assignment; conflicts rejected |
 | GET `/api/admin/chat/cases/:id` | Assigned-reviewer-only bounded evidence; audited on every request |
@@ -140,8 +140,7 @@ No historical migration, lockfile, generated Prisma Client, environment file, ra
 
 All 14 commands completed with exit 0 on the final implementation/test file set. Prisma Client generation (7.10.0), schema validation and `git diff --check` also passed. No final tests were blocked or skipped. Database-changing runs used distinct new runner-owned `hustlen_test_m2_acceptance_*` databases, which were removed after their runs. The existing `p2p_marketplace` database was not used.
 
-| Command | Outcome | Chat logs | Active admins can look up conversations and open each page of the complete transcript with a recorded reason. The server excludes their own conversations. |
-| Case evidence |
+| Command | Outcome | Evidence |
 | --- | --- | --- |
 | `npx tsc --noEmit` | PASS | Exit 0 |
 | `npm run lint` | PASS | Exit 0 |

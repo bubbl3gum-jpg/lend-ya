@@ -19,7 +19,7 @@ export default async function Page() {
         <>
           <AdminTitle
             title="Chat moderation"
-            description="This account needs separate chat reviewer access to see the queue. To review a full conversation, open Chat logs and choose a review reason."
+            description="This account needs separate chat reviewer access to see the queue. Open Chat logs to read full conversations."
           />
           <Link className="action-secondary" href="/admin/support">
             Review listing reports and rental disputes

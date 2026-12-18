@@ -13,11 +13,11 @@ export async function POST(request: Request) {
   return chatApi(async (admin) => {
     page(request, []);
     const body = await json(request);
-    fields(body, ["conversationId", "purpose", "limit", "before"]);
+    fields(body, ["conversationId", "limit", "before"]);
     const limit = body.limit === undefined ? 50 : integer(body.limit);
     if (limit > 50) fail(400, "INVALID_INPUT", "Page limit is 50.");
     return readChatLog(
-      admin.id, integer(body.conversationId), body.purpose, limit,
+      admin.id, integer(body.conversationId), limit,
       body.before === undefined ? undefined : integer(body.before),
     );
   }, true);

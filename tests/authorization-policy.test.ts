@@ -421,7 +421,8 @@ test("production source never imports shadow policy and all Admin API routes rem
       assert.equal(route.match(/return chatApi\(/g)?.length, 2);
       assert.equal(route.match(/\}, true\);/g)?.length, 2);
       const handler = readFileSync("lib/chat/logs.ts", "utf8");
-      assert.match(handler, /purpose !== "LATE_RETURN" && purpose !== "NON_RETURN" && purpose !== "CHAT_ABUSE"/);
+      assert.match(route, /fields\(body, \["conversationId", "limit", "before"\]\)/);
+      assert.match(handler, /reason: "CHAT_REVIEW"/);
       assert.match(handler, /await requireActiveAdmin[^]*await tx.adminAuditLog.create[^]*CHAT_LOG_VIEWED[^]*body: true/);
     } else if (file === "app/api/admin/ai-case-brief/route.ts") {
       const source=readFileSync(file,"utf8");

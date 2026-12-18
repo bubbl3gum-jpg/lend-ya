@@ -299,11 +299,10 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       const older=await api(`/api/conversations/${other}/messages?limit=50&before=${latest.json.nextBefore}`,outsider.cookie);assert.ok(older.json.messages.some(m=>m.id===held.json.message.id));
       await db.query('DELETE FROM "ChatRateLimit"');
     });
-    await t.test("full transcripts require an independent active admin, a purpose and a successful audit for each page", async () => {
+    await t.test("full transcripts open directly for independent active admins and require a successful audit for each page", async () => {
       const logs = "/api/admin/chat/logs";
-      const purpose = "LATE_RETURN";
       const transcript = (cookie: string, options: object = {}) =>
-        api(logs, cookie, "POST", { conversationId: cid, purpose, ...options });
+        api(logs, cookie, "POST", { conversationId: cid, ...options });
       const lookup = `${logs}?conversationId=${cid}`;
       const participants = { id: { in: [owner.id, borrower.id] } };
       for (const [cookie, status] of [["", 401], [outsider.cookie, 403], [owner.cookie, 403]] as const) {
@@ -312,8 +311,8 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
         assert.equal(denied.status, status);
         assert.ok(!denied.bytes.toString().includes(tag));
       }
-      assert.equal((await api(logs, plainAdmin.cookie, "POST", { conversationId: cid })).status, 400);
-      assert.equal((await transcript(plainAdmin.cookie, { purpose: "OTHER" })).status, 400);
+      // The server controls the audit label. A caller cannot claim a specific investigation reason.
+      assert.equal((await transcript(plainAdmin.cookie, { purpose: "LATE_RETURN" })).status, 400);
       assert.equal((await transcript(plainAdmin.cookie, { limit: 51 })).status, 400);
       try {
         await prisma.user.updateMany({ where: participants, data: { role: "ADMIN" } });
@@ -368,7 +367,7 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
         SELECT "adminId", reason, "newState" FROM "AdminAuditLog"
         WHERE action='CHAT_LOG_VIEWED' AND "targetType"='CONVERSATION' AND "targetId"=$1 ORDER BY id`, [cid])).rows;
       assert.deepEqual(audits.map(row => row.newState.messageIds), pageIds);
-      assert.ok(audits.every(row => row.adminId === plainAdmin.id && row.reason === purpose));
+      assert.ok(audits.every(row => row.adminId === plainAdmin.id && row.reason === "CHAT_REVIEW"));
       assert.ok(!JSON.stringify(audits).includes(tag));
 
       await db.query(`
@@ -387,7 +386,7 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       } finally {
         await db.query('DROP TRIGGER chat_fail_log_audit ON "AdminAuditLog"; DROP FUNCTION chat_fail_log_audit()');
       }
-      assert.equal((await transcript(admin.cookie, { purpose: "CHAT_ABUSE" })).status, 200);
+      assert.equal((await transcript(admin.cookie)).status, 200);
     });
     await t.test("real two-user browser polling, read indicators, report/block controls and admin case UI",async(browserTest)=>{
       // Close active tabs even on assertion failure so they cannot poll the restart fixture.
@@ -497,6 +496,26 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       await expect(pages[2].getByText(review.json.message.body,{exact:true})).toBeVisible({timeout:30000});
       await expect(pages[2].getByLabel("Decision", { exact: true }).locator('option[value="RELEASE"]')).toHaveCount(0);
       await expect(pages[2].getByText(`Unverified shadow analysis · message #${review.json.message.id}`,{exact:true})).toBeVisible();await pages[2].getByLabel("Decision",{exact:true}).selectOption("DISMISS");await pages[2].getByLabel("Decision explanation").fill("Blocked external link reviewed in context");await pages[2].getByRole("button",{name:"Save moderation decision"}).click();await expect(pages[2].getByText(/Decision: DISMISS/)).toBeVisible();
+      await browserTest.test("Review chat opens the transcript in one click with a single audited read", async () => {
+        const logPage = pages[2];
+        const reads = () => prisma.adminAuditLog.count({
+          where: { adminId: admin.id, action: "CHAT_LOG_VIEWED", targetType: "CONVERSATION", targetId: cid },
+        });
+        const before = await reads();
+        await logPage.goto(base + "/admin/chat/logs");
+        const open = logPage.getByRole("button", { name: `Review chat #${cid}`, exact: true });
+        await expect(open).toBeVisible({ timeout: 15000 });
+        await expect(logPage.getByText(hello, { exact: true })).toHaveCount(0);
+        assert.equal(await reads(), before);
+        await open.click();
+        await expect(logPage.getByText(hello, { exact: true })).toBeVisible({ timeout: 15000 });
+        await expect(logPage.getByLabel("Review reason")).toHaveCount(0);
+        await expect(logPage.getByRole("button", { name: "View messages" })).toHaveCount(0);
+        assert.equal(await reads(), before + 1);
+        await logPage.getByRole("button", { name: "Close chat log" }).click();
+        await expect(open).toBeVisible();
+        await expect(logPage.getByText(hello, { exact: true })).toHaveCount(0);
+      });
       await browserTest.test("a renter checks the owner profile and gets a private reply before booking", async () => {
         const [ownerPage, renterPage] = pages;
         // The earlier listing already has bookings. Give this inquiry its own listing.

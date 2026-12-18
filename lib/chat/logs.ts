@@ -41,11 +41,8 @@ export async function listChatLogs(
 }
 
 export async function readChatLog(
-  adminId: number, conversationId: number, purpose: unknown, limit: number, before?: number,
+  adminId: number, conversationId: number, limit: number, before?: number,
 ) {
-  if (purpose !== "LATE_RETURN" && purpose !== "NON_RETURN" && purpose !== "CHAT_ABUSE") {
-    fail(400, "INVALID_INPUT", "Choose a review reason before opening messages.");
-  }
   return prisma.$transaction(async (tx) => {
     await requireActiveAdmin(tx, adminId);
     const allowed = await tx.$queryRaw<{ id: number }[]>`
@@ -63,7 +60,7 @@ export async function readChatLog(
     await tx.adminAuditLog.create({
       data: {
         adminId, action: "CHAT_LOG_VIEWED", targetType: "CONVERSATION", targetId: conversationId,
-        reason: purpose, previousState: {}, newState: { messageIds },
+        reason: "CHAT_REVIEW", previousState: {}, newState: { messageIds },
       },
       select: { id: true },
     });
