@@ -413,7 +413,9 @@ test("production source never imports shadow policy and all Admin API routes rem
       const route = readFileSync(file, "utf8");
       assert.match(route, /admin.role !== "ADMIN" \|\| admin.accountStatus !== "ACTIVE" \|\| admin.id === userId/);
       assert.match(route, /!photoRequestAllowed\(request, origin\)/);
-      assert.match(route, /body.purpose !== "ACCOUNT_SECURITY" && body.purpose !== "IDENTITY_REVIEW"/);
+      assert.match(route, /body\.viewerId !== admin\.id/);
+      assert.match(route, /reason: "SIGNUP_PHOTO_REVIEW"/);
+      assert.doesNotMatch(route, /body\.purpose/);
       assert.match(route, /await tx.authSession.findFirst/);
       assert.match(route, /await tx.adminAuditLog.create[^]*SIGNUP_PHOTOS_VIEWED[^]*openSignupPhotos\(record\)/);
     } else if (file === "app/api/admin/chat/logs/route.ts") {

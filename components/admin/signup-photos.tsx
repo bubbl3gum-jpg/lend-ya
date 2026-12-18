@@ -7,7 +7,6 @@ import { formatRentalTime } from "@/lib/booking-time";
 type Photos = { idPhoto: string; selfie: string; consentedAt: string };
 
 export function SignupPhotos({ userId, viewerId }: { userId: number; viewerId: number }) {
-  const [purpose, setPurpose] = useState("");
   const [photos, setPhotos] = useState<Photos | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -23,7 +22,6 @@ export function SignupPhotos({ userId, viewerId }: { userId: number; viewerId: n
 
   const hide = useCallback(() => {
     release();
-    setPurpose("");
     setPhotos(null);
     setBusy(false);
     setError("");
@@ -47,7 +45,7 @@ export function SignupPhotos({ userId, viewerId }: { userId: number; viewerId: n
   }, [photos, hide]);
 
   async function reveal() {
-    if (!purpose || pending.current || photos || document.hidden) return;
+    if (pending.current || photos || document.hidden) return;
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
@@ -55,7 +53,7 @@ export function SignupPhotos({ userId, viewerId }: { userId: number; viewerId: n
     try {
       const response = await fetch("/api/admin/users/" + userId + "/signup-photos", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ viewerId, purpose }),
+        body: JSON.stringify({ viewerId }),
         signal: controller.signal, cache: "no-store", redirect: "error",
       });
       if (controller.signal.aborted) return;
@@ -92,9 +90,9 @@ export function SignupPhotos({ userId, viewerId }: { userId: number; viewerId: n
   return (
     <div className="grid gap-4 text-sm">
       <p>
-        Members can choose to save their ID and selfie until account deletion.
+        Saved IDs and selfies stay encrypted until account deletion.
         These photos alone cannot establish identity or document authenticity.
-        Each review records your admin ID, the account, time and purpose.
+        Each view records your admin ID, the account and the time in the audit log.
       </p>
       {photos ? (
         <>
@@ -119,17 +117,8 @@ export function SignupPhotos({ userId, viewerId }: { userId: number; viewerId: n
           </div>
         </>
       ) : (
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="grid min-w-0 gap-1">
-            Review purpose
-            <select className="min-h-11 min-w-0 rounded-lg border bg-surface p-2"
-              required disabled={busy} value={purpose} onChange={e => { setPurpose(e.target.value); setError(""); }}>
-              <option value="">Choose a purpose</option>
-              <option value="ACCOUNT_SECURITY">Account security</option>
-              <option value="IDENTITY_REVIEW">Identity review</option>
-            </select>
-          </label>
-          <button type="button" className="action-primary" onClick={reveal} disabled={busy || !purpose}>
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" className="action-primary" onClick={reveal} disabled={busy}>
             {busy ? "Loading photos…" : "View signup photos"}
           </button>
           {busy && <button type="button" className="action-secondary" onClick={hide}>Cancel</button>}

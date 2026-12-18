@@ -20,11 +20,9 @@ async function review(request: Request, accountId: string) {
     return apiError("Photo access denied.", 403);
 
   const body = await readJsonObject(request);
-  if (!body || Object.keys(body).length !== 2 ||
-      (body.purpose !== "ACCOUNT_SECURITY" && body.purpose !== "IDENTITY_REVIEW"))
-    return apiError("Choose a reason for this review.", 400);
+  if (!body || Object.keys(body).length !== 1 || !Object.hasOwn(body, "viewerId"))
+    return apiError("Invalid photo request.", 400);
   if (body.viewerId !== admin.id) return apiError("Reopen this account and try again.", 403);
-  const purpose = body.purpose;
   const tokenHash = createHash("sha256").update(token).digest("hex");
 
   return prisma.$transaction(async tx => {
@@ -49,7 +47,7 @@ async function review(request: Request, accountId: string) {
     await tx.adminAuditLog.create({
       data: {
         adminId: admin.id, action: "SIGNUP_PHOTOS_VIEWED", targetType: "USER",
-        targetId: userId, reason: purpose, previousState: {}, newState: {},
+        targetId: userId, reason: "SIGNUP_PHOTO_REVIEW", previousState: {}, newState: {},
       },
     });
     const pair = openSignupPhotos(record);

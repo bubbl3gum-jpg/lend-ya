@@ -1,4 +1,6 @@
-# First sign-in photo comparison
+# Device-only first sign-in photo comparison
+
+This guide covers the professor demo and sites without photo storage. Eugene’s Railway site requires [encrypted photo storage during registration](../signup-photo-review.md). New members on that site complete the comparison before account creation.
 
 An ordinary account can open the camera from `/account/verification` when the app has its local model assets. The same comparison can appear once for a new owner or renter at first sign-in. It compares the portraits on that device. It cannot authenticate a passport or card, establish certified liveness, or grant verified status.
 

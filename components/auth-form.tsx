@@ -3,7 +3,11 @@
 import { useState, useSyncExternalStore } from "react";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useLocale } from "@/components/i18n/locale";
+import { comparisonText } from "@/lib/i18n/face-comparison";
+
+const FaceComparison = dynamic(() => import("./face-comparison").then(mod => mod.FaceComparison));
 
 const subscribeHydration = () => () => {};
 const clientReady = () => true;
@@ -11,10 +15,13 @@ const serverNotReady = () => false;
 
 type AuthFormProps = {
   mode: "login" | "register";
+  photos?: "off" | "required" | "unavailable";
 };
 
-export function AuthForm({ mode }: AuthFormProps) {
+export function AuthForm({ mode, photos = "off" }: AuthFormProps) {
   const { locale, t } = useLocale();
+  const zh = locale === "zh-TW";
+  const requiresPhotos = mode === "register" && photos !== "off";
   const ready = useSyncExternalStore(
     subscribeHydration,
     clientReady,
@@ -25,10 +32,36 @@ export function AuthForm({ mode }: AuthFormProps) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [camera, setCamera] = useState(false);
+  if (camera) {
+    return <div className="signup-camera min-w-0">
+      <FaceComparison registration={{
+        back: () => setCamera(false),
+        submit(body, signal) {
+          // Send the credentials only once, together with the approved pair.
+          body.set("name", name);
+          body.set("email", email);
+          body.set("password", password);
+          return fetch("/api/auth/register", {
+            method: "POST", body, signal, redirect: "error", credentials: "same-origin",
+          });
+        },
+      }} />
+    </div>;
+  }
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setLoading(true);
     setError("");
+    if (requiresPhotos) {
+      if (photos === "unavailable") return;
+      if (!name.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        setError(zh ? "請填寫姓名及有效的電子郵件地址。" : "Enter your name and a valid email address.");
+        return;
+      }
+      setCamera(true);
+      return;
+    }
+    setLoading(true);
 
     try {
       const response = await fetch(`/api/auth/${mode}`, {
@@ -72,12 +105,22 @@ export function AuthForm({ mode }: AuthFormProps) {
           {mode === "login" ? "Welcome back" : "Create your account"}
         </h2>
 
+        {requiresPhotos && <div lang={locale} className="space-y-1 border-l-2 border-brand pl-3 text-sm">
+          <p className="font-semibold">{comparisonText(locale).signupStorageIntro}</p>
+          <p>{zh ? "比對成功後，照片會加密保存至帳號刪除，僅供獲授權的管理員進行安全審查。"
+            : "After a match, we keep both photos encrypted until the account is deleted. Only authorized admins can view them for safety reviews."}</p>
+          {photos === "unavailable" && <p role="alert" className="text-danger">
+            {zh ? "暫時無法進行照片檢查，請稍後再試。" : "The photo check is unavailable. Please try again later."}
+          </p>}
+        </div>}
+
         {mode === "register" && (
           <label className="block text-sm font-medium text-ink">
             Full name
             <input
               disabled={!ready}
               value={name}
+              maxLength={120}
               onChange={(event) => setName(event.target.value)}
               className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
               placeholder="Alex Tan"
@@ -91,6 +134,7 @@ export function AuthForm({ mode }: AuthFormProps) {
           <input
             disabled={!ready}
             type="email"
+            maxLength={mode === "register" ? 254 : undefined}
             autoComplete="email"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
@@ -105,6 +149,8 @@ export function AuthForm({ mode }: AuthFormProps) {
           <input
             disabled={!ready}
             type="password"
+            minLength={mode === "register" ? 8 : undefined}
+            maxLength={mode === "register" ? 128 : undefined}
             autoComplete={mode === "login" ? "current-password" : "new-password"}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
@@ -120,14 +166,14 @@ export function AuthForm({ mode }: AuthFormProps) {
 
         <button
           type="submit"
-          disabled={!ready || loading}
+          disabled={!ready || loading || photos === "unavailable"}
           className="w-full rounded-xl bg-action px-4 py-3 font-medium text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {loading
             ? "Please wait..."
             : mode === "login"
               ? "Log in"
-              : "Create account"}
+              : requiresPhotos ? (zh ? "繼續" : "Continue") : "Create account"}
         </button>
         {mode === "register" && (
           <p lang={locale} className="text-center text-sm text-muted">

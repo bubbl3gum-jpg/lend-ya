@@ -53,18 +53,25 @@ async function jpegPhoto(frame: HTMLCanvasElement, signal: AbortSignal) {
   throw new Error("Could not prepare photo");
 }
 
-export function FaceComparison({ onboardingStep, savePhotosAvailable = false, accountPhotos }: {
+export function FaceComparison({ onboardingStep, savePhotosAvailable = false, accountPhotos, registration }: {
   onboardingStep?: string;
   savePhotosAvailable?: boolean;
   accountPhotos?: "saved" | { step: string };
+  registration?: {
+    submit: (body: FormData, signal: AbortSignal) => Promise<Response>;
+    back: () => void;
+  };
 }) {
-  const [savePhotos, setSavePhotos] = useState(false);
+  const [optIn, setOptIn] = useState(false);
   const [progress, setProgress] = useState<"saving" | "saved" | "photosSaved" | "retry" | null>(null);
   const [savedHere, setSavedHere] = useState(false);
   const alreadySaved = accountPhotos === "saved" || savedHere;
   const redo = typeof accountPhotos === "object" && !alreadySaved;
   const uploadStep = savePhotosAvailable && !alreadySaved
     ? onboardingStep ?? (redo ? accountPhotos.step : undefined) : undefined;
+  const requiredStorage = !!registration || !!(onboardingStep && uploadStep);
+  const savePhotos = requiredStorage || (!!uploadStep && optIn);
+  const initialStage = registration ? "consent" : "idle";
   async function rememberStep() {
     setProgress("saving");
     try {
@@ -79,7 +86,7 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
   }
   const { locale } = useLocale();
   const t = comparisonText(locale);
-  const [stage, setStage] = useState<Stage>("idle");
+  const [stage, setStage] = useState<Stage>(initialStage);
   const [consent, setConsent] = useState(false);
   const [kind, setKind] = useState<PhotoDocument | null>(null);
   const [mirrorSelfie, setMirrorSelfie] = useState(true);
@@ -111,14 +118,14 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
   const leave = useCallback((next: "idle" | "complete") => {
     clearCaptures();
     setConsent(false);
-    setSavePhotos(false);
+    setOptIn(false);
     setKind(null);
     setVertical(false);
     setBusy(null);
     setFeedback(null);
     setDirection(null);
-    setStage(next);
-  }, [clearCaptures]);
+    setStage(next === "idle" ? initialStage : next);
+  }, [clearCaptures, initialStage]);
   useEffect(() => {
     const exit = () => leave("idle");
     window.addEventListener("pagehide", exit);
@@ -152,7 +159,6 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
 
   function beginCapture(next: "card" | "selfie") {
     interrupt();
-    setSavePhotos(false);
     setFeedback(null);
     setStage(next);
   }
@@ -243,16 +249,17 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
       inputs.push(portraitPixels(card.current, boxes.card));
       inputs.push(portraitPixels(selfie.current, faceRect));
       inputs.push(portraitPixels(selfie.current, boxes.held));
-      const verdict = await comparePracticePortraits(inputs[0], inputs[1], controller.signal, inputs[2], !!uploadStep && savePhotos);
+      const verdict = await comparePracticePortraits(inputs[0], inputs[1], controller.signal, inputs[2], savePhotos);
       inputs.splice(0).forEach(releasePixels);
       if (controller.signal.aborted) return;
       if (verdict !== "similar") { setFeedback(verdict); return; }
-      if (uploadStep && savePhotos) {
+      if (savePhotos) {
+        const failed = registration ? "registrationFailed" : "photoFailed";
         // A stalled upload must not trap the user on the review screen.
         const timeout = window.setTimeout(() => {
           if (!controller.signal.aborted) {
             controller.abort();
-            setFeedback("photoFailed");
+            setFeedback(failed);
             setBusy(null);
             operation.current = null;
           }
@@ -263,28 +270,31 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
           ]);
           if (controller.signal.aborted) return;
           const body = new FormData();
-          body.append("step", uploadStep);
-          body.append("consent", "account-lifetime-v1");
+          body.append("consent", registration ? "signup-required-v1" : "account-lifetime-v1");
           body.append("kind", kind);
           body.append("vertical", String(vertical));
           body.append("idPhoto", idPhoto, "id.jpg");
           body.append("selfie", selfiePhoto, "selfie.jpg");
           setBusy("uploading");
-          const response = await fetch("/api/account/photo-onboarding", {
+          if (!registration && uploadStep) body.append("step", uploadStep);
+          const response = registration ? await registration.submit(body, controller.signal) : await fetch("/api/account/photo-onboarding", {
             method: "POST", body, signal: controller.signal, redirect: "error", credentials: "same-origin",
           });
           if (controller.signal.aborted) return;
-          if (response.status !== 204) {
+          if (response.status !== (registration ? 201 : 204)) {
             if (response.status === 403 || response.status === 401) setFeedback("photoExpired");
             else if (response.status === 429) setFeedback("photoLimit");
-            else setFeedback(response.status === 422 ? "photoRetake" : response.status === 409 ? "alreadyComplete" : "photoFailed");
+            else if (registration && response.status === 503) setFeedback("unavailable");
+            else if (response.status === 409) setFeedback(registration ? "emailTaken" : "alreadyComplete");
+            else setFeedback(response.status === 422 ? "photoRetake" : failed);
             return;
           }
           setSavedHere(true);
           setProgress("photosSaved");
           leave("complete");
+          if (registration) window.location.replace("/dashboard");
         } catch {
-          if (!controller.signal.aborted) setFeedback("photoFailed");
+          if (!controller.signal.aborted) setFeedback(failed);
         } finally {
           window.clearTimeout(timeout);
         }
@@ -342,11 +352,16 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
       {(progress === "saved" || progress === "photosSaved") && <button type="button" className="action-primary justify-self-start"
         onClick={() => window.location.reload()}>{locale === "zh-TW" ? "繼續" : "Continue"}</button>}
     </>}
-    {(stage === "idle" || (stage === "complete" && !onboardingStep)) &&
+    {(stage === "idle" || (stage === "complete" && !onboardingStep && !registration)) &&
       <button type="button" className="action-primary justify-self-start" onClick={() => setStage("consent")}>
         {redo ? t.redo : alreadySaved ? t.localOnly : t.open}
       </button>}
     {stage === "consent" && <>
+      {requiredStorage && <div id="signup-photo-notice" className="space-y-2 border-l-2 border-brand pl-3">
+        <p className="font-semibold">{registration ? t.signupStorageIntro : t.storageIntro}</p>
+        <p className="text-sm">{t.storageTerms}</p>
+      </div>}
+      {registration && <p className="text-sm">{t.intro}</p>}
       <fieldset className="grid gap-3 sm:grid-cols-2">
         <legend className="mb-3 font-semibold">{t.choose}</legend>
         {photoDocuments.map(id => <label key={id}
@@ -360,9 +375,17 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
         <input type="checkbox" checked={vertical} onChange={e => setVertical(e.target.checked)} />{t.vertical}
       </label>}
       <label className="flex items-start gap-3">
-        <input type="checkbox" className="mt-1" checked={consent} onChange={e => setConsent(e.target.checked)} />
-        <span>{uploadStep ? t.deviceConsent : t.consent} {onboardingStep && t.recorded}</span>
+        <input type="checkbox" className="mt-1" autoComplete="off" required checked={consent}
+          aria-describedby={requiredStorage ? "signup-photo-notice" : undefined} onChange={e => setConsent(e.target.checked)} />
+        <span>{requiredStorage ? t.requiredConsent : uploadStep ? t.deviceConsent : t.consent} {onboardingStep && t.recorded}</span>
       </label>
+      {uploadStep && !requiredStorage && <label className="flex items-start gap-3 rounded-xl border border-line p-4">
+        <input type="checkbox" autoComplete="off" className="mt-1" checked={optIn} onChange={e => setOptIn(e.target.checked)} />
+        <span>
+          <strong className="block">{t.storageConsent}</strong>
+          <span className="text-sm text-[var(--muted-ink)]">{t.storageTerms}</span>
+        </span>
+      </label>}
       <button type="button" className="action-primary justify-self-start disabled:opacity-60"
         disabled={!kind || !consent} onClick={() => beginCapture("card")}>{t.cardOpen}</button>
     </>}
@@ -387,17 +410,9 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <PhotoPreview frame={card} label={t.card} /><PhotoPreview frame={selfie} label={t.selfie} />
       </div>
-      {uploadStep && <label className="flex items-start gap-3 rounded-xl border border-line p-4">
-        <input type="checkbox" autoComplete="off" className="mt-1" checked={savePhotos} disabled={!!busy}
-          onChange={e => { setSavePhotos(e.target.checked); setFeedback(null); }} />
-        <span>
-          <strong className="block">{t.storageConsent}</strong>
-          <span className="text-sm text-[var(--muted-ink)]">{t.storageTerms}</span>
-        </span>
-      </label>}
       <div className="flex flex-wrap gap-2">
         <button type="button" className="action-primary" disabled={!!busy} onClick={compare}>
-          {uploadStep && savePhotos ? t.compareAndSave : t.compare}
+          {registration ? t.compareAndCreate : savePhotos ? t.compareAndSave : t.compare}
         </button>
         <button type="button" className="action-secondary" disabled={!!busy} onClick={() => beginCapture("card")}>{t.retakeCard}</button>
         <button type="button" className="action-secondary" disabled={!!busy} onClick={() => beginCapture("selfie")}>{t.retakeSelfie}</button>
@@ -405,6 +420,9 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
     </>}
     {!usingCamera && busy && <p role="status">{t[busy]}</p>}
     {!usingCamera && feedback && <p className="font-medium text-danger" role="alert">{t[feedback]}</p>}
-    {stage !== "idle" && stage !== "complete" && <button type="button" className="min-h-10 justify-self-start text-sm underline" disabled={busy === "uploading"} onClick={() => leave("idle")}>{t.exit}</button>}
+    {stage !== "idle" && stage !== "complete" && <button type="button" className="min-h-10 justify-self-start text-sm underline"
+      disabled={busy === "uploading"} onClick={() => { leave("idle"); registration?.back(); }}>
+      {registration ? t.backToDetails : t.exit}
+    </button>}
   </section>;
 }

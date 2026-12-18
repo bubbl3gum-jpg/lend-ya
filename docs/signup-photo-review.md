@@ -1,12 +1,24 @@
 # Signup photo review
 
-The first sign-in camera flow offers a separate, unchecked storage choice at review. The user can finish with an on-device comparison alone. The professor practice workspace keeps comparisons on the device.
+On Eugene’s Railway site and other sites configured for [photo storage](#staging-setup), **Create your account** explains why the app needs the ID photo and selfie, who can view them and how long they are kept. Select **Continue**, choose an ID type and agree to the camera, comparison and storage before opening the camera. After checking the two previews, choose **Compare and create account**. There is no second consent prompt.
 
-On sites with photo storage enabled, active members without saved photos can open **Account center → Face comparison & trust → Redo face comparison**. This includes older accounts and anyone who previously chose an on-device comparison. Take fresh photos, select the optional upload checkbox at review and press **Compare and save if matched**. For a device-only comparison, leave the checkbox unchecked. Earlier captures cannot be recovered.
+The browser sends the registration details and both photos together only after a local match. The server requires the current signup consent version (`signup-required-v1`) and checks the pair independently. One transaction creates the member, stores the encrypted pair and consent receipt, marks onboarding complete and creates the session. Only then does the server set the session cookie. Skipping consent, cancelling before submission, a failed match or a failed save creates no account. If the response is lost after commit, try signing in with the same email.
+
+The rule applies to this site's signup endpoint. Other deployments sharing the database can have different registration policies. The professor practice workspace uses the [device-only flow](identity-email/onboarding.md).
+
+## Existing accounts
+
+Members with an unfinished first-sign-in step on a storage-enabled site must agree to save their photos before opening the camera to finish that step. A device-only acknowledgement cannot complete it there.
+
+Members who already finished signup without saving photos can open **Account center → Face comparison & trust → Redo face comparison**. Choose whether to upload the pair before opening the camera. For a device-only comparison, leave the optional upload box unchecked. Earlier captures cannot be recovered.
 
 The voluntary step expires 30 minutes after the account page issues it and is bound to the current member and sign-in session. Reload the page for a new step. The server checks eligibility again before saving. This flow leaves the original first-sign-in record alone. Once the account shows **ID and selfie saved**, further comparisons run on the device and cannot replace the saved pair.
 
-On opt-in, the browser submits two JPEGs after the local comparison and movement step. The server checks the current session, the first-sign-in or voluntary step, form shape, size, image format, card continuity and the three portrait regions. It removes metadata, rechecks the cleaned frames locally and encrypts the successful pair. It does not send photos to an external service, save movement frames or persist face embeddings. A mismatch or cancellation before submission saves no photos. A lost response after commitment can still mean the photos were saved. The same submission can be retried without replacing the original pair.
+For existing accounts the server checks the current session and the first-sign-in or voluntary step, then records the existing consent version (`account-lifetime-v1`) with the first saved pair. Retrying a completed upload with the same photos leaves the original pair intact.
+
+## Photo checks
+
+For both signup and existing accounts, the server bounds the request size, checks the form fields and image format, strips metadata and compares the three portrait regions on the cleaned JPEGs. The app sends no photos to an external service. It does not store movement frames or face embeddings. The movement check runs in the browser.
 
 The browser checks the same photo criteria before upload that the server enforces independently on the cleaned JPEGs. The ID must be visible in the retained frontal selfie. Users may lower it during the separate directional movement check. The detector can brighten a dim crop for analysis without altering the saved photos.
 
@@ -14,7 +26,7 @@ For storage, both views of the printed portrait must agree at an SFace cosine si
 
 ## Admin access and retention
 
-Open **Admin → Users → account → Signup photos**. Choose an identity review or account security reason. Each successful request requires an active admin session for a different account and writes a `SIGNUP_PHOTOS_VIEWED` event before either image can leave the server. The response is private and non-cacheable. The page revokes the image URLs after one minute, when hidden or on exit. Treat any image displayed to a human as potentially copyable.
+Open **Admin → Users → account → View signup photos**. The page requests images only on click. Each successful request requires an active admin session for a different account and writes a `SIGNUP_PHOTOS_VIEWED` event with the admin, account, time and fixed reason `SIGNUP_PHOTO_REVIEW` before either image can leave the server. The response is private and non-cacheable. The page revokes the image URLs after one minute, when hidden or on exit. Treat any image displayed to a human as potentially copyable.
 
 PostgreSQL stores one AES-256-GCM record per consenting account in `SignupPhotoPair`. Authenticated data binds both images to the user ID, consent version and time. Deleting the account row removes the pair by foreign key cascade. Suspension keeps the account and pair intact. Database backups follow their own retention schedule. Preserve the dedicated encryption secret for the lifetime of all records, including recoverable backups. A lost or replaced key leaves previous records unreadable.
 

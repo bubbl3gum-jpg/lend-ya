@@ -6,9 +6,9 @@
     },
     {
       "file": "app/api/admin/users/[id]/signup-photos/route.ts",
-      "sha256": "e4bc52a2c55fa6d853bf8138cc72282b31dd9078dfd0d8b9a1337dff0f393020"
+      "sha256": "36cf5f0a5fcf8bc2ebb15d8b5b7fd9464c5aa868ab9c10d509082fd15b5116e9"
     }
   ],
   "chat": "Active admins may search metadata for other users’ conversations. Reading any page of messages requires a successful audit write. The server records CHAT_REVIEW automatically.",
-  "signupPhotos": "An active admin may view another member’s consented pair by same-origin POST only. The server checks the session, purpose and subject before releasing the decrypted pair in an audited, non-cacheable response."
+  "signupPhotos": "An active admin may view another member’s consented pair by same-origin POST only. The server checks the viewer, session and subject and automatically records SIGNUP_PHOTO_REVIEW before releasing the decrypted pair in a non-cacheable response."
 }

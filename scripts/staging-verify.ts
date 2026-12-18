@@ -1,12 +1,15 @@
 import { globalChatEnabled } from "../lib/chat/config";
 import { secret, ttlSeconds, checkInTtlSeconds, confirmationTtlSeconds } from "../lib/meetup/config";
 import { stagingDatabaseBinding, verifiedStagingWorkspace } from "../lib/staging-workspace";
-import { stagingOrigin } from "../lib/staging-config";
+import { primaryStagingOrigin, stagingOrigin } from "../lib/staging-config";
 import { cameraAssetsReady, photoOnboardingOrigin } from "../lib/identity/portrait-workspace";
 
 // Only the private staging web process enrolls new members automatically.
 // Never derive the callback origin from an incoming request or a forwarded header.
 export function configureStagingOnboarding(env: NodeJS.ProcessEnv) {
+  if (primaryStagingOrigin(env) && !env.SIGNUP_PHOTO_KEY) {
+    throw new Error("Staging signup photo storage unavailable.");
+  }
   const origin = stagingOrigin(env);
   const configured = env.PHOTO_ONBOARDING_ORIGIN ?? origin;
   if (!origin || !configured || photoOnboardingOrigin({ ...env, PHOTO_ONBOARDING_ORIGIN: configured }) !== origin) {

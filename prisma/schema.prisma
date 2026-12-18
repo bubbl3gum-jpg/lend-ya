@@ -129,7 +129,7 @@ model PhotoOnboarding {
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
-/// Optional account security evidence. Keep ciphertext off normal user reads.
+/// Encrypted account security evidence. Keep ciphertext off normal user reads.
 model SignupPhotoPair {
   userId         Int      @id
   consentedAt    DateTime @db.Timestamptz(3)

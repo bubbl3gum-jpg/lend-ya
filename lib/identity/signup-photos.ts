@@ -1,11 +1,13 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
-import type { PrismaClient, SignupPhotoPair } from "@prisma/client";
+import type { Prisma, PrismaClient, SignupPhotoPair } from "@prisma/client";
+import { primaryStagingOrigin } from "../staging-config";
 import { photoOnboardingOrigin } from "./portrait-workspace";
 
 export const photoConsentVersion = "account-lifetime-v1";
+export const registrationConsentVersion = "signup-required-v1";
 export const maxPhotoBytes = 2 * 1024 * 1024;
-type Photos = { idPhoto: Buffer; selfie: Buffer };
+export type Photos = { idPhoto: Buffer; selfie: Buffer };
 
 function photoKey() {
   const secret = process.env.SIGNUP_PHOTO_KEY;
@@ -17,6 +19,12 @@ function photoKey() {
 export function signupPhotoStorageEnabled() {
   return !!photoOnboardingOrigin() && !process.env.HUSTLEN_PROFESSOR_ONBOARDING &&
     !process.env.PROFESSOR_DEMO_ORIGIN && !!photoKey();
+}
+
+// Never downgrade a storage-enabled signup to device-only if the key or
+// origin is misconfigured. The secondary site also requires its key to exist.
+export function registrationPhotosRequired() {
+  return process.env.SIGNUP_PHOTO_KEY !== undefined || !!primaryStagingOrigin();
 }
 
 function keyOrThrow() {
@@ -62,7 +70,8 @@ function seal(row: Omit<SignupPhotoPair, "ciphertext">, photos: Photos) {
 
 export function openSignupPhotos(row: SignupPhotoPair): Photos {
   const data = row.ciphertext;
-  if (data.length < 34 || data.length > 2 * maxPhotoBytes + 32 || row.consentVersion !== photoConsentVersion)
+  if (data.length < 34 || data.length > 2 * maxPhotoBytes + 32 ||
+      (row.consentVersion !== photoConsentVersion && row.consentVersion !== registrationConsentVersion))
     throw new Error("Invalid signup photo record.");
   const decipher = createDecipheriv("aes-256-gcm", keyOrThrow(), data.subarray(0, 12));
   decipher.setAAD(associatedData(row));
@@ -77,6 +86,21 @@ export function openSignupPhotos(row: SignupPhotoPair): Photos {
   } finally {
     payload.fill(0);
   }
+}
+
+async function insertPhotos(tx: Prisma.TransactionClient, userId: number, photos: Photos,
+  consentedAt: Date, consentVersion: typeof registrationConsentVersion | typeof photoConsentVersion) {
+  const row = { userId, consentedAt, consentVersion };
+  await tx.signupPhotoPair.create({ data: { ...row, ciphertext: seal(row, photos) }, select: { userId: true } });
+}
+
+// Called only in the transaction creating a new user. The restricted staging
+// role may only set completedAt by UPDATE after inserting the onboarding row.
+export async function completePhotoRegistration(tx: Prisma.TransactionClient, userId: number, photos: Photos) {
+  if (!signupPhotoStorageEnabled()) throw new Error("Signup photo storage unavailable.");
+  const now = new Date();
+  await insertPhotos(tx, userId, photos, now, registrationConsentVersion);
+  await tx.photoOnboarding.update({ where: { userId }, data: { completedAt: now } });
 }
 
 function equal(a: Buffer, b: Buffer) {
@@ -124,8 +148,7 @@ export async function saveSignupPhotos(
       try { return equal(saved.idPhoto, photos.idPhoto) && equal(saved.selfie, photos.selfie); }
       finally { saved.idPhoto.fill(0); saved.selfie.fill(0); }
     }
-    const row = { userId, consentedAt: now, consentVersion: photoConsentVersion };
-    await tx.signupPhotoPair.create({ data: { ...row, ciphertext: seal(row, photos) }, select: { userId: true } });
+    await insertPhotos(tx, userId, photos, now, photoConsentVersion);
     return true;
   });
 }

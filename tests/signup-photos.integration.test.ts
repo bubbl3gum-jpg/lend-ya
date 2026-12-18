@@ -55,7 +55,7 @@ function captureForm(step: string, photos: { idPhoto: Buffer; selfie: Buffer }) 
   return fields;
 }
 
-test("consented signup photo evidence stays tied to its account", { timeout: 180_000 }, async t => {
+test("consented signup photo evidence stays tied to its account", { timeout: 360_000 }, async t => {
   const db = await connectTestDatabase();
   t.after(() => db.end());
   await db.query("SET TIME ZONE 'UTC'");
@@ -126,8 +126,8 @@ test("consented signup photo evidence stays tied to its account", { timeout: 180
     assert.equal((await post(onboarding, other.cookie, fields, "https://elsewhere.example")).status, 403);
     assert.equal((await post(onboarding, other.cookie, fields)).status, 422);
     assert.equal(await prisma.photoOnboarding.count({ where: { completedAt: { not: null } } }), 0);
-    assert.equal((await post(onboarding, other.cookie, { step })).status, 204);
-    assert.equal(await saveSignupPhotos(prisma, other.id, other.token, photos), false);
+    assert.equal((await post(onboarding, other.cookie, { step })).status, 403);
+    assert.equal((await prisma.photoOnboarding.findUniqueOrThrow({ where: { userId: other.id } })).completedAt, null);
     assert.equal(await prisma.signupPhotoPair.count(), 0);
   });
 
@@ -174,24 +174,25 @@ test("consented signup photo evidence stays tied to its account", { timeout: 180
   });
 
   const review = "/api/admin/users/" + member.id + "/signup-photos";
-  const reason = { viewerId: admin.id, purpose: "ACCOUNT_SECURITY" };
+  const viewer = { viewerId: admin.id };
   const logWhere = { action: "SIGNUP_PHOTOS_VIEWED", targetType: "USER", targetId: member.id };
-  await t.test("only a current admin viewing another account for a stated purpose can open the pair", async () => {
-    assert.equal((await post(review, "", reason)).status, 401);
-    assert.equal((await post(review, other.cookie, { ...reason, viewerId: other.id })).status, 403);
-    assert.equal((await post(review, admin.cookie, { ...reason, viewerId: other.id })).status, 403);
-    assert.equal((await post(review, admin.cookie, { ...reason, purpose: "" })).status, 400);
-    assert.equal((await post(review, admin.cookie, reason, "https://elsewhere.example")).status, 403);
-    assert.equal((await post("/api/admin/users/" + admin.id + "/signup-photos", admin.cookie, reason)).status, 403);
-    assert.equal((await post("/api/admin/users/" + other.id + "/signup-photos", admin.cookie, reason)).status, 404);
+  await t.test("only a current admin can open another account’s photos and the server records each view", async () => {
+    assert.equal((await post(review, "", viewer)).status, 401);
+    assert.equal((await post(review, other.cookie, { viewerId: other.id })).status, 403);
+    assert.equal((await post(review, admin.cookie, { viewerId: other.id })).status, 403);
+    assert.equal((await post(review, admin.cookie, {})).status, 400);
+    assert.equal((await post(review, admin.cookie, { ...viewer, purpose: "ACCOUNT_SECURITY" })).status, 400);
+    assert.equal((await post(review, admin.cookie, viewer, "https://elsewhere.example")).status, 403);
+    assert.equal((await post("/api/admin/users/" + admin.id + "/signup-photos", admin.cookie, viewer)).status, 403);
+    assert.equal((await post("/api/admin/users/" + other.id + "/signup-photos", admin.cookie, viewer)).status, 404);
     await prisma.user.update({ where: { id: admin.id }, data: { accountStatus: "SUSPENDED" } });
     try {
-      assert.equal((await post(review, admin.cookie, reason)).status, 403);
+      assert.equal((await post(review, admin.cookie, viewer)).status, 403);
     } finally {
       await prisma.user.update({ where: { id: admin.id }, data: { accountStatus: "ACTIVE" } });
     }
     assert.equal(await prisma.adminAuditLog.count({ where: logWhere }), 0);
-    const response = await post(review, admin.cookie, reason);
+    const response = await post(review, admin.cookie, viewer);
     assert.equal(response.status, 200);
     assert.match(response.headers.get("cache-control") ?? "", /no-store/);
     const fields = await response.formData();
@@ -203,13 +204,44 @@ test("consented signup photo evidence stays tied to its account", { timeout: 180
     }
     assert.deepEqual(await prisma.adminAuditLog.findMany({
       where: logWhere, select: { adminId: true, reason: true, previousState: true, newState: true },
-    }), [{ adminId: admin.id, reason: reason.purpose, previousState: {}, newState: {} }]);
+    }), [{ adminId: admin.id, reason: "SIGNUP_PHOTO_REVIEW", previousState: {}, newState: {} }]);
+  });
+
+  if (process.env.MRT_BROWSER_PATH) await t.test("one click reveals signup photos without preloading or asking for a purpose", async () => {
+    const browser = await launchBrowser();
+    try {
+      const page = await browser.newPage();
+      await page.context().addCookies([{ url: origin, name: "p2p_session", value: admin.token, httpOnly: true }]);
+      let reads = 0;
+      page.on("request", request => { if (request.url() === origin + review) reads++; });
+      await page.goto(origin + "/admin/users/" + member.id);
+      const view = page.getByRole("button", { name: "View signup photos" });
+      await expect(view).toBeEnabled();
+      await expect(page.getByLabel("Review purpose")).toHaveCount(0);
+      const id = page.getByAltText("Submitted identification document");
+      const selfie = page.getByAltText("Member holding their ID");
+      await expect(id.or(selfie)).toHaveCount(0);
+      assert.equal(reads, 0);
+      await view.click();
+      for (const photo of [id, selfie]) {
+        await expect(photo).toBeVisible();
+        await expect(photo).toHaveJSProperty("naturalWidth", 800);
+      }
+      await page.getByRole("button", { name: "Hide photos" }).click();
+      await expect(id.or(selfie)).toHaveCount(0);
+      await expect(view).toBeEnabled();
+      assert.equal(reads, 1);
+      assert.equal(await prisma.adminAuditLog.count({ where: { ...logWhere, adminId: admin.id, reason: "SIGNUP_PHOTO_REVIEW" } }), 2);
+    } finally {
+      await browser.close();
+    }
   });
 
   await t.test("audit failure returns no image, and deleting the subject removes the pair", async () => {
+    const priorViews = await prisma.adminAuditLog.count({ where: logWhere });
     await db.query('ALTER TABLE "AdminAuditLog" ADD CONSTRAINT test_audit_failure CHECK (false) NOT VALID');
     try {
-      const denied = await post(review, admin.cookie, reason);
+      const denied = await post(review, admin.cookie, viewer);
       assert.equal(denied.status, 500);
       assert.match(denied.headers.get("content-type") ?? "", /application\/json/);
       const bytes = Buffer.from(await denied.arrayBuffer());
@@ -223,8 +255,8 @@ test("consented signup photo evidence stays tied to its account", { timeout: 180
     }
     await prisma.user.delete({ where: { id: member.id } });
     assert.equal(await prisma.signupPhotoPair.count({ where }), 0);
-    assert.equal((await post(review, admin.cookie, reason)).status, 404);
-    assert.equal(await prisma.adminAuditLog.count({ where: logWhere }), 1);
+    assert.equal((await post(review, admin.cookie, viewer)).status, 404);
+    assert.equal(await prisma.adminAuditLog.count({ where: logWhere }), priorViews);
   });
 
   for (const subject of ["a", "b"] as const) {
@@ -256,6 +288,150 @@ test("consented signup photo evidence stays tied to its account", { timeout: 180
       }
     });
   }
+
+  const register = "/api/auth/register";
+  const registrationConsent = "signup-required-v1";
+  await t.test("registration commits a matched encrypted pair, account and session together", async () => {
+    const { idPhoto, selfie, mismatch } = await syntheticFrames("a");
+    const details = { name: "Synthetic signup", email: randomUUID() + "@example.test", password: randomUUID() };
+    const form = (face = selfie) => {
+      const data = captureForm("", { idPhoto, selfie: face });
+      data.delete("step");
+      for (const [key, value] of Object.entries(details)) data.set(key, value);
+      data.set("consent", registrationConsent);
+      return data;
+    };
+    const byEmail = { email: details.email };
+    const noAccount = async (response: Response) => {
+      assert.ok(!response.headers.has("set-cookie"));
+      assert.equal(await prisma.user.count({ where: byEmail }), 0);
+    };
+    const missingConsent = form();
+    missingConsent.delete("consent");
+    const oldConsent = form();
+    oldConsent.set("consent", consent);
+    const missingPhoto = form();
+    missingPhoto.delete("selfie");
+    for (const input of [details, missingConsent, oldConsent, missingPhoto]) {
+      const denied = await post(register, "", input);
+      rejected(denied);
+      await noAccount(denied);
+    }
+    const foreign = await post(register, "", form(), "https://elsewhere.example");
+    assert.equal(foreign.status, 403);
+    await noAccount(foreign);
+    const different = await post(register, "", form(mismatch));
+    assert.equal(different.status, 422);
+    await noAccount(different);
+
+    // Fail only new inserts on this disposable database, leaving existing pairs intact.
+    await db.query('ALTER TABLE "SignupPhotoPair" ADD CONSTRAINT test_signup_rollback CHECK (false) NOT VALID');
+    try {
+      const failed = await post(register, "", form());
+      assert.ok(failed.status >= 500);
+      await noAccount(failed);
+    } finally {
+      await db.query('ALTER TABLE "SignupPhotoPair" DROP CONSTRAINT test_signup_rollback');
+    }
+    const response = await post(register, "", form());
+    assert.equal(response.status, 201);
+    const cookie = response.headers.get("set-cookie")?.split(";")[0];
+    assert.ok(cookie?.startsWith("p2p_session="));
+    const me = await fetch(origin + "/api/auth/me", { headers: { Cookie: cookie! } });
+    assert.equal(me.status, 200);
+    const user = await prisma.user.findUniqueOrThrow({
+      where: byEmail, select: { id: true, role: true, accountStatus: true, identityVerified: true, verificationStatus: true },
+    });
+    assert.deepEqual(user, { id: (await me.json()).user.id, role: "USER", accountStatus: "ACTIVE",
+      identityVerified: false, verificationStatus: "UNVERIFIED" });
+    const where = { userId: user.id };
+    assert.ok((await prisma.photoOnboarding.findUniqueOrThrow({ where })).completedAt);
+    const row = await prisma.signupPhotoPair.findUniqueOrThrow({ where });
+    assert.equal(row.consentVersion, registrationConsent);
+    assert.throws(() => openSignupPhotos({ ...row, consentVersion: consent }));
+    const reviewed = await post("/api/admin/users/" + user.id + "/signup-photos", admin.cookie, viewer);
+    assert.equal(reviewed.status, 200);
+    const fields = await reviewed.formData();
+    const pair = openSignupPhotos(row);
+    const logs = readFileSync(logPath);
+    assert.ok(!logs.includes(details.password));
+    for (const key of ["idPhoto", "selfie"] as const) {
+      const input = { idPhoto, selfie }[key];
+      const cleaned = await sharp(input).jpeg({ quality: 94 }).toBuffer();
+      assert.ok(pair[key].equals(cleaned) && !Buffer.from(row.ciphertext).includes(cleaned));
+      assert.ok(Buffer.from(await (fields.get(key) as Blob).arrayBuffer()).equals(cleaned));
+      assert.ok(!logs.includes(input) && !logs.includes(cleaned));
+    }
+    const replay = await post(register, "", form());
+    assert.equal(replay.status, 409);
+    assert.ok(!replay.headers.has("set-cookie"));
+    assert.equal(await prisma.user.count({ where: byEmail }), 1);
+    assert.equal(await prisma.authSession.count({ where }), 1);
+  });
+
+  if (process.env.MRT_BROWSER_PATH) await t.test("mobile signup requires consent before capture and saves without a second prompt", async () => {
+    const browser = await launchBrowser();
+    try {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+      const email = randomUUID() + "@example.test";
+      let submissions = 0;
+      page.on("request", req => {
+        if (req.method() === "POST" && req.url() === origin + register) submissions++;
+      });
+      await page.goto(origin + "/register");
+      await installSyntheticCamera(page);
+      const form = page.locator('form[data-auth-ready="true"]');
+      const panel = page.getByTestId("face-comparison");
+      const button = (name: string) => panel.getByRole("button", { name, exact: true });
+      await expect(form).toContainText(/save your ID photo and selfie for safety/i);
+      await page.screenshot({ path: path.join(process.env.MRT_TEST_ARTIFACT_DIR!, "signup-notice.png"), fullPage: true });
+      for (const cancel of [true, false]) {
+        await form.getByPlaceholder("Alex Tan").fill("Synthetic member");
+        await form.getByPlaceholder("you@example.com").fill(email);
+        await form.locator('[type="password"]').fill(randomUUID());
+        await form.getByRole("button", { name: "Continue" }).click();
+        await panel.getByLabel("Taiwan National ID").check();
+        await expect(panel.getByRole("checkbox")).toHaveCount(1);
+        const agree = panel.getByLabel(/I agree to camera/);
+        await expect(agree).not.toBeChecked();
+        await expect(button("Open camera")).toBeDisabled();
+        if (cancel) {
+          await panel.screenshot({ path: path.join(process.env.MRT_TEST_ARTIFACT_DIR!, "signup-consent.png") });
+          await button("Back to account details").click();
+          await expect(form).toBeVisible();
+          assert.equal(submissions, 0);
+          assert.equal(await prisma.user.count({ where: { email } }), 0);
+        }
+      }
+      await panel.getByLabel(/I agree to camera/).check();
+      await paintCameraFrame(page, "national", "a-front");
+      await button("Open camera").click();
+      await button("Open selfie camera").waitFor({ timeout: 30_000 });
+      await paintCameraFrame(page, "national", "a-front", "a-selfie");
+      await button("Open selfie camera").click();
+      const challenge = panel.locator("[data-direction]");
+      await challenge.waitFor({ timeout: 30_000 });
+      const left = await challenge.getAttribute("data-direction") === "left";
+      await paintCameraFrame(page, "national", "a-front", left ? "a-left" : "a-right");
+      const create = button("Compare and create account");
+      await create.waitFor({ timeout: 30_000 });
+      await expect(panel.getByRole("checkbox")).toHaveCount(0);
+      await expect.poll(() => retainedCaptures(page)).toEqual({ liveTracks: 0, imageUrls: 0 });
+      assert.equal(submissions, 0);
+      assert.equal(await prisma.user.count({ where: { email } }), 0);
+      await create.click();
+      await page.waitForURL(origin + "/dashboard", { timeout: 60_000 });
+      await expect(panel).toHaveCount(0);
+      assert.equal(submissions, 1);
+      const me = await page.request.get(origin + "/api/auth/me");
+      assert.equal(me.status(), 200);
+      const { id } = await prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } });
+      assert.equal((await me.json()).user.id, id);
+      assert.equal(await prisma.signupPhotoPair.count({ where: { userId: id, consentVersion: registrationConsent } }), 1);
+    } finally {
+      await browser.close();
+    }
+  });
 
   function rejected({ status }: Response) {
     assert.ok(status >= 400 && status < 500 && status !== 429, `Expected a validation or access error, got ${status}`);
@@ -295,7 +471,8 @@ test("consented signup photo evidence stays tied to its account", { timeout: 180
       const actor = await account("USER", enrolled);
       const where = { userId: actor.id };
       const initialStep = photoSessionStep(actor.id, actor.token);
-      if (enrolled) assert.equal((await post(onboarding, actor.cookie, { step: initialStep })).status, 204);
+      // This member completed the old device-only flow before storage became mandatory.
+      if (enrolled) await prisma.photoOnboarding.update({ where, data: { completedAt: new Date() } });
       const accountState = () => prisma.user.findUniqueOrThrow({
         where: { id: actor.id },
         select: { id: true, trustScore: true, verificationStatus: true, identityVerified: true, photoOnboarding: true },
@@ -334,7 +511,7 @@ test("consented signup photo evidence stays tied to its account", { timeout: 180
       assert.ok(Buffer.from(first.ciphertext).equals(retained.ciphertext));
       assert.deepEqual(await accountState(), original);
 
-      const reviewed = await post("/api/admin/users/" + actor.id + "/signup-photos", admin.cookie, reason);
+      const reviewed = await post("/api/admin/users/" + actor.id + "/signup-photos", admin.cookie, viewer);
       assert.equal(reviewed.status, 200);
       const fields = await reviewed.formData();
       assert.equal(fields.get("consentedAt"), first.consentedAt.toISOString());
@@ -371,6 +548,13 @@ test("consented signup photo evidence stays tied to its account", { timeout: 180
         await button(action === "compareAgain" ? "Compare on this device only" : "Redo face comparison").click();
         await panel.getByLabel("Taiwan National ID").check();
         await panel.getByLabel(/I agree to camera/).check();
+        const consent = panel.getByLabel(/I agree to upload/);
+        if (action === "compareAgain") {
+          await expect(consent).toHaveCount(0);
+        } else {
+          await expect(consent).not.toBeChecked();
+          if (optIn) await consent.check();
+        }
         await paintCameraFrame(page, "national", "a-front");
         await button("Open camera").click();
         await expect(panel.locator("video")).toHaveJSProperty("videoWidth", optIn ? 640 : 800);
@@ -382,15 +566,10 @@ test("consented signup photo evidence stays tied to its account", { timeout: 180
         await challenge.waitFor({ timeout: 30_000 });
         const left = await challenge.getAttribute("data-direction") === "left";
         await paintCameraFrame(page, "national", "a-front", left ? "a-left" : "a-right");
-        const consent = panel.getByLabel(/I agree to upload/);
-        await button("Compare faces").waitFor({ timeout: 30_000 });
-        if (action === "compareAgain") {
-          await expect(consent).toHaveCount(0);
-        } else {
-          await expect(consent).not.toBeChecked();
-          if (optIn) await consent.check();
-        }
-        await button(optIn ? "Compare and save if matched" : "Compare faces").click();
+        const compare = button(optIn ? "Compare and save if matched" : "Compare faces");
+        await compare.waitFor({ timeout: 30_000 });
+        await expect(consent).toHaveCount(0);
+        await compare.click();
         const result = action === "compareAgain" ? "cleared from this tab" : optIn ? "encrypted and saved" : "on this device";
         await expect(panel.getByRole("status")).toContainText(result, { timeout: 40_000 });
         await expect.poll(() => retainedCaptures(page)).toEqual({ liveTracks: 0, imageUrls: 0 });

@@ -43,6 +43,18 @@ test("private Railway web enables first sign-in at its own HTTPS origin without 
   ]) assert.throws(() => configureStagingOnboarding({ ...env, ...change }));
 });
 
+test("the secondary signup service cannot fall back to device-only onboarding if its photo key is missing", () => {
+  const env: NodeJS.ProcessEnv = {
+    NODE_ENV: "production", LENDYA_STAGING: "1", RAILWAY_SERVICE_NAME: "lendya-eugene",
+    STAGING_ORIGIN: "https://lendya-eugene-staging.up.railway.app",
+  };
+  assert.throws(() => configureStagingOnboarding(env), /photo storage unavailable/);
+  assert.equal(photoOnboardingOrigin(env), null);
+  env.SIGNUP_PHOTO_KEY = randomBytes(32).toString("base64url");
+  configureStagingOnboarding(env);
+  assert.equal(photoOnboardingOrigin(env), env.STAGING_ORIGIN);
+});
+
 test("private Railway gate protects every page, media path, static file and mutation", async (t) => {
   const password = randomBytes(32).toString("hex");
   const host = "test.up.railway.app", origin = "https://" + host;
