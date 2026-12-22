@@ -22,12 +22,20 @@ type LateCharge = {
   startsAt: string;
   endsAt: string;
 };
+type ArrivalCharge = {
+  baseEndAt: string | null;
+  extraStartAt: string | null;
+  extraEndAt: string | null;
+  incidentOpen: boolean;
+  blocked: boolean;
+};
 export type RentalBilling = {
   bookingId: number;
   extraHours: number;
   dailyPrice: string;
   billed: boolean;
   ownerCutoffAt: string | null;
+  arrival?: ArrivalCharge | null;
   lateCharge: LateCharge | null;
   pickupAt: string | null;
   receivedAt: string | null;
@@ -56,6 +64,7 @@ export type RentalBill = {
   eligible: boolean;
   held: boolean;
   ownerCutoffAt: string | null;
+  arrival?: ArrivalCharge | null;
   lateCharge: LateCharge | null;
   pickupAt: string;
   receivedAt: string;

@@ -9,6 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { ownsProfessorWorkspace } from "@/lib/professor-workspace";
 import { stagingOrigin } from "@/lib/staging-config";
 import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
+import { arrivalCharges } from "./arrival";
 import { readWallet } from "./ledger";
 
 export const walletOrigin = cache(async () => {
@@ -91,15 +92,16 @@ async function readBillings(bookingIds: number[], access: Prisma.Sql) {
            daily_price::text AS "dailyPrice", extra_hours AS "extraHours", completed_at IS NOT NULL AS billed,
            to_char(pickup_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "pickupAt",
            to_char(received_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "receivedAt",
-           ${attendanceCharges()},
+           ${attendanceCharges()}, a.arrival,
            to_char(approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "approvedAt",
            CASE WHEN approved_at IS NOT NULL THEN 'PAID'
                 WHEN status='CANCELLED' THEN 'CANCELLED'
+                WHEN a.blocked THEN 'REVIEW'
                 WHEN clean AND completed_at IS NOT NULL THEN 'PENDING_APPROVAL'
                 WHEN disputed OR inspected OR status IN ('COMPLETED','DISPUTED','ADMIN_CLOSED') THEN 'REVIEW'
                 WHEN accepted THEN 'HELD'
                 ELSE 'REQUESTED' END AS state
-    FROM manual_panel.rental_state q
+    FROM manual_panel.rental_state q LEFT JOIN ${await arrivalCharges(prisma)} a USING (booking_id)
     WHERE booking_id IN (${Prisma.join(bookingIds)}) ${access}`;
   return new Map(bills.map(bill => [bill.bookingId, bill]));
 }
@@ -119,7 +121,8 @@ export async function pendingBillCount() {
   if (!(await walletEnabled())) return null;
   const [result] = await prisma.$queryRaw<{ count: number }[]>`
     SELECT count(*)::int AS count FROM manual_panel.rental_state
-    WHERE completed_at IS NOT NULL AND approved_at IS NULL AND clean AND (held OR deposit=0)`;
+    LEFT JOIN ${await arrivalCharges(prisma)} a USING (booking_id)
+    WHERE a.blocked IS NOT TRUE AND completed_at IS NOT NULL AND approved_at IS NULL AND clean AND (held OR deposit=0)`;
   return result.count;
 }
 
@@ -138,15 +141,16 @@ export async function adminRentalBills() {
            q.held, q.extra_hours AS "extraHours",
            to_char(q.pickup_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "pickupAt",
            to_char(q.received_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "receivedAt",
-           ${attendanceCharges()},
+           ${attendanceCharges()}, a.arrival,
            to_char(q.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "completedAt",
            to_char(q.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "approvedAt",
            coalesce(om.active AND rm.active, false) AS eligible,
-           (q.approved_at IS NULL AND manual_panel.wallet_available(q.renter_id) + q.deposit >= q.fee) AS "canPay"
+           (q.approved_at IS NULL AND a.blocked IS NOT TRUE AND manual_panel.wallet_available(q.renter_id) + q.deposit >= q.fee) AS "canPay"
       FROM queue q JOIN "Booking" b ON b.id=q.booking_id JOIN "Listing" l ON l.id=b."listingId"
         JOIN "User" o ON o.id=q.owner_id JOIN "User" r ON r.id=q.renter_id
         LEFT JOIN manual_panel.wallet_member om ON om.id=q.owner_id
         LEFT JOIN manual_panel.wallet_member rm ON rm.id=q.renter_id
+        LEFT JOIN ${await arrivalCharges(prisma)} a ON a.booking_id=q.booking_id
      WHERE q.approved_at IS NULL OR q.position <= 10
      ORDER BY q.approved_at DESC NULLS FIRST, q.completed_at, q.booking_id`;
 }

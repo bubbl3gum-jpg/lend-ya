@@ -26,12 +26,27 @@ function feeStatus(bill: RentalBilling, owner: boolean) {
 }
 
 export function LateReturnBreakdown({ bill, detailed }: {
-  bill: Pick<RentalBilling, "lateCharge" | "dailyPrice" | "deposit">;
+  bill: Pick<RentalBilling, "lateCharge" | "dailyPrice" | "deposit" | "arrival">;
   detailed: boolean;
 }) {
   const late = bill.lateCharge;
-  if (!late) return null;
   const time = (at: string) => <time dateTime={at}>{formatRentalTime(at, "en-US", "second")}</time>;
+  const arrival = bill.arrival;
+  if (arrival && (arrival.blocked || (detailed && arrival.baseEndAt))) {
+    return (
+      <div className="w-full space-y-1 border-t border-line pt-2 text-sm tabular-nums">
+        {detailed && arrival.baseEndAt && <p>Base rental ended · {time(arrival.baseEndAt)}</p>}
+        {arrival.incidentOpen && <p className="text-caution">Payment is paused until Admin resolves the return incident.</p>}
+        {arrival.extraStartAt && arrival.extraEndAt && (
+          <>
+            <p className="text-caution">Payment is paused until the late rate and cap are agreed. No extra fee has been charged.</p>
+            {detailed && <p>Time beyond the one-hour grace period · {time(arrival.extraStartAt)} to {time(arrival.extraEndAt)}</p>}
+          </>
+        )}
+      </div>
+    );
+  }
+  if (!late) return null;
   return (
     <div className="w-full space-y-1 border-t border-line pt-2 text-sm text-muted tabular-nums">
       <p className="font-medium text-ink">
@@ -61,17 +76,17 @@ export function LateReturnBreakdown({ bill, detailed }: {
 }
 
 type Rates = Pick<RentalBilling, "days" | "dailyPrice"> &
-  Partial<Pick<RentalBilling, "billed" | "extraHours" | "pickupAt" | "receivedAt" | "ownerCutoffAt" | "lateCharge">>;
+  Partial<Pick<RentalBilling, "billed" | "extraHours" | "pickupAt" | "receivedAt" | "ownerCutoffAt" | "lateCharge" | "arrival">>;
 
 export function DailyRateBreakdown({
-  days, dailyPrice, billed, extraHours = 0, pickupAt, receivedAt, ownerCutoffAt, lateCharge,
+  days, dailyPrice, billed, extraHours = 0, pickupAt, receivedAt, ownerCutoffAt, lateCharge, arrival,
 }: Rates) {
   return (
     <Disclosure title="Daily rate breakdown">
       <div className="space-y-2">
         {pickupAt && <p>Verified pickup: {formatRentalTime(pickupAt, "en-US", "second")}</p>}
         {receivedAt && <p>Verified return receipt: {formatRentalTime(receivedAt, "en-US", "second")}</p>}
-        {pickupAt && receivedAt && <p>{rentalDuration(pickupAt, receivedAt, days, extraHours, lateCharge)}</p>}
+        {pickupAt && receivedAt && <p>{rentalDuration(pickupAt, arrival?.baseEndAt ?? receivedAt, days, extraHours, lateCharge)}</p>}
         <p>
           {days > 0 && <>{days} {billed ? "billable" : "booked"} {days === 1 ? "day" : "days"} × {formatCredits(dailyPrice)} credits</>}
           {extraHours > 0 && (
@@ -80,7 +95,9 @@ export function DailyRateBreakdown({
         </p>
         {!billed && <p>The estimate uses your booked dates and times.</p>}
         <p>
-          {lateCharge
+          {arrival
+            ? "Base rent ends at the first verified renter arrival, physical receipt or original due time, whichever comes first."
+            : lateCharge
             ? "The base rental runs from verified pickup to the original return time."
             : ownerCutoffAt
               ? "Billing starts at verified pickup. Time after the scheduled return is free."
@@ -110,7 +127,7 @@ export function RentalCharges({ bill, owner, detailed = false }: {
       )}
       <p>
         <strong className="font-medium text-ink">
-          {bill.billed ? "Rental fee" : "Estimated rental fee"}: {formatCredits(bill.fee)} credits
+          {bill.arrival?.extraStartAt ? "Base rental fee" : bill.billed ? "Rental fee" : "Estimated rental fee"}: {formatCredits(bill.fee)} credits
         </strong>
         {" · "}{feeStatus(bill, owner)}
       </p>

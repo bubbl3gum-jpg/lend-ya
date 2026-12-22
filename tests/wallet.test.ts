@@ -5,7 +5,12 @@ import { Prisma } from "@prisma/client";
 import { noShowPoints, recoveryWindow } from "../lib/trust/policy";
 import { trustDeposit } from "../lib/trust/deposit";
 import { parseGrant } from "../lib/wallet/input";
-import { formatCredits, rentalDuration } from "../lib/wallet/types";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { RentalBills } from "../components/admin/rental-bills";
+import { RentalCharges } from "../components/rental-charges";
+import { formatCredits, rentalDuration, type RentalBill } from "../lib/wallet/types";
 
 test("simulated grants have a strictly positive two-place amount, member, reason and request key", () => {
   const valid = { userId: 17, reason: "  Introductory grant  ", requestId: randomUUID(), amount: "10.1" };
@@ -68,4 +73,43 @@ test("elapsed custody and the base rental are distinct on a late bill", () => {
     confirmedAt: "2026-12-05T12:30:00Z", startsAt: "2026-12-06T12:30:00Z",
     endsAt: "2026-12-06T13:00:00Z",
   }), "Elapsed 49h 0m 0s · Base rental 24 hours");
+});
+
+test("Admin cannot approve an unpriced or incident bill and the member sees why funds are held", () => {
+  const base: RentalBill = {
+    bookingId: 111, title: "Tent", ownerId: 1, renterId: 2, ownerName: "Owner", renterName: "Renter",
+    days: 1, extraHours: 0, dailyPrice: "300.00", fee: "300.00", deposit: "500.00",
+    completedAt: "2027-02-02T13:00:00Z", approvedAt: null, approvedBy: null,
+    canPay: true, eligible: true, held: true, ownerCutoffAt: null, lateCharge: null,
+    pickupAt: "2027-02-01T07:00:00Z", receivedAt: "2027-02-02T12:00:00Z",
+  };
+  const admin = (bill: RentalBill) => renderToStaticMarkup(
+    createElement(AppRouterContext.Provider, { value: {} as AppRouterInstance },
+      createElement(RentalBills, { bills: [bill] })),
+  );
+  const arrival = {
+    baseEndAt: "2027-02-02T07:00:00Z", extraStartAt: null, extraEndAt: null, blocked: false, incidentOpen: false,
+  };
+  assert.match(admin(base), /Review bill/);
+  const allowed = admin({ ...base, arrival });
+  assert.match(allowed, /Review bill/);
+  assert.match(allowed, /Elapsed 24h/);
+  assert.doesNotMatch(allowed, /Elapsed 29h/);
+  for (const extra of [true, false]) {
+    const bill = {
+      ...base, canPay: false, arrival: { ...arrival, blocked: true, incidentOpen: !extra,
+        extraStartAt: extra ? "2027-02-02T08:00:00Z" : null, extraEndAt: extra ? "2027-02-02T09:00:00Z" : null },
+    };
+    const screen = admin(bill);
+    assert.match(screen, /0 awaiting approval · 1 paused/);
+    assert.doesNotMatch(screen, /Review bill|Approve and charge|Insufficient credits/);
+    const member = renderToStaticMarkup(createElement(RentalCharges, {
+      bill: { ...bill, billed: true, state: "REVIEW" }, owner: false, detailed: true,
+    }));
+    assert.match(member, /Held for review/);
+    for (const html of [screen, member]) {
+      assert.match(html, extra ? /No extra fee has been charged/ : /resolves the return incident/);
+      assert.doesNotMatch(html, /next 24 hours were free/);
+    }
+  }
 });

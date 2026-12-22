@@ -24,7 +24,7 @@ function BillBreakdown({ bill }: { bill: RentalBill }) {
             Billing capped at the scheduled return · <time dateTime={bill.ownerCutoffAt}>{adminDate(bill.ownerCutoffAt)}</time>
           </p>
         )}
-        <p>{rentalDuration(bill.pickupAt, bill.receivedAt, bill.days, bill.extraHours, bill.lateCharge)}</p>
+        <p>{rentalDuration(bill.pickupAt, bill.arrival?.baseEndAt ?? bill.receivedAt, bill.days, bill.extraHours, bill.lateCharge)}</p>
       </div>
       <div>
         {bill.days > 0 && (
@@ -52,6 +52,7 @@ export function RentalBills({ bills }: { bills: RentalBill[] }) {
   const busy = approval?.stage === "pending";
   const pending = bills.filter(bill => !bill.approvedAt &&
     !(approval?.stage === "paid" && approval.bookingId === bill.bookingId));
+  const paused = pending.filter(bill => bill.arrival?.blocked).length;
   const paid = bills.filter(bill => bill.approvedAt);
   const locked = busy || refreshing || (approval?.stage === "retry" &&
     pending.some(bill => bill.bookingId === approval.bookingId && bill.eligible && bill.canPay));
@@ -108,7 +109,9 @@ export function RentalBills({ bills }: { bills: RentalBill[] }) {
       {pending.length ? (
         <>
           <p className="mt-2 text-sm text-muted">
-            {pending.length} awaiting approval · {pending.some(bill => bill.lateCharge)
+            {pending.length - paused} awaiting approval{paused > 0 && ` · ${paused} paused`} · {pending.some(bill => bill.arrival)
+              ? "For arrival-based bills, waiting after renter check-in is free."
+              : pending.some(bill => bill.lateCharge)
               ? "Totals include any late return charges."
               : pending.some(bill => bill.ownerCutoffAt)
                 ? "Capped bills exclude time after the scheduled return."
@@ -130,8 +133,12 @@ export function RentalBills({ bills }: { bills: RentalBill[] }) {
                       </p>
                       <p className="mt-2 text-sm">Renter {bill.renterName} · Owner {bill.ownerName}</p>
                     </div>
-                    <strong className="text-lg tabular-nums">{formatCredits(bill.fee)} credits</strong>
-                    {!bill.eligible ? (
+                    <strong className="text-lg tabular-nums">
+                      {bill.arrival?.extraStartAt && "Base fee · "}{formatCredits(bill.fee)} credits
+                    </strong>
+                    {bill.arrival?.blocked ? (
+                      <p className="font-medium text-caution">Payment paused</p>
+                    ) : !bill.eligible ? (
                       <div className="max-w-xs text-sm">
                         <p className="font-medium text-caution">Approval unavailable</p>
                         <p>Both participants need an eligible wallet. Check their account status before approval.</p>
