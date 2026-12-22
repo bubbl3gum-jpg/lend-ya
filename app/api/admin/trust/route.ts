@@ -1,6 +1,7 @@
 import { AdminInputError } from "@/lib/admin/auth";
 import { adminMutation } from "@/lib/admin/mutations";
 import { parsePositiveInteger } from "@/lib/api-validation";
+import { clearReturnIncident } from "@/lib/return-policy/admin";
 import { checkAttendanceRequest, recordAttendance, recordReturnFollowUp } from "@/lib/trust/attendance";
 
 export async function POST(request: Request) {
@@ -9,6 +10,7 @@ export async function POST(request: Request) {
     const id = parsePositiveInteger(body.bookingId);
     const decision = body.decision;
     if (!id || id > 2147483647) throw new AdminInputError("Choose a booking.");
+    if (decision === "CLEAR_RETURN_INCIDENT") return clearReturnIncident(actor, id, body);
     if (decision === "REPEAT_MISS" || decision === "CONTACTED" || decision === "INVESTIGATE" || decision === "REPORTED")
       return recordReturnFollowUp(actor, id, body);
     const fields = ["bookingId", "stage", "decision", "reason"];

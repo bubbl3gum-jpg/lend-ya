@@ -4,6 +4,8 @@ import { Prisma } from "@prisma/client";
 import { requireAdminPage } from "@/lib/admin/auth";
 import { currentSessionToken, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { countReturnIncidents } from "@/lib/return-policy/admin-queue";
+import { policyInstalled, sweepReturns } from "@/lib/return-policy/service";
 import { stagingOrigin } from "@/lib/staging-config";
 import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
 import { attendanceQueue, countTrustReviews, databaseNow, returnDelay, returnReviewSource } from "./ledger";
@@ -81,11 +83,14 @@ async function handoffs(ids: number[], withEstimate = false) {
   const user = await getCurrentUser();
   if (user?.role !== "USER") return [];
   const reviewSource = await returnReviewSource(prisma);
+  const appointmentSource = await policyInstalled(prisma)
+    ? Prisma.sql`manual_panel.return_policy`
+    : Prisma.sql`(SELECT NULL::int AS booking_id, NULL::timestamp AS due_at WHERE false)`;
   // Only the viewing participant's statement and individual outcome leave the database.
   const rows = await prisma.$queryRaw<(Dated<MemberHandoff, "asOf" | "dueAt"> & { confirmedAt: Date | null; reviewDeadline: Date | null })[]>`
-    SELECT b.id AS "bookingId", h.stage,
-      CASE WHEN h.stage='PICKUP' THEN b."startAt" ELSE COALESCE(rr.due_at,b."endAt") END AS "dueAt",
-      CASE WHEN h.stage='RETURN' THEN COALESCE(rr.review_at,b."endAt" + ${returnDelay}) END AS "reviewDeadline",
+    SELECT b.id AS "bookingId", h.stage, ap.booking_id IS NOT NULL AS "arrivalPolicy",
+      CASE WHEN h.stage='PICKUP' THEN b."startAt" ELSE COALESCE(ap.due_at,rr.due_at,b."endAt") END AS "dueAt",
+      CASE WHEN h.stage='RETURN' AND ap.booking_id IS NULL THEN COALESCE(rr.review_at,b."endAt" + ${returnDelay}) END AS "reviewDeadline",
       CASE WHEN rr.due_at <= ${databaseNow} THEN json_build_object(
         'revision',rr.revision,'agreed',rr.agreed,
         'mine',CASE WHEN b."ownerId"=${user.id} THEN rr.owner_finding ELSE rr.renter_finding END
@@ -117,7 +122,8 @@ async function handoffs(ids: number[], withEstimate = false) {
       FROM manual_panel.attendance_schedule s FULL JOIN manual_panel.attendance_decision d
         USING (booking_id,stage)
     ) h ON h.booking_id=b.id
-    LEFT JOIN ${reviewSource} rr ON rr.booking_id=b.id AND h.stage='RETURN' AND h.active
+    LEFT JOIN ${appointmentSource} ap ON ap.booking_id=b.id AND h.stage='RETURN'
+    LEFT JOIN ${reviewSource} rr ON ap.booking_id IS NULL AND rr.booking_id=b.id AND h.stage='RETURN' AND h.active
       AND h.action IS NULL AND NOT h.disputed
     LEFT JOIN manual_panel.return_plan plan ON plan.booking_id=b.id AND h.stage='RETURN'
       AND h.action IN ('OWNER','RENTER')
@@ -138,10 +144,10 @@ export async function bookingHandoffs(bookingId: number) {
 
 export async function memberHandoffs(ids: number[]) {
   const byBooking = new Map<number, Omit<MemberHandoff, "note">[]>();
-  for (const { bookingId, stage, dueAt, reviewAt, asOf, decision, disputeOpen, returnOutstanding,
+  for (const { bookingId, stage, arrivalPolicy, dueAt, reviewAt, asOf, decision, disputeOpen, returnOutstanding,
     returnMissedBy, reschedule, graceEndsAt, returnLimitAt } of await handoffs(ids)) {
     const rows = byBooking.get(bookingId) ?? [];
-    rows.push({ bookingId, stage, dueAt, reviewAt, asOf, decision, disputeOpen, returnOutstanding,
+    rows.push({ bookingId, stage, arrivalPolicy, dueAt, reviewAt, asOf, decision, disputeOpen, returnOutstanding,
       returnMissedBy, reschedule, graceEndsAt, returnLimitAt });
     byBooking.set(bookingId, rows);
   }
@@ -151,7 +157,10 @@ export async function memberHandoffs(ids: number[]) {
 export async function pendingTrustCount() {
   await requireAdminPage();
   if (!(await trustEnabled())) return null;
-  return countTrustReviews(prisma);
+  if (!await policyInstalled(prisma)) return countTrustReviews(prisma);
+  await sweepReturns(prisma);
+  const [attendance, incidents] = await Promise.all([countTrustReviews(prisma), countReturnIncidents(prisma)]);
+  return { count: attendance.count + incidents.count, returns: attendance.returns + incidents.returns };
 }
 
 export async function adminTrustQueue(page = 1) {

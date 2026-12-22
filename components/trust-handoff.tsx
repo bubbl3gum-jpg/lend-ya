@@ -13,11 +13,11 @@ const returnLimitDays = RETURN_LIMIT_HOURS / 24;
 
 // Wake only at display boundaries. The server independently checks
 // eligibility on submission. A timer can never decide attendance.
-function useAttendance({ dueAt, reviewAt, asOf, decision, stage, disputeOpen, returnOutstanding,
+function useAttendance({ dueAt, reviewAt, asOf, decision, stage, arrivalPolicy, disputeOpen, returnOutstanding,
   returnMissedBy, graceEndsAt, returnLimitAt }: Timing) {
   const due = Date.parse(dueAt);
   const statementAt = due + GRACE_MINUTES * 60_000;
-  const review = reviewAt ? Date.parse(reviewAt) : attendanceReviewAt(stage, due);
+  const review = arrivalPolicy ? Infinity : reviewAt ? Date.parse(reviewAt) : attendanceReviewAt(stage, due);
   const snapshot = Date.parse(asOf);
   const timedReturn = stage === "RETURN" && returnOutstanding && returnMissedBy === "RENTER";
   const graceEnd = timedReturn && graceEndsAt ? Date.parse(graceEndsAt) : Infinity;
@@ -43,7 +43,8 @@ function useAttendance({ dueAt, reviewAt, asOf, decision, stage, disputeOpen, re
   }, [snapshot, decision, due, statementAt, review, graceEnd, limit]);
 
   const label = stage === "PICKUP" ? "Pickup" : "Return";
-  const title = disputeOpen && !decision ? (now >= due ? "Return overdue · Dispute open" : null)
+  const title = arrivalPolicy ? (now >= due ? "Return due" : null)
+    : disputeOpen && !decision ? (now >= due ? "Return overdue · Dispute open" : null)
     : decision === "MISSED" ? `Missed ${label.toLowerCase()}`
     : decision === "CLEARED" ? (returnOutstanding ? "Return still due · No penalty" : "No penalty")
     : decision === "REVERSED" ? "Points restored"
@@ -61,7 +62,8 @@ export function HandoffBadge(timing: Timing) {
   const caution = !timing.decision || timing.decision === "MISSED";
   const arrange = timing.stage === "RETURN" && timing.returnOutstanding && timing.returnMissedBy === "RENTER";
   let action = timing.decision ? "View decision" : canWrite ? "Review options" : "Open handoff";
-  if (arrange) {
+  if (timing.arrivalPolicy) action = "View return";
+  else if (arrange) {
     if (timing.disputeOpen) action = "View open dispute";
     else if (windowClosed) action = "Get help with the return";
     else action = timing.reschedule?.accepted ? "View return plan" : "Arrange return";
@@ -421,6 +423,16 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
   return (
     <section id={`handoff-${handoff.stage}`} aria-label="Handoff attendance"
       className="min-w-0 scroll-mt-6 space-y-3 text-sm [overflow-wrap:anywhere]">
+      {handoff.arrivalPolicy ? (
+        <>
+          {returnOptions?.chat && (!returnOptions.chat.newThread || canSubmit) && returnOptions.chat.action}
+          {canWrite && !statement && !canSubmit && (
+            <p className="text-muted">You can send Admin a private statement from{" "}
+              <time dateTime={new Date(statementAt).toISOString()}>{formatRentalTime(new Date(statementAt))}</time>.
+            </p>
+          )}
+        </>
+      ) : <>
       <div role="status" className={`space-y-1 rounded-xl p-4 ${caution ? "bg-caution-surface text-caution" : "bg-wash text-ink"}`}>
         <h3 className="text-base font-semibold">{title}</h3>
         <p>{label} {missedBy ? "originally scheduled" : "scheduled"} for <time dateTime={handoff.dueAt}>{formatRentalTime(handoff.dueAt)}</time></p>
@@ -493,6 +505,7 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
         </>
       )}
       {children}
+      </>}
       {statement ? (
         <div>
           <p role="status" className="font-medium text-brand">Statement received</p>
@@ -505,6 +518,7 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
           <form onSubmit={send} className="space-y-3">
             <p id={`statement-help-${handoff.stage}`} className="text-muted">
               You can send one statement to Admin for this {label.toLowerCase()}. The other participant can’t see it. Leave out contact details and ID numbers.
+              {handoff.arrivalPolicy && " Use the return controls to reply to the other participant or arrange a new time."}
               {!canSubmit && " Keep this page open. Unsent drafts aren’t saved."}
             </p>
             <label className="grid gap-2 font-medium">

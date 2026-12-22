@@ -1,5 +1,9 @@
 "use client";
 import { formatRentalTime } from "@/lib/booking-time";
+import { useLocale } from "@/components/i18n/locale";
+import { ReturnAppointment } from "@/components/return-appointment";
+import { returnCopy } from "@/lib/return-policy/copy";
+import type { ReturnPolicy } from "@/lib/return-policy/types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
@@ -25,6 +29,7 @@ type State = {
   manualCodeAllowed?: boolean;
   readyForEvidence?: boolean;
   blockedReason?: string;
+  returnPolicy?: ReturnPolicy | null;
   temporaryLocation?: {
     allowed: boolean;
     revision?: string;
@@ -77,6 +82,7 @@ export function MeetupVerification({
     readyForEvidence?: boolean,
   ) => void;
 }) {
+  const { locale } = useLocale();
   const router = useRouter(),
     [data, setData] = useState<State | null>(null),
     [error, setError] = useState(""),
@@ -102,6 +108,7 @@ export function MeetupVerification({
     pollGeneration = useRef(0),
     haltPolling = useRef<() => void>(() => {});
   const phaseRef = useRef<string | undefined>(undefined);
+  const currentAppointment = useRef<ReturnPolicy | null>(null);
   const cameraGeneration = useRef(0);
   const cameraStream = useRef<MediaStream | null>(null);
   const trackCleanup = useRef<(() => void) | null>(null);
@@ -169,7 +176,11 @@ export function MeetupVerification({
         sessionEnded.current
       )
         return;
-      const phase = [value.purpose, value.temporaryLocation?.active?.generation].join("/");
+      const appointment = value.purpose === "RETURN" ? value.returnPolicy ?? null : null;
+      const previous = currentAppointment.current;
+      if (previous?.revision !== appointment?.revision) arrivalRetry.current = null;
+      currentAppointment.current = appointment;
+      const phase = [value.purpose, value.temporaryLocation?.active?.generation, appointment?.dueAt].join("/");
       const scope = [
         bookingId,
         userId,
@@ -199,7 +210,9 @@ export function MeetupVerification({
       if (
         value.enabled &&
         (value.bookingStatus !== bookingStatus ||
-          value.physicalStage !== physicalStage)
+          value.physicalStage !== physicalStage ||
+          (previous && appointment && (previous.dueAt !== appointment.dueAt ||
+            previous.incident !== appointment.incident || previous.resolved !== appointment.resolved)))
       )
         router.refresh();
       const c = value.challenge;
@@ -226,6 +239,7 @@ export function MeetupVerification({
       haltPolling.current();
       invalidateCamera();
       phaseRef.current = undefined;
+      currentAppointment.current = null;
       setData(null);
       setIssued(null);
       setCode("");
@@ -310,13 +324,24 @@ export function MeetupVerification({
       "IN_USE",
       "RETURN_PENDING",
     ].includes(data?.physicalStage ?? "");
+  const policy = p === "RETURN" ? data?.returnPolicy : null;
+  const returnOpen = !policy || (policy.canCheckIn && !policy.received &&
+    Date.parse(policy.now) >= Date.parse(policy.dueAt));
   async function submitArrival(body: Record<string, unknown>) {
+    // A geolocation prompt may still be open when the appointment changes.
+    if (policy && (!returnOpen || !currentAppointment.current?.canCheckIn ||
+        policy.revision !== currentAppointment.current.revision)) {
+      throw Error(returnCopy(locale).failed);
+    }
     const saved = arrivalRetry.current;
     const signature = JSON.stringify(body);
     if (!saved || JSON.stringify(saved.body) !== signature)
       arrivalRetry.current = { body, key: crypto.randomUUID() };
     const retry = arrivalRetry.current!;
-    const { checkIn } = await api("checkin", { purpose: p, ...retry.body, requestKey: retry.key });
+    const { checkIn } = await api("checkin", {
+      purpose: p, ...retry.body, requestKey: retry.key,
+      ...(policy && { appointmentRevision: policy.revision }),
+    });
     arrivalRetry.current = null;
     setFeedback(
       checkIn.outcome === "TEST_LOCATION" ? "Checked in at the simulated meeting point."
@@ -606,12 +631,12 @@ export function MeetupVerification({
           ? label + " meetup"
           : "MRT pickup and return verification · isolated preview"}
       </h2>
-      {data.enabled && (
+      {data.enabled && (!policy || (returnOpen && (proof || qrStage || data.readyForEvidence))) && (
         <p role="status" className="text-muted">
           {guidance()}
         </p>
       )}
-      {data.blockedReason && <p className="text-sm">{data.blockedReason}</p>}
+      {returnOpen && data.blockedReason && <p className="text-sm">{data.blockedReason}</p>}
       {!data.enabled ? (
         <>
           <p>
@@ -637,7 +662,7 @@ export function MeetupVerification({
           <p className="text-sm">
             {label} · {data.temporaryLocation?.active && "Original station · "}{data.station?.name}
           </p>
-          {active && data.temporaryLocation?.revision ? (
+          {active && returnOpen && data.temporaryLocation?.revision ? (
             <section aria-label="Test meeting point" className="my-3 grid gap-3 rounded-2xl border border-line bg-wash p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full bg-caution-surface px-3 py-1 text-xs font-semibold text-caution">Developer Mode</span>
@@ -674,7 +699,7 @@ export function MeetupVerification({
                 </>
               )}
             </section>
-          ) : active && data.temporaryLocation?.allowed && (
+          ) : active && returnOpen && data.temporaryLocation?.allowed && (
             <details className="disclosure">
               <summary>Development location options</summary>
               <fieldset className="space-y-2 rounded border border-amber-500 p-3">
@@ -756,6 +781,32 @@ export function MeetupVerification({
               </fieldset>
             </details>
           )}
+          {policy && (
+            <ReturnAppointment
+              key={`${bookingId}/${userId}/${policy.dueAt}`}
+              bookingId={bookingId}
+              owner={isOwner}
+              policy={policy}
+              busy={busy}
+              testLocation={!!data.temporaryLocation?.active}
+              locationPending={!!data.temporaryLocation?.active && !data.temporaryLocation.active.bothAcknowledged}
+              refreshNeeded={!data.challenge?.confirmationEligible && !data.readyForEvidence && [data.checks?.owner, data.checks?.borrower]
+                .some(check => !check || check.retired || check.outcome !== "VERIFIED" ||
+                  Date.parse(check.expiresAt) <= Date.parse(policy.now))}
+              onArrive={() => void arrive()}
+              onUpdate={async (change) => {
+                setBusy(true);
+                setFeedback("");
+                setError("");
+                try {
+                  await api("appointment", change);
+                } finally {
+                  setBusy(false);
+                  await load();
+                }
+              }}
+            />
+          )}
           {data.checks &&
             [data.checks.owner, data.checks.borrower].map((c, n) => (
               <p key={n}>
@@ -765,16 +816,17 @@ export function MeetupVerification({
                   : "Not checked in"}
               </p>
             ))}
-          {active && (
+          {active && returnOpen && (
             <>
-              <button
+              {!policy && <button
                 className={button}
                 disabled={busy || Boolean(data.temporaryLocation?.active && !data.temporaryLocation.active.bothAcknowledged)}
                 onClick={() => void arrive()}
               >
                 I&apos;ve Arrived
-              </button>
+              </button>}
               {!data.temporaryLocation?.active && <>
+              {policy && <p className="text-sm text-muted">{returnCopy(locale).fallback}</p>}
               <button
                 className={button}
                 disabled={busy}
@@ -838,6 +890,7 @@ export function MeetupVerification({
                       void perform(async () => {
                         await api("fallback", {
                           purpose: p,
+                          ...(policy && { appointmentRevision: policy.revision }),
                           reason,
                           acknowledged: true,
                         });

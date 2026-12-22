@@ -1,3 +1,4 @@
+import { policyInstalled } from "../return-policy/service";
 import { Prisma } from "@prisma/client";
 import { GRACE_MINUTES, RETURN_REVIEW_HOURS, type ReturnFinding, type Stage } from "./policy";
 
@@ -40,6 +41,9 @@ export const returnDelay = Prisma.sql`make_interval(hours => ${RETURN_REVIEW_HOU
 // while the deadline and a possible agreement control decision readiness.
 export async function attendanceQueue(db: Database) {
   const source = await returnReviewSource(db);
+  const legacy = await policyInstalled(db)
+    ? Prisma.sql`AND (stage<>'RETURN' OR NOT EXISTS (SELECT FROM manual_panel.return_policy p WHERE p.booking_id=q.booking_id))`
+    : Prisma.empty;
   return Prisma.sql`
     SELECT *, (stage='RETURN' AND due_at <= ${databaseNow}) IS TRUE AS outstanding
     FROM (
@@ -52,13 +56,18 @@ export async function attendanceQueue(db: Database) {
         USING (booking_id,stage))
       LEFT JOIN ${source} rr ON s.stage='RETURN' AND rr.booking_id=s.booking_id AND d.action IS NULL
     ) q
-    WHERE action IS NOT NULL OR (stage='PICKUP' AND reviewable)
-      OR (stage='RETURN' AND due_at <= ${databaseNow})`;
+    WHERE (action IS NOT NULL OR (stage='PICKUP' AND reviewable)
+      OR (stage='RETURN' AND due_at <= ${databaseNow})) ${legacy}`;
 }
 
 export async function writeAttendance(db: Database, token: string, actor: number, id: number,
   stage: Stage, action: string, note: string, review: unknown, revision?: number) {
   const initialReturn = stage === "RETURN" && (action === "OWNER" || action === "RENTER" || action === "DISMISS");
+  if (initialReturn && await policyInstalled(db)) {
+    const [active] = await db.$queryRaw<{booking_id:number}[]>`
+      SELECT booking_id FROM manual_panel.return_policy WHERE booking_id=${id}`;
+    if (active) return { result: "unavailable" };
+  }
   // Only the locked function can independently validate both votes, the
   // current revision, reviewer, statements and custody at decision time.
   if (initialReturn && revision !== undefined) {

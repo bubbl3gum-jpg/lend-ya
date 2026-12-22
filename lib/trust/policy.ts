@@ -38,6 +38,7 @@ export function recoveryWindow(confirmedAt: Date | null): RecoveryWindow {
 }
 
 export type MemberHandoff = RecoveryWindow & ReturnReview & {
+  arrivalPolicy?: boolean;
   lateEstimate?: { hours: number; fee: string; capped: boolean } | null;
   bookingId: number;
   stage: Stage;
