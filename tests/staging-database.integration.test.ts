@@ -1,3 +1,11 @@
+import { watchReturns } from "../lib/return-policy/watch";
+import { overdueSql } from "./support/return-policy-proposal";
+import { exerciseOverdue } from "./support/overdue-tests";
+import { returnProposalSql } from "./support/return-proposal";
+import { declineProposalSql } from "./support/decline-proposal";
+import { arrivalBillingSql, rollbackArrivalBillingSql } from "./support/arrival-billing";
+import { exerciseArrivalBilling } from "./support/arrival-billing-tests";
+import { exerciseSignupContacts } from "./support/signup-contacts";
 import { checkFreshDeclineProposal, exerciseDeclineProposal } from "./support/decline-proposal-tests";
 import { checkFreshReturnProposal, exerciseReturnProposal } from "./support/return-proposal-tests";
 import { exerciseTrustBilling } from "./support/trust-billing";
@@ -60,10 +68,10 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
   };
   // Isolate from local .env files and unrelated test/hosted configuration.
   const original = process.env;
-  process.env = { PATH: original.PATH, HOME: original.HOME, ...env };
+  process.env = { PATH: original.PATH, HOME: original.HOME, TMPDIR: original.TMPDIR, ...env };
   const command = (program: string, ...args: string[]) => {
     const result = spawnSync(program, args, {
-      env: { PATH: original.PATH, HOME: original.HOME, LANG: "C", NODE_ENV: "production", DATABASE_URL: adminUrl },
+      env: { PATH: original.PATH, HOME: original.HOME, TMPDIR: tmpdir(), LANG: "C", NODE_ENV: "production", DATABASE_URL: adminUrl },
       stdio: "pipe", timeout: 90_000,
     });
     assert.equal(result.status, 0, `${program} ${args[0]} failed (details withheld)`);
@@ -119,6 +127,17 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
       if (!run) {
         await checkFreshReturnProposal(owner);
         await checkFreshDeclineProposal(owner);
+        // Rehearse joint installation and abort the entire change before
+        // testing the populated upgrade. No hosted installer references it.
+        await owner.query("BEGIN");
+        try {
+          await owner.query(returnProposalSql + declineProposalSql + overdueSql + arrivalBillingSql);
+          assert.equal((await owner.query("SELECT FROM manual_panel.arrival_charges")).rowCount, 0);
+          await owner.query(rollbackArrivalBillingSql);
+        } finally {
+          await owner.query("ROLLBACK");
+        }
+        assert.equal((await owner.query("SELECT to_regclass('manual_panel.return_policy') AS ledger")).rows[0].ledger, null);
       }
       assert.equal(await runtime.mrtStation.count(), 120);
       assert.equal((await runtime.$queryRaw<{ enabled: boolean }[]>`SELECT enabled FROM manual_panel.location_event`).length, 1);
@@ -176,6 +195,28 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
       assert.deepEqual((await history()).rows, saved);
       await exerciseReturnProposal(runtime, app, owner);
       await exerciseDeclineProposal(runtime, app, owner);
+      const watch = (url: string) =>
+        watchReturns({ NODE_ENV: "test", DATABASE_URL: url }, new AbortController().signal, true);
+      await assert.rejects(watch(adminUrl), /restricted/);
+      await assert.rejects(watch(appUrl), /owned return fixture/);
+      await owner.query(overdueSql + arrivalBillingSql);
+      assert.equal((await app.query("SELECT count(*)::int AS n FROM manual_panel.return_policy")).rows[0].n, 0);
+      await exerciseOverdue(runtime, app, owner, (early, open) => {
+        const check = spawnSync(process.execPath, [
+          "--import", "tsx", "--conditions=react-server", "tests/support/return-checkin-service.ts",
+          String(early), String(open),
+        ], {
+          env: {
+            PATH: process.env.PATH, TMPDIR: tmpdir(), NODE_ENV: "test", DATABASE_URL: appUrl,
+            MEETUP_CODE_SECRET: secret(), MEETUP_CONFIRMATION_TTL_SECONDS: "600",
+            NODE_PATH: join(process.cwd(), "node_modules/next/dist/compiled"),
+          },
+          encoding: "utf8", timeout: 30_000,
+        });
+        assert.equal(check.status, 0, check.stderr.replaceAll(appUrl, "[fixture]"));
+      }, () => watch(appUrl));
+      await exerciseArrivalBilling(runtime, app, owner);
+      await exerciseSignupContacts(runtime, owner, appUrl);
       for (const statement of [
         'UPDATE "User" SET role=\'ADMIN\'',
         'UPDATE "User" SET "identityVerified"=true',
@@ -346,7 +387,7 @@ async function exerciseMarketplaceGrants(db: PrismaClient, appUrl: string) {
     "--import", "tsx", "--conditions=react-server", "tests/support/staging-chat.ts", String(booking.id),
   ], {
     env: {
-      PATH: process.env.PATH, NODE_ENV: "production", CHAT_ENABLED: "true", DATABASE_URL: appUrl,
+      PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, NODE_ENV: "production", CHAT_ENABLED: "true", DATABASE_URL: appUrl,
       NODE_PATH: join(process.cwd(), "node_modules/next/dist/compiled"),
     },
     encoding: "utf8", timeout: 30_000,

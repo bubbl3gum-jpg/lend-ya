@@ -154,7 +154,7 @@ test("professor mail preflight requires private opt-in and never prints the send
   const check = (status: number) => {
     const run = spawnSync(process.execPath, ["--import", pathToFileURL(require.resolve("tsx")).href,
       path.resolve("scripts/professor-demo.ts"), "--check-mail"], {
-      cwd, encoding: "utf8", env: { NODE_ENV: "test", PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, RESEND_API_KEY: key, RECOVERY_EMAIL_FROM: from,
+      cwd, encoding: "utf8", env: { TMPDIR: cwd, NODE_ENV: "test", PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, RESEND_API_KEY: key, RECOVERY_EMAIL_FROM: from,
         RECOVERY_EMAIL_MODE: "professor-resend" },
     });
     const message = run.stdout + run.stderr;
