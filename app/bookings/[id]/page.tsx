@@ -6,6 +6,8 @@ import {
   returnPhase,
 } from "@/lib/rental-custody";
 import { LocaleProvider } from "@/components/i18n/locale";
+import { message } from "@/lib/i18n/core";
+import { pickupDecline, pickupDeclineAvailable } from "@/lib/meetup/pickup-decline";
 import { readLocale } from "@/lib/i18n/server";
 import { readAppearance } from "@/lib/heritage/appearance";
 import { agreementEnabled } from "@/lib/rental-documentation/service";
@@ -219,11 +221,14 @@ export default async function BookingPage({
     notFound();
   }
 
-  const [custody, billing, attendance, trust] = await Promise.all([
+  const [custody, billing, attendance, trust, locale, declined, declineAvailable] = await Promise.all([
     rentalCustody(prisma, booking.id),
     rentalBilling(booking.id),
     bookingHandoffs(booking.id),
     booking.status === "COMPLETED" || booking.disputes.length ? bookingTrust(booking.id) : null,
+    readLocale(),
+    booking.status === "CANCELLED" ? pickupDecline(booking.id, currentUser.id) : null,
+    booking.status === "HANDOFF_PENDING" && booking.meetup ? pickupDeclineAvailable() : false,
   ]);
   const physicalStage = ["PENDING", "CONFIRMED", "HANDOFF_PENDING"].includes(
     booking.status,
@@ -236,7 +241,15 @@ export default async function BookingPage({
   const chat = openDispute < 0 && attendance.some(h => h.stage === "RETURN" && h.returnOutstanding)
     ? await returnChat(booking, currentUser.id)
     : null;
+  const inspectingPickup = !ownerView && booking.status === "HANDOFF_PENDING" && custody.prepared &&
+    !custody.ambiguous && !booking.return && !booking.handoff?.confirmedAt;
+  const canDecline = declineAvailable && openDispute < 0 && !custody.openCase && !custody.ambiguous &&
+    custody.prepared && !custody.pickupAt && !booking.return &&
+    !booking.handoff?.confirmedAt && booking.handoff?.performedBy === booking.ownerId &&
+    booking.evidencePhotos.some(photo => photo.stage === "HANDOFF_OWNER" &&
+      photo.uploaderId === booking.ownerId && photo.preparationRole === "CAMERA");
   const taskTitle = (() => {
+    if (declined) return message(locale, "pickup.declined");
     if (physicalStage === "RETURN_PENDING")
       return ownerView
         ? "Receive the returned item"
@@ -253,7 +266,7 @@ export default async function BookingPage({
           ? "Get your item ready"
           : `${booking.owner.name} is preparing your pickup`;
       case "HANDOFF_PENDING":
-        return "Meet for pickup";
+        return message(locale, "pickup.title");
       case "INSPECTION":
         return booking.return?.inspectedAt
           ? "Review the recorded inspection"
@@ -266,6 +279,34 @@ export default async function BookingPage({
         return "Rental record";
     }
   })();
+  const ownerEvidence = (
+    <RentalEvidence
+      bookingId={booking.id}
+      title={
+        booking.handoff &&
+        booking.handoff.performedBy !== booking.ownerId
+          ? "Earlier handoff submission"
+          : message(locale, "pickup.owner")
+      }
+      actor={
+        booking.handoff?.performedBy === booking.renterId
+          ? booking.renter.name
+          : booking.owner.name
+      }
+      locale={locale}
+      stage="HANDOFF_OWNER"
+      photos={booking.evidencePhotos}
+      notes={booking.handoff?.conditionNotes ?? null}
+      checklist={booking.handoff?.checklist}
+      submittedAt={booking.handoff?.timestamp ?? null}
+      serialNumber={booking.handoff?.serialNumber}
+      confirmation={
+        booking.handoff?.ownerConditionConfirmed
+          ? message(locale, "pickup.ownerConfirmed")
+          : undefined
+      }
+    />
+  );
   return (
     <main className="min-h-screen bg-canvas text-ink">
       <SiteHeader />
@@ -306,7 +347,7 @@ export default async function BookingPage({
                   className="catalogue heritage documentation-agreement-surface"
                   data-theme={await readAppearance()}
                 >
-                  <LocaleProvider initialLocale={await readLocale()}>
+                  <LocaleProvider initialLocale={locale}>
                     <AgreedRentalDocumentation
                       key={bookingId}
                       bookingId={bookingId}
@@ -314,10 +355,24 @@ export default async function BookingPage({
                   </LocaleProvider>
                 </div>
               )}
-              <p data-custody-phase={physicalStage}>
+              {declined ? (
+                <div role="status" className="space-y-2 border-y border-line py-4" data-custody-phase="CANCELLED">
+                  <p>{message(locale, "pickup.closed")}</p>
+                  {booking.cancelledAt && <time dateTime={booking.cancelledAt.toISOString()} className="block text-sm text-muted">
+                    {formatRentalTime(booking.cancelledAt, locale === "zh-TW" ? locale : "en-US")}
+                  </time>}
+                  <p className="font-semibold text-brand">
+                    {message(locale, Number(declined.released) > 0 ? "pickup.released" : "pickup.zero",
+                      { amount: formatCredits(declined.released, locale) })}
+                  </p>
+                  {declined.reason && <Disclosure title={message(locale, "pickup.private")}>
+                    <p className="whitespace-pre-wrap [overflow-wrap:anywhere]" dir="auto">{declined.reason}</p>
+                  </Disclosure>}
+                </div>
+              ) : <p data-custody-phase={physicalStage}>
                 {custodyDescription(custody)}
                 {custody.openCase && " · Dispute open"}
-              </p>
+              </p>}
               {trust?.bonus && (
                 <div className="rounded-2xl bg-wash p-4 text-sm">
                   <h2 className="font-semibold">Trust points</h2>
@@ -369,7 +424,10 @@ export default async function BookingPage({
                   )}
                 </TrustHandoff>
               ))}
-              <BookingActions
+              {!declined && <BookingActions
+                locale={locale}
+                canDecline={canDecline}
+                ownerEvidence={inspectingPickup ? <div id="condition-records">{ownerEvidence}</div> : null}
                 acceptanceDeposit={billing?.state === "REQUESTED" ? billing.deposit : undefined}
                 physicalStage={physicalStage}
                 documentationPilot={agreementEnabled()}
@@ -383,7 +441,7 @@ export default async function BookingPage({
                 handoffPerformerId={booking.handoff?.performedBy}
                 hasDispute={booking.dispute?.status === "OPEN"}
                 inspectionRecorded={Boolean(booking.return?.inspectedAt)}
-              />
+              />}
             </section>
             <ContextPanel title="Rental details">
               <a href="#condition-records" className="text-brand underline">
@@ -394,11 +452,7 @@ export default async function BookingPage({
                   <Link href="/account/wallet" prefetch={false} className="text-brand underline">
                     View my wallet
                   </Link>
-                  <RentalCharges
-                    bill={billing}
-                    owner={ownerView}
-                    detailed
-                  />
+                  {!declined && <RentalCharges bill={billing} owner={ownerView} detailed />}
                 </div>
               )}
               <div className="booking-facts">
@@ -419,7 +473,7 @@ export default async function BookingPage({
                       </span>
                     </p>
                   </div>
-                  {!billing && (
+                  {!billing && !declined && (
                     <>
                       <div>
                         <p className="font-medium text-ink">Rental fee</p>
@@ -464,7 +518,7 @@ export default async function BookingPage({
               </div>
             </ContextPanel>
           </div>
-          {booking.cancelledAt ? (
+          {booking.cancelledAt && !declined ? (
             <p className="mt-6 text-sm">
               Cancelled by{" "}
               {booking.cancelledBy === booking.ownerId ? "owner" : "borrower"}{" "}
@@ -472,8 +526,9 @@ export default async function BookingPage({
             </p>
           ) : null}
           <section
+            hidden={inspectingPickup}
             className="mt-8 space-y-4 border-t border-line pt-6"
-            id="condition-records"
+            id={inspectingPickup ? undefined : "condition-records"}
           >
             <h2 className="text-lg font-semibold">
               Handoff and return condition records
@@ -485,31 +540,7 @@ export default async function BookingPage({
                   No condition evidence has been submitted.
                 </p>
               )}
-            <RentalEvidence
-              bookingId={booking.id}
-              title={
-                booking.handoff &&
-                booking.handoff.performedBy !== booking.ownerId
-                  ? "Earlier handoff submission"
-                  : "Owner handoff"
-              }
-              actor={
-                booking.handoff?.performedBy === booking.renterId
-                  ? booking.renter.name
-                  : booking.owner.name
-              }
-              stage="HANDOFF_OWNER"
-              photos={booking.evidencePhotos}
-              notes={booking.handoff?.conditionNotes ?? null}
-              checklist={booking.handoff?.checklist}
-              submittedAt={booking.handoff?.timestamp ?? null}
-              serialNumber={booking.handoff?.serialNumber}
-              confirmation={
-                booking.handoff?.ownerConditionConfirmed
-                  ? "Owner condition confirmation recorded."
-                  : undefined
-              }
-            />
+            {!inspectingPickup && ownerEvidence}
             <RentalEvidence
               bookingId={booking.id}
               title={

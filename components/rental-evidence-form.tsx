@@ -1,9 +1,13 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
+import { message, type Locale } from "@/lib/i18n/core";
 import { PreparationCamera } from "./preparation-camera";
 import { checklistItems, checklistAnswers } from "@/lib/rental-checklist";
 
 type Props = {
+  locale?: Locale;
+  canDecline?: boolean;
+  declineReady?: boolean;
   bookingId: number;
   actorId?: number;
   meetupChallengeId?: string | null;
@@ -14,6 +18,9 @@ type Props = {
   ownerPreparation?: boolean;
 };
 export function RentalEvidenceForm({
+  locale = "en",
+  canDecline = false,
+  declineReady = false,
   bookingId,
   action,
   title,
@@ -23,6 +30,7 @@ export function RentalEvidenceForm({
   meetupChallengeId,
   requirePhysicalReceipt = false,
 }: Props) {
+  const pickup = action === "handoff" && !ownerPreparation;
   const notesId = useId();
   const [physicalReceipt, setPhysicalReceipt] = useState(false);
   const draftKey = `hustlen:condition-draft:${bookingId}:${action}:${actorId ?? "participant"}`;
@@ -67,18 +75,45 @@ export function RentalEvidenceForm({
       } catch {}
     }
   }, [draftKey, notes, serial, checklist]);
+  async function decline() {
+    if (!pickup || !canDecline || !declineReady || busy || !window.confirm(message(locale, "pickup.declineConfirm"))) return;
+    setError("");
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/bookings/${bookingId}/meetup/decline`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(notes.trim() && { reason: notes.trim() }),
+          ...(meetupChallengeId && { challengeId: meetupChallengeId }),
+        }),
+        signal: AbortSignal.timeout(30_000),
+        redirect: "error",
+      });
+      if (!response.ok || (await response.json()).status !== "CANCELLED") throw new Error();
+      try {
+        sessionStorage.removeItem(draftKey);
+      } catch {}
+      onSaved("");
+    } catch {
+      setError(message(locale, "pickup.declineError"));
+      setBusy(false);
+    }
+  }
+
   return (
     <form
       className="space-y-4 rounded-2xl border border-line p-4"
       onSubmit={async (event) => {
         event.preventDefault();
+        if (busy) return;
         if (ownerPreparation && !cameraFiles.length) {
           setError("Take at least one preparation photo before submitting.");
           return;
         }
         if (
           !window.confirm(
-            `${title}? This condition record will be saved permanently.`,
+            pickup ? message(locale, "pickup.acceptConfirm") : `${title}? This condition record will be saved permanently.`,
           )
         )
           return;
@@ -125,7 +160,7 @@ export function RentalEvidenceForm({
               ? "Inspection concern saved. The booking remains under inspection; open a dispute for administrative review."
               : ownerPreparation
                 ? "Owner condition evidence saved. Physical handoff and receipt are not confirmed."
-                : "Condition evidence and confirmation saved.",
+                : message(locale, "pickup.accepted"),
           );
         } catch (error) {
           setError(
@@ -142,26 +177,12 @@ export function RentalEvidenceForm({
           ? "Photograph the item now, then record its condition for the renter."
           : action === "inspection"
             ? "Compare the item with the saved handoff photos before recording your decision."
-            : "Review the saved condition photos and record what you see."}
+            : pickup ? message(locale, "pickup.inspect") : "Review the saved condition photos and record what you see."}
       </p>
-      {requirePhysicalReceipt && (
-        <>
-          <p>
-            Verify the pickup QR first. Your own checklist and acknowledgement
-            are still required.
-          </p>
-          <label className="flex gap-2">
-            <input
-              type="checkbox"
-              checked={physicalReceipt}
-              onChange={(e) => setPhysicalReceipt(e.target.checked)}
-            />
-            I have physically received the equipment after inspecting it.
-          </label>
-        </>
-      )}
+      {canDecline && <p className="text-sm">{message(locale, "pickup.declineInfo")}</p>}
+      {requirePhysicalReceipt && <p>{message(locale, "pickup.receipt")}</p>}
       <fieldset disabled={busy} className="space-y-3">
-        <legend className="sr-only">Condition checklist</legend>
+        <legend className="sr-only">{message(locale, "pickup.checklist")}</legend>
         {ownerPreparation ? (
           <>
             <PreparationCamera
@@ -219,7 +240,7 @@ export function RentalEvidenceForm({
           </>
         ) : (
           <label className="grid gap-1 text-sm">
-            Condition photos (optional)
+            {message(locale, "pickup.photos")}
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp"
@@ -229,17 +250,16 @@ export function RentalEvidenceForm({
               }
             />
             <span className="text-muted">
-              Up to 8 still photos, 5 MB each, 20 MB total. JPEG, PNG or WebP;
-              maximum 4096 × 4096 pixels.
+              {message(locale, "pickup.limits")}
             </span>
           </label>
         )}
-        {Object.entries(checklistItems).map(([key, label]) => (
+        {(Object.keys(checklistItems) as (keyof typeof checklistItems)[]).map((key) => (
           <label
             key={key}
             className="grid gap-1 text-sm sm:grid-cols-2 sm:items-center"
           >
-            <span>{label}</span>
+            <span>{locale === "en" ? checklistItems[key] : message(locale, `pickup.${key}`)}</span>
             <select
               required
               value={checklist[key] ?? ""}
@@ -251,17 +271,17 @@ export function RentalEvidenceForm({
               }
               className="rounded-xl border p-2"
             >
-              <option value="">Select an answer</option>
+              <option value="">{message(locale, "pickup.select")}</option>
               {checklistAnswers.map((answer) => (
                 <option key={answer} value={answer}>
-                  {answer.replaceAll("_", " ")}
+                  {message(locale, `pickup.${answer}`)}
                 </option>
               ))}
             </select>
           </label>
         ))}
         <div className="grid gap-1 text-sm">
-          <label htmlFor={notesId}>Condition notes</label>
+          <label htmlFor={notesId}>{message(locale, "pickup.notes")}</label>
           <textarea
             id={notesId}
             value={notes}
@@ -269,7 +289,7 @@ export function RentalEvidenceForm({
             maxLength={2000}
             rows={3}
             className="rounded-xl border p-2"
-            placeholder="Describe visible damage, missing accessories or anything that could not be checked."
+            placeholder={message(locale, "pickup.placeholder")}
           />
         </div>
         {ownerPreparation ? (
@@ -300,6 +320,18 @@ export function RentalEvidenceForm({
             </select>
           </label>
         ) : null}
+        {requirePhysicalReceipt && (
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              required
+              checked={physicalReceipt}
+              onChange={(e) => setPhysicalReceipt(e.target.checked)}
+              className="mt-1"
+            />
+            {message(locale, "pickup.received")}
+          </label>
+        )}
         <label className="flex items-start gap-2 text-sm">
           <input
             type="checkbox"
@@ -315,7 +347,7 @@ export function RentalEvidenceForm({
                 ? "I have inspected the returned item and acknowledge this decision and condition record."
                 : ownerPreparation
                   ? "I have reviewed the item and acknowledge the recorded condition. This does not confirm physical handoff or receipt."
-                  : "I have reviewed the item and acknowledge the recorded condition and handoff."}
+                  : message(locale, "pickup.ack")}
           </span>
         </label>
       </fieldset>
@@ -324,19 +356,26 @@ export function RentalEvidenceForm({
           {error}
         </p>
       ) : null}
-      <button
-        disabled={
-          busy ||
-          !confirmed ||
-          (ownerPreparation && cameraFiles.length === 0) ||
-          (requirePhysicalReceipt &&
-            (!meetupChallengeId || !physicalReceipt)) ||
-          (action === "inspection" && !decision)
-        }
-        className="rounded-xl bg-action px-4 py-2 text-white disabled:opacity-50"
-      >
-        {busy ? "Saving evidence…" : title}
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="submit"
+          disabled={
+            busy ||
+            !confirmed ||
+            (ownerPreparation && cameraFiles.length === 0) ||
+            (requirePhysicalReceipt &&
+              (!meetupChallengeId || !physicalReceipt)) ||
+            (action === "inspection" && !decision)
+          }
+          className={pickup ? "action-primary" : "rounded-xl bg-action px-4 py-2 text-white disabled:opacity-50"}
+        >
+          {busy ? message(locale, "pickup.saving") : pickup ? message(locale, "pickup.accept") : title}
+        </button>
+        {pickup && canDecline && (
+          <button type="button" className="action-secondary" disabled={busy || !declineReady}
+            onClick={decline}>{message(locale, "pickup.decline")}</button>
+        )}
+      </div>
     </form>
   );
 }

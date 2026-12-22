@@ -1,6 +1,7 @@
 "use client";
 import { Disclosure } from "./contextual-ui";
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { message as translate, type Locale } from "@/lib/i18n/core";
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { MeetupVerification } from "@/components/meetup-verification";
 import { RentalEvidenceForm } from "@/components/rental-evidence-form";
@@ -11,6 +12,9 @@ const clientReady = () => true;
 const serverNotReady = () => false;
 
 type BookingActionsProps = {
+  locale?: Locale;
+  canDecline?: boolean;
+  ownerEvidence?: ReactNode;
   acceptanceDeposit?: string;
   documentationPilot?: boolean;
   meetupRequired?: boolean;
@@ -26,6 +30,9 @@ type BookingActionsProps = {
   inspectionRecorded?: boolean;
 };
 export function BookingActions({
+  locale = "en",
+  canDecline = false,
+  ownerEvidence,
   acceptanceDeposit,
   documentationPilot = false,
   meetupRequired = false,
@@ -47,7 +54,7 @@ export function BookingActions({
   const router = useRouter();
   const [meetupEnabled, setMeetupEnabled] = useState(meetupRequired),
     [meetupProof, setMeetupProof] = useState<string | null>(null);
-  const [evidenceReady, setEvidenceReady] = useState(!automaticMeetup);
+  const [evidenceReady, setEvidenceReady] = useState(!automaticMeetup && status !== "HANDOFF_PENDING");
   const onMeetup = useCallback(
     (enabled: boolean, proof: string | null, ready = false) => {
       setMeetupEnabled(enabled);
@@ -212,12 +219,16 @@ export function BookingActions({
           onState={onMeetup}
           required={meetupRequired}
         />
+        {ownerEvidence}
         {status === "HANDOFF_PENDING" && isBorrower ? (
           <RentalEvidenceForm
+            locale={locale}
+            canDecline={canDecline}
+            declineReady={meetupEnabled && (!!meetupProof || evidenceReady)}
             bookingId={bookingId}
             actorId={currentUserId}
             action="handoff"
-            title="Confirm receipt as borrower"
+            title={translate(locale, "pickup.form")}
             meetupChallengeId={meetupEnabled ? meetupProof : undefined}
             requirePhysicalReceipt={meetupEnabled}
             onSaved={saved}
@@ -225,8 +236,7 @@ export function BookingActions({
         ) : null}
         {status === "HANDOFF_PENDING" && isOwner ? (
           <p className="text-sm">
-            Owner handoff saved. Waiting for the borrower to review and confirm
-            receipt.
+            {canDecline ? translate(locale, "pickup.waiting") : "Owner handoff saved. Waiting for the borrower to review and confirm receipt."}
           </p>
         ) : null}
         {physicalStage === "IN_USE" && isBorrower ? (

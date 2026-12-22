@@ -302,7 +302,9 @@ test(
         const form = page.locator("form").filter({
           has: page.getByRole("heading", { name: title, exact: true }),
         });
-        const button = form.getByRole("button", { name: title, exact: true });
+        const button = form.getByRole("button", {
+          name: title === "Confirm receipt as borrower" ? "Accept item" : title, exact: true,
+        });
         await expect(button).toBeDisabled();
         for (const [key, label] of Object.entries(checklistItems))
           await form
@@ -332,6 +334,10 @@ test(
         const submitted = page.waitForResponse(response => new URL(response.url()).pathname === `/api/bookings/${id}/${action}` && response.request().method() === "POST");
         await button.click();
         assert.equal((await submitted).status(),200);
+        // The POST confirms persistence. BookingActions then refreshes the
+        // server component that removes this form. Observe that navigation
+        // before checking the resulting UI, just as we do when reopening.
+        await navigation.settle(page);
         await expect(form).toHaveCount(0);
       };
       await t.test(
@@ -611,7 +617,14 @@ test(
           await owner
             .getByLabel("Concern details", { exact: true })
             .fill("The supplied accessory was not returned.");
-          await owner.getByRole("button", { name: "Submit dispute" }).click();
+          const [submittedDispute] = await Promise.all([
+            owner.waitForResponse(response =>
+              response.request().method() === "POST" &&
+              response.url() === `${base}/api/bookings/${id}/dispute`),
+            owner.getByRole("button", { name: "Submit dispute" }).click(),
+          ]);
+          assert.equal(submittedDispute.status(), 201);
+          await navigation.settle(owner);
           await expect(
             owner.getByText("DISPUTED", { exact: true }),
           ).toBeVisible();
@@ -643,6 +656,57 @@ test(
           assert.equal((await pool.query('SELECT status FROM "Booking" WHERE id=$1', [id])).rows[0].status, "ADMIN_CLOSED");
         },
       );
+      await t.test("renter can inspect then decline after scanning without receipt, reason or damage proof", async () => {
+        const created = await borrower.request.post(`${base}/api/bookings`, { data: {
+          listingId: listingIds[0], meetingStationId: stationId,
+          startAt: "2041-01-01T10:00+08:00", endAt: "2041-01-02T10:00+08:00",
+        } });
+        assert.equal(created.status(), 201);
+        const id: number = (await created.json()).booking.id;
+        const url = `${base}/bookings/${id}`;
+        assert.equal((await owner.request.patch(`${base}/api/bookings/${id}`, { data: { action: "accept" } })).status(), 200);
+        await owner.goto(url);
+        await navigation.settle(owner);
+        await evidenceForm(owner, "Submit owner handoff", "Tent seams checked before leaving.");
+        const proof = await browserMeetupFixture(base, owner.context(), borrower.context());
+        await proof.arrivals(id, "PICKUP");
+        await proof.scanPayload(id, "PICKUP");
+        await borrower.goto(url);
+        await navigation.settle(borrower);
+        await expect(borrower.getByRole("button", { name: "Decline item", exact: true })).toBeEnabled();
+        await expect(borrower.getByRole("button", { name: "Accept item", exact: true })).toBeDisabled();
+        await expect(borrower.getByText("Tent seams checked before leaving.", {exact:true}).first()).toBeVisible();
+        await expect(borrower.getByRole("link", { name: /Required camera photo/ }).first()).toBeVisible();
+        const viewport = borrower.viewportSize()!;
+        await borrower.setViewportSize({width:390,height:844});
+        await borrowerContext.addCookies([{ name: "hustlen_locale", value: "zh-TW", url: base }]);
+        try {
+          await borrower.reload();
+          await navigation.settle(borrower);
+          const decline = borrower.getByRole("button", { name: "拒收物品", exact: true });
+          await expect(decline).toBeEnabled();
+          await expect(borrower.getByRole("button", { name: "接受物品", exact: true })).toBeDisabled();
+          assert.ok(await borrower.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+          const submitted = borrower.waitForResponse(r => new URL(r.url()).pathname === `/api/bookings/${id}/meetup/decline`);
+          await decline.click();
+          assert.equal((await submitted).status(), 200);
+          await expect(borrower.getByRole("heading", { name: "已拒收物品", exact: true })).toBeVisible();
+          await expect(borrower.getByText("未保留押金 · 已解除 0.00 點", { exact: true })).toBeVisible();
+          await expect(borrower.getByText(/Estimated rental fee/)).toHaveCount(0);
+          await expect(decline).toHaveCount(0);
+        } finally {
+          await borrowerContext.clearCookies({ name: "hustlen_locale" });
+          await borrower.setViewportSize(viewport);
+        }
+        for (const participant of [owner, borrower]) {
+          await participant.goto(url);
+          await expect(participant.getByRole("heading", { name: "Pickup declined", exact: true })).toBeVisible();
+          await expect(participant.getByText("No deposit was held · 0.00 credits released", { exact: true })).toBeVisible();
+          await expect(participant.getByText(/Estimated rental fee/)).toHaveCount(0);
+          await expect(participant.getByRole("button", { name: "Accept item", exact: true })).toHaveCount(0);
+        }
+        await reopen(id, "CANCELLED");
+      });
       await t.test("dashboard rejection/cancellation refresh history, inactive privacy and locale survive navigation", async () => {
         const listing = listingIds[0];
         const terms = { listingId: listing, meetingStationId: stationId, startAt: "2044-01-01T10:00+08:00", endAt: "2044-01-02T10:00+08:00" };

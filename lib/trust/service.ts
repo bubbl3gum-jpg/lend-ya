@@ -6,7 +6,7 @@ import { currentSessionToken, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { stagingOrigin } from "@/lib/staging-config";
 import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
-import { countTrustReviews } from "./ledger";
+import { attendanceQueue, countTrustReviews, databaseNow, returnDelay, returnReviewSource } from "./ledger";
 import { recoveryWindow, scoreHistory, type MemberHandoff, type TrustRow, type TrustChange, type TrustSummary } from "./policy";
 
 export const trustEnabled = cache(async () =>
@@ -80,10 +80,16 @@ async function handoffs(ids: number[], withEstimate = false) {
   if (!ids.length || !(await trustEnabled())) return [];
   const user = await getCurrentUser();
   if (user?.role !== "USER") return [];
+  const reviewSource = await returnReviewSource(prisma);
   // Only the viewing participant's statement and individual outcome leave the database.
-  const rows = await prisma.$queryRaw<(Dated<MemberHandoff, "asOf" | "dueAt"> & { confirmedAt: Date | null })[]>`
+  const rows = await prisma.$queryRaw<(Dated<MemberHandoff, "asOf" | "dueAt"> & { confirmedAt: Date | null; reviewDeadline: Date | null })[]>`
     SELECT b.id AS "bookingId", h.stage,
-      CASE WHEN h.stage='PICKUP' THEN b."startAt" ELSE b."endAt" END AS "dueAt",
+      CASE WHEN h.stage='PICKUP' THEN b."startAt" ELSE COALESCE(rr.due_at,b."endAt") END AS "dueAt",
+      CASE WHEN h.stage='RETURN' THEN COALESCE(rr.review_at,b."endAt" + ${returnDelay}) END AS "reviewDeadline",
+      CASE WHEN rr.due_at <= ${databaseNow} THEN json_build_object(
+        'revision',rr.revision,'agreed',rr.agreed,
+        'mine',CASE WHEN b."ownerId"=${user.id} THEN rr.owner_finding ELSE rr.renter_finding END
+      ) END AS "returnReview",
       statement_timestamp() AS "asOf", n.note,
       (h.stage='RETURN' AND h.active) AS "returnOutstanding",
       h.disputed AS "disputeOpen",
@@ -111,13 +117,16 @@ async function handoffs(ids: number[], withEstimate = false) {
       FROM manual_panel.attendance_schedule s FULL JOIN manual_panel.attendance_decision d
         USING (booking_id,stage)
     ) h ON h.booking_id=b.id
+    LEFT JOIN ${reviewSource} rr ON rr.booking_id=b.id AND h.stage='RETURN' AND h.active
+      AND h.action IS NULL AND NOT h.disputed
     LEFT JOIN manual_panel.return_plan plan ON plan.booking_id=b.id AND h.stage='RETURN'
       AND h.action IN ('OWNER','RENTER')
     LEFT JOIN manual_panel.attendance_action n ON n.booking_id=b.id AND n.stage=h.stage
       AND n.action='NOTE' AND n.actor_id=${user.id}
     WHERE b.id IN (${Prisma.join(ids)}) AND ${user.id} IN (b."ownerId", b."renterId")
     ORDER BY b.id, h.stage DESC`;
-  return rows.map(({ confirmedAt, ...row }) => ({
+  return rows.map(({ confirmedAt, reviewDeadline, ...row }) => ({
+    reviewAt: reviewDeadline?.toISOString(),
     ...row, ...recoveryWindow(confirmedAt), reschedule: displayPlan(row.reschedule),
     dueAt: row.dueAt.toISOString(), asOf: row.asOf.toISOString(),
   }));
@@ -129,10 +138,10 @@ export async function bookingHandoffs(bookingId: number) {
 
 export async function memberHandoffs(ids: number[]) {
   const byBooking = new Map<number, Omit<MemberHandoff, "note">[]>();
-  for (const { bookingId, stage, dueAt, asOf, decision, disputeOpen, returnOutstanding,
+  for (const { bookingId, stage, dueAt, reviewAt, asOf, decision, disputeOpen, returnOutstanding,
     returnMissedBy, reschedule, graceEndsAt, returnLimitAt } of await handoffs(ids)) {
     const rows = byBooking.get(bookingId) ?? [];
-    rows.push({ bookingId, stage, dueAt, asOf, decision, disputeOpen, returnOutstanding,
+    rows.push({ bookingId, stage, dueAt, reviewAt, asOf, decision, disputeOpen, returnOutstanding,
       returnMissedBy, reschedule, graceEndsAt, returnLimitAt });
     byBooking.set(bookingId, rows);
   }
@@ -151,8 +160,9 @@ export async function adminTrustQueue(page = 1) {
   if (!token || !(await trustEnabled())) throw new Error("Attendance review unavailable.");
   const size = 40;
   const offset = (page - 1) * size;
-  const rows = await prisma.$queryRaw<Dated<TrustRow & { asOf: string }, "asOf" | "dueAt" | "decidedAt" | "ownerCheckIn" | "renterCheckIn">[]>`
-    WITH eligible AS MATERIALIZED (SELECT * FROM manual_panel.attendance_queue), queue AS (
+  const queueSource = await attendanceQueue(prisma);
+  const rows = await prisma.$queryRaw<Dated<TrustRow & { asOf: string; reviewDeadline: string | null }, "asOf" | "reviewDeadline" | "dueAt" | "decidedAt" | "ownerCheckIn" | "renterCheckIn">[]>`
+    WITH eligible AS MATERIALIZED (${queueSource}), queue AS (
       (SELECT * FROM eligible WHERE outstanding
          ORDER BY due_at, booking_id LIMIT ${size + 1} OFFSET ${offset})
       UNION ALL
@@ -167,7 +177,11 @@ export async function adminTrustQueue(page = 1) {
         manual_panel.return_follow_up_status(${token}::text,${admin.id}::int,b.id)
       END AS "followUp",
       plan.details AS reschedule, q.outstanding AS "returnOutstanding", q.open_dispute_id AS "openDisputeId",
-      CASE WHEN q.stage='PICKUP' THEN b."startAt" ELSE b."endAt" END AS "dueAt",
+      COALESCE(q.due_at, CASE WHEN q.stage='PICKUP' THEN b."startAt" ELSE b."endAt" END) AS "dueAt",
+      q.review_at AS "reviewDeadline", q.owner_finding AS "ownerFinding", q.renter_finding AS "renterFinding",
+      CASE WHEN q.revision IS NOT NULL THEN json_build_object(
+        'revision', q.revision, 'mine', NULL::text, 'agreed', q.agreed
+      ) END AS "returnReview",
       o.name AS owner, r.name AS renter, q.action AS decision, q.note AS reason, q.recorded_at AS "decidedAt",
       onote.note AS "ownerNote", rnote.note AS "renterNote",
       (SELECT max("createdAt") FROM "MeetupCheckIn" WHERE "bookingId"=b.id AND purpose=q.stage AND "userId"=o.id) AS "ownerCheckIn",
@@ -182,7 +196,8 @@ export async function adminTrustQueue(page = 1) {
       AND rnote.action='NOTE' AND rnote.actor_id=r.id
     ORDER BY q.outstanding DESC, CASE WHEN q.outstanding THEN q.due_at END,
       q.recorded_at DESC NULLS FIRST, q.due_at, b.id, q.stage`;
-  const items = rows.map(row => ({
+  const items = rows.map(({reviewDeadline, ...row}) => ({
+    reviewAt: reviewDeadline?.toISOString(),
     ...row, asOf: row.asOf.toISOString(),
     reschedule: displayPlan(row.reschedule), followUp: displayFollowUp(row.followUp),
     ...recoveryWindow(row.stage === "RETURN" && row.decision === "RENTER" ? row.decidedAt : null),

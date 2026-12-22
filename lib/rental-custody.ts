@@ -48,5 +48,6 @@ export function custodyDescription(c: RentalCustody) {
   if (c.issued) return "Return verification in progress";
   if (c.submitted) return "Return submitted — physical receipt pending";
   if (c.pickupAt) return "Item held by renter — return outstanding";
+  if (c.status === "CANCELLED" && c.prepared) return "Pickup cancelled before receipt";
   return c.prepared ? "Pickup prepared — receipt pending" : "No confirmed pickup";
 }

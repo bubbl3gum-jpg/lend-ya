@@ -1,5 +1,6 @@
 import { logOperationalError } from "@/lib/operational-error";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, currentSessionToken } from "@/lib/auth";
+import { stagingOrigin } from "@/lib/staging-config";
 import { parsePathId } from "@/lib/api-validation";
 import { readJsonObject } from "@/lib/api-response";
 import { RentalError } from "@/lib/rental-errors";
@@ -13,6 +14,7 @@ import {
   issue,
   verify,
   receiveReturn,
+  declinePickup,
   assistance,
   temporaryLocation,
 } from "@/lib/meetup/service";
@@ -59,6 +61,14 @@ async function route(
         issue,
         verify,
         receipt: receiveReturn,
+        decline: async (bookingId, actorId, input) => {
+          const origin = stagingOrigin() ?? new URL(request.url).origin;
+          if (!stagingLocationRequest(request, origin))
+            throw new RentalError("Use the booking’s own address.", 403);
+          const token = await currentSessionToken();
+          if (!token) throw new RentalError("Sign in again.", 401);
+          return declinePickup(bookingId, actorId, input, token);
+        },
       };
       const handler = Object.hasOwn(handlers, operation)
         ? handlers[operation]

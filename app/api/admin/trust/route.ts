@@ -13,10 +13,11 @@ export async function POST(request: Request) {
       return recordReturnFollowUp(actor, id, body);
     const fields = ["bookingId", "stage", "decision", "reason"];
     if (decision === "OWNER" || decision === "RENTER") fields.push("review");
+    if (body.stage === "RETURN" && decision !== "REVERSE") fields.push("revision");
     if (typeof decision !== "string" ||
         !["OWNER", "RENTER", "DISMISS", "REVERSE"].includes(decision) ||
         Object.keys(body).some(key => !fields.includes(key)))
       throw new AdminInputError("Choose a booking and an attendance decision.");
-    return recordAttendance(actor, id, body.stage, decision, body.reason, body.review);
+    return recordAttendance(actor, id, body.stage, decision, body.reason, body.review, body.revision);
   });
 }

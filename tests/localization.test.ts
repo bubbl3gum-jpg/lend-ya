@@ -16,7 +16,7 @@ test("USD display retains zero, fractional and DECIMAL(12,2) maximum values in e
   }
 });
 test("exact locales, complete typed catalogues and matching interpolation contracts", () => {
-  assert.equal(Object.keys(en).length, 457);
+  assert.equal(Object.keys(en).length, 500);
   assert.equal(message("en", "install.link"), "Install Hustlen’");
   assert.equal(message("zh-TW", "install.link"), "安裝 Hustlen’");
   assert.equal(message("en", "install.iphone"), "Install on iPhone");
@@ -55,6 +55,17 @@ test("exact locales, complete typed catalogues and matching interpolation contra
     const placeholders = (s: string) =>
       [...s.matchAll(/\{([A-Za-z]+)\}/g)].map((m) => m[1]).sort();
     assert.deepEqual(placeholders(en[id]), placeholders(zhTW[id]), id);
+  }
+});
+test("pickup decisions and actual release are clear in each locale", () => {
+  for (const [locale, accept, decline, result, released] of [
+    ["en", "Accept item", "Decline item", "Pickup declined", "Deposit released · 450.00 credits"],
+    ["zh-TW", "接受物品", "拒收物品", "已拒收物品", "已解除押金保留 · 450.00 點"],
+  ] as const) {
+    assert.equal(message(locale, "pickup.accept"), accept);
+    assert.equal(message(locale, "pickup.decline"), decline);
+    assert.equal(message(locale, "pickup.declined"), result);
+    assert.equal(message(locale, "pickup.released", { amount: "450.00" }), released);
   }
 });
 test("wallet displays simulated credits and grants in both locales", () => {

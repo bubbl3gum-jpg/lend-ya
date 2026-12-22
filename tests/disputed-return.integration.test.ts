@@ -309,7 +309,7 @@ test("case-independent physical return", {timeout: 360000}, async t => {
       for(const box of await form.getByRole("checkbox").all()) await box.check();
       page.once("dialog",dialog=>dialog.accept());
       const [response]=await Promise.all([page.waitForResponse(r=>r.url().endsWith("/handoff")&&r.request().method()==="POST"),
-        form.getByRole("button",{name:"Confirm receipt as borrower"}).click()]);
+        form.getByRole("button",{name:"Accept item"}).click()]);
       assert.equal(response.status(),409);
       await expect(form.getByRole("alert")).toHaveText("Pickup unavailable: the item has outstanding or uncertain physical custody.");
       await page.close();
