@@ -1,3 +1,5 @@
+import { changeAppointment } from "@/lib/return-policy/service";
+import { prisma } from "@/lib/prisma";
 import { logOperationalError } from "@/lib/operational-error";
 import { getCurrentUser, currentSessionToken } from "@/lib/auth";
 import { stagingOrigin } from "@/lib/staging-config";
@@ -61,6 +63,14 @@ async function route(
         issue,
         verify,
         receipt: receiveReturn,
+        appointment: async (bookingId, actorId, input) => {
+          const origin = stagingOrigin() ?? new URL(request.url).origin;
+          if (!stagingLocationRequest(request, origin))
+            throw new RentalError("Use the booking’s own address.", 403);
+          const token = await currentSessionToken();
+          if (!token) throw new RentalError("Sign in again.", 401);
+          return changeAppointment(prisma, token, actorId, bookingId, input);
+        },
         decline: async (bookingId, actorId, input) => {
           const origin = stagingOrigin() ?? new URL(request.url).origin;
           if (!stagingLocationRequest(request, origin))

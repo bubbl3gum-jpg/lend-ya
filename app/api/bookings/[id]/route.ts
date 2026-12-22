@@ -1,3 +1,4 @@
+import { checkBorrowing } from "@/lib/return-policy/service";
 import {acceptDocumentation,documentationFailure} from "@/lib/rental-documentation/service";
 import { receiveReturn } from "@/lib/meetup/service";
 import { isSerializationConflict } from "@/lib/database-conflicts";
@@ -287,6 +288,7 @@ export async function PATCH(
       return apiError("Unsupported booking action.", 400);
     }
 
+    if (action === "accept") await checkBorrowing(prisma, booking.renterId);
     const checkDeposit = action === "accept" && await walletEnabled();
     const transition = await prisma.$transaction(async (transaction) => {
       // Coordinate inspection entry with handoff, return, inspection and disputes.

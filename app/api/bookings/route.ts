@@ -1,3 +1,4 @@
+import { checkBorrowing } from "@/lib/return-policy/service";
 import {RentalError} from "@/lib/rental-errors";
 import {activateNewBooking} from "@/lib/meetup/service";
 import {issueDocumentationReview,bindDocumentationRequest,documentationFailure} from "@/lib/rental-documentation/service";
@@ -161,6 +162,7 @@ export async function POST(request: Request): Promise<Response> {
     const policy = resolveBookingPolicy(process.env);
     const invalid = bookingPolicyError(startAt, endAt, body.notes, policy, Date.now());
     if (invalid) return apiError(invalid, 400);
+    if (body.quote !== true) await checkBorrowing(prisma, currentUser.id);
     const estimateCredits = body.quote === true && await walletEnabled();
     return await prisma.$transaction(
       async (transaction) => {

@@ -1,4 +1,5 @@
 import "server-only";
+import { checkAppointment, participantPolicy, schedule } from "../return-policy/service";
 import { recordPickupDecline } from "./decline-ledger";
 import { pickupDeclineAvailable } from "./pickup-decline";
 import { rentalCustody, returnPhase } from "../rental-custody";
@@ -247,13 +248,16 @@ async function locked(tx: Tx, id: number, userId: number) {
   return b;
 }
 type RecordBooking = Awaited<ReturnType<typeof locked>>;
-async function eligible(tx: Tx, b: RecordBooking, p: Purpose) {
+async function eligible(tx: Tx, b: RecordBooking, p: Purpose, arrival?: Record<string, unknown>) {
   if (!b.meetup) throw new RentalError("This booking has no enrolled meetup verification workflow.");
   if (p === "PICKUP") {
     if (!b.disputes.length && ["CONFIRMED", "HANDOFF_PENDING"].includes(b.status)) return b.status;
   } else {
     const phase = returnPhase(await rentalCustody(tx, b.id));
-    if (phase) return phase;
+    if (phase) {
+      checkAppointment(await schedule(tx, b.id), arrival);
+      return phase;
+    }
   }
   throw new RentalError("This rental stage is not eligible for meetup verification. Use the dispute or Customer Service workflow.");
 }
@@ -294,12 +298,15 @@ async function latestChecks(
   b: Pick<Booking, "id" | "ownerId" | "renterId">,
   p: Purpose,
 ) {
+  // Superseded check-ins and fallbacks remain evidence, never current proof.
+  const after = p === "RETURN" ? (await schedule(tx, b.id))?.after_check_id : 0;
+  const current = after ? { id: { gt: after } } : {};
   const owner = await tx.meetupCheckIn.findFirst({
-    where: { bookingId: b.id, userId: b.ownerId, purpose: p },
+    where: { bookingId: b.id, userId: b.ownerId, purpose: p, ...current },
     orderBy: { id: "desc" },
   });
   const borrower = await tx.meetupCheckIn.findFirst({
-    where: { bookingId: b.id, userId: b.renterId, purpose: p },
+    where: { bookingId: b.id, userId: b.renterId, purpose: p, ...current },
     orderBy: { id: "desc" },
   });
   return { owner, borrower };
@@ -393,6 +400,7 @@ export async function checkIn(
     "longitude",
     "accuracy",
     "timestamp",
+    "appointmentRevision",
     "reason",
   ]);
   const p = purpose(body.purpose),
@@ -405,12 +413,13 @@ export async function checkIn(
       longitude: body.longitude,
       accuracy: body.accuracy,
       timestamp: body.timestamp,
+      appointmentRevision: body.appointmentRevision,
       reason: body.reason,
     }),
   );
   return prisma.$transaction(async (tx) => {
     const b = await locked(tx, id, userId);
-    await eligible(tx, b, p);
+    await eligible(tx, b, p, body);
     const centre = await testCentre(tx, b, p);
     const old = await tx.meetupCheckIn.findUnique({
       where: {
@@ -547,7 +556,7 @@ export async function acknowledgeFallback(
   userId: number,
   body: Record<string, unknown>,
 ) {
-  fields(body, ["purpose", "reason", "acknowledged"]);
+  fields(body, ["purpose", "reason", "acknowledged", "appointmentRevision"]);
   const p = purpose(body.purpose);
   if (
     body.acknowledged !== true ||
@@ -563,7 +572,7 @@ export async function acknowledgeFallback(
   const reason = body.reason.trim();
   return prisma.$transaction(async (tx) => {
     const b = await locked(tx, id, userId);
-    await eligible(tx, b, p);
+    await eligible(tx, b, p, body);
     if (currentTestCentre(id))
       throw new RentalError(
         "Fallback cannot replace simulated-location checks.",
@@ -998,6 +1007,9 @@ export async function status(id: number, userId: number) {
     let readyForEvidence=false;
     let blockedReason="";
     const custody = await rentalCustody(tx, id);
+    const returnPolicy = p === "RETURN" && custody.pickupAt
+      ? participantPolicy(await schedule(tx, id, true), userId, !!returnPhase(custody), custody.receivedAt, custody.pickupAt)
+      : null;
     const physicalStage = p === "PICKUP" ? b.status : returnPhase(custody) ?? (custody.receivedAt ? "RECEIVED" : "UNAVAILABLE");
     if (physicalStage === "HANDOFF_PENDING" || (automatic && ["CONFIRMED", "IN_USE"].includes(physicalStage))) {
       try { await arrivals(tx,b,p); readyForEvidence=true; }
@@ -1005,6 +1017,7 @@ export async function status(id: number, userId: number) {
     }
     return {
       enabled: true,
+      ...(returnPolicy && { returnPolicy }),
       automatic,
       manualCodeAllowed: !automatic,
       readyForEvidence,

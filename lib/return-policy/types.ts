@@ -1,0 +1,20 @@
+export type ReturnPolicy = {
+  now: string;
+  originalDueAt: string;
+  dueAt: string;
+  graceEndsAt: string;
+  renterAt: string | null;
+  ownerAt: string | null;
+  renterPresent: boolean;
+  ownerPresent: boolean;
+  revision: number;
+  proposal: { at: string; mine: boolean } | null;
+  reported: boolean;
+  incident: "OWNER_SILENCE" | "RENTER_SILENCE" | "NEITHER" | null;
+  reportAvailable?: boolean;
+  resolved: boolean;
+  received: boolean;
+  canCheckIn: boolean;
+  canArrange: boolean;
+  extraSeconds: number;
+};
