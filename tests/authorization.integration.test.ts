@@ -358,6 +358,14 @@ test(
                   : [],
             );
           }
+          // These endpoints deliberately hide themselves before checking a
+          // session when the feature is disabled. The signup-photos suite
+          // separately exercises 401, 403 and audited Admin access when enabled.
+          const disabled = new Set([
+            "app/api/admin/locations/lab/[operation]/route.ts",
+            "app/api/admin/ai-case-brief/route.ts",
+            "app/api/admin/users/[id]/signup-photos/route.ts",
+          ]);
           for (const file of routes("app/api/admin")) {
             const url =
               "/" +
@@ -388,7 +396,7 @@ test(
                 );
                 assert.equal(
                   response.status,
-                  ["app/api/admin/locations/lab/[operation]/route.ts", "app/api/admin/ai-case-brief/route.ts"].includes(file) ? 404 : actor ? 403 : 401,
+                  disabled.has(file) ? 404 : actor ? 403 : 401,
                   `${method} ${url} / ${actor?.role ?? "ordinary/anonymous"}`,
                 );
                 assert.ok(
@@ -396,6 +404,14 @@ test(
                 );
               }
           }
+          const photos = await api(
+            `/api/admin/users/${actors[0].id}/signup-photos`,
+            legacyAdmin.cookie,
+            "POST",
+            { viewerId: legacyAdmin.id },
+          );
+          assert.equal(photos.status, 404);
+          assert.equal(photos.headers.get("cache-control"), "private, no-store");
           assert.equal(
             (await api("/api/admin/overview", legacyAdmin.cookie)).status,
             200,
