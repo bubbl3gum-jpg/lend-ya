@@ -1,3 +1,4 @@
+import { signupContactConfig, signupContactsRequired, verifiedSignupContacts } from "@/lib/identity/signup-contacts";
 import { startPhotoOnboarding } from "@/lib/identity/professor-onboarding";
 import { photoOnboardingOrigin, photoRequestAllowed } from "@/lib/identity/portrait-workspace";
 import { matchedPhotos, photoForm } from "@/lib/identity/signup-photo-upload";
@@ -38,11 +39,12 @@ const safeUserSelect = {
 async function register(request: Request): Promise<Response> {
   let body: Record<string, unknown>;
   let form: FormData | null = null;
-  if (registrationPhotosRequired()) {
+  const contacts = signupContactsRequired();
+  if (registrationPhotosRequired() || contacts) {
     const origin = photoOnboardingOrigin();
     if (!origin || !signupPhotoStorageEnabled()) return apiError("Photo signup is unavailable. Try again later.", 503);
     if (!photoRequestAllowed(request, origin, true)) return apiError("Use the signup camera on this site.", 403);
-    form = await photoForm(request, "registration");
+    form = await photoForm(request, contacts ? "registration-with-contacts" : "registration");
     if (!form || form.get("consent") !== registrationConsentVersion)
       return apiError("Agree to save your ID photo and selfie before signing up.", 400);
     body = { name: form.get("name"), email: form.get("email"), password: form.get("password") };
@@ -63,6 +65,11 @@ async function register(request: Request): Promise<Response> {
       400,
     );
   }
+
+  const config = contacts ? await signupContactConfig(prisma) : null;
+  if (contacts && !config) return apiError("Contact verification unavailable.", 503);
+  const saveContacts = config && verifiedSignupContacts(config, email, form?.get("phone"), form?.get("contactProof"));
+  if (contacts && !saveContacts) return apiError("Verify both contact details again.", 403);
 
   const limited = await authenticationLimit("register", email);
   if (limited) return limited;
@@ -95,6 +102,7 @@ async function register(request: Request): Promise<Response> {
 
       await startPhotoOnboarding(transaction, createdUser.id);
       if (photos) await completePhotoRegistration(transaction, createdUser.id, photos);
+      if (saveContacts) await saveContacts(transaction, createdUser.id);
       await persistSession(createdUser.id, credential, transaction);
       request.signal.throwIfAborted();
       return createdUser;

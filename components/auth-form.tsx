@@ -15,10 +15,11 @@ const serverNotReady = () => false;
 
 type AuthFormProps = {
   mode: "login" | "register";
+  contacts?: "off" | "required" | "unavailable";
   photos?: "off" | "required" | "unavailable";
 };
 
-export function AuthForm({ mode, photos = "off" }: AuthFormProps) {
+export function AuthForm({ mode, photos = "off", contacts = "off" }: AuthFormProps) {
   const { locale, t } = useLocale();
   const zh = locale === "zh-TW";
   const requiresPhotos = mode === "register" && photos !== "off";
@@ -33,6 +34,15 @@ export function AuthForm({ mode, photos = "off" }: AuthFormProps) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [camera, setCamera] = useState(false);
+  const [phone, setPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [contact, setContact] = useState<{ stage: "start" | "email" | "sms" | "complete"; proof?: string }>({ stage: "start" });
+  const showContacts = mode === "register" && contacts === "required";
+  const contactAction = showContacts && contact.stage !== "complete";
+  const editing = !showContacts || (contact.stage === "start" && !loading);
+  const codeLabel = contact.stage === "email"
+    ? (zh ? "電子郵件驗證碼" : "Email code")
+    : (zh ? "簡訊驗證碼" : "SMS code");
   if (camera) {
     return <div className="signup-camera min-w-0">
       <FaceComparison registration={{
@@ -42,6 +52,10 @@ export function AuthForm({ mode, photos = "off" }: AuthFormProps) {
           body.set("name", name);
           body.set("email", email);
           body.set("password", password);
+          if (showContacts && contact.proof) {
+            body.set("phone", phone);
+            body.set("contactProof", contact.proof);
+          }
           return fetch("/api/auth/register", {
             method: "POST", body, signal, redirect: "error", credentials: "same-origin",
           });
@@ -52,8 +66,31 @@ export function AuthForm({ mode, photos = "off" }: AuthFormProps) {
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    if (loading || contacts === "unavailable" || photos === "unavailable") return;
+    if (contactAction) {
+      setLoading(true);
+      try {
+        const response = await fetch("/api/auth/register/contact", {
+          method: "POST", credentials: "same-origin", redirect: "error",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, phone, code, ...contact }),
+        });
+        if (response.ok) {
+          setContact(await response.json());
+          setCode("");
+        } else if (response.status === 429) {
+          setError(zh ? "請於 15 分鐘後再試。" : "Please wait 15 minutes before trying again.");
+        } else if (response.status === 422) {
+          setError(zh ? "驗證碼無效或已過期。請重試或重新開始。" : "Invalid or expired code. Try again or start over.");
+        } else if (response.status === 400) {
+          setError(zh ? "請檢查電子郵件和國際電話號碼。" : "Check your email and international phone number.");
+        } else throw Error();
+      } catch {
+        setError(zh ? "暫時無法驗證，請稍後重新開始。" : "Verification unavailable. Start over in a moment.");
+      } finally { setLoading(false); }
+      return;
+    }
     if (requiresPhotos) {
-      if (photos === "unavailable") return;
       if (!name.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
         setError(zh ? "請填寫姓名及有效的電子郵件地址。" : "Enter your name and a valid email address.");
         return;
@@ -134,6 +171,7 @@ export function AuthForm({ mode, photos = "off" }: AuthFormProps) {
           <input
             disabled={!ready}
             type="email"
+            readOnly={!editing}
             maxLength={mode === "register" ? 254 : undefined}
             autoComplete="email"
             value={email}
@@ -162,17 +200,49 @@ export function AuthForm({ mode, photos = "off" }: AuthFormProps) {
           />
         </label>
 
+        {contacts === "unavailable" && <p role="alert" className="text-sm text-danger">
+          {zh ? "暫時無法驗證電子郵件和手機，請稍後再試。" : "Email and phone verification are unavailable. Try again later."}
+        </p>}
+        {showContacts && <fieldset lang={locale} className="space-y-3 text-sm" disabled={!ready || loading}>
+          <label className="block font-medium text-ink">
+            {zh ? "手機號碼（含國碼）" : "Mobile number with country code"}
+            <input type="tel" autoComplete="tel" required value={phone} readOnly={!editing} maxLength={24}
+              placeholder="+886…" onChange={e => setPhone(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-line px-3 py-2" />
+          </label>
+          {contact.stage === "start" ? (
+            <p>{zh ? "我們將透過 Twilio Verify 寄送電子郵件驗證碼，接著傳送簡訊。手機號碼會加密保存至帳號刪除。"
+              : "We use Twilio Verify to send an email code, then a text. We keep your phone number encrypted until account deletion."}</p>
+          ) : <>
+            {contact.stage === "complete" ? <p role="status">
+              {zh ? "電子郵件與手機驗證完成。請在 20 分鐘內完成照片步驟。"
+                : "Email and phone confirmed. Finish the photo check within 20 minutes."}
+            </p> : <label className="block font-medium text-ink">
+              {codeLabel}
+              <input type="text" inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{4,10}"
+                value={code} maxLength={10} onChange={e => setCode(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-line px-3 py-2" />
+            </label>}
+            <button type="button" className="text-brand underline" onClick={() => {
+              setContact({ stage: "start" }); setCode(""); setError("");
+            }}>{zh ? "修改資料或重新開始驗證" : "Edit details or restart verification"}</button>
+          </>}
+        </fieldset>}
+
         {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
 
         <button
           type="submit"
-          disabled={!ready || loading || photos === "unavailable"}
+          disabled={!ready || loading || photos === "unavailable" || contacts === "unavailable"}
           className="w-full rounded-xl bg-action px-4 py-3 font-medium text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {loading
             ? "Please wait..."
             : mode === "login"
               ? "Log in"
+              : contactAction ? (contact.stage === "start" ? (zh ? "寄送電子郵件驗證碼" : "Send email code")
+                : contact.stage === "email" ? (zh ? "驗證電子郵件並傳送簡訊" : "Verify email and send SMS")
+                : (zh ? "驗證手機" : "Verify phone"))
               : requiresPhotos ? (zh ? "繼續" : "Continue") : "Create account"}
         </button>
         {mode === "register" && (

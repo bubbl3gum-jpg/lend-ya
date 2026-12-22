@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 const windowMs = 15 * 60 * 1000;
 export async function authenticationLimit(
-  action: "login" | "register" | "signup-photo",
+  action: "login" | "register" | "signup-photo" | "contact-start" | "contact-email" | "contact-sms",
   email: string,
 ): Promise<Response | null> {
   const now = new Date(),

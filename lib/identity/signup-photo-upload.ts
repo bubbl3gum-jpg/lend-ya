@@ -8,8 +8,9 @@ const maxBody = 2 * maxPhotoBytes + 8192;
 const captureFields = ["consent", "kind", "vertical", "idPhoto", "selfie"];
 
 // Bound the stream even when the client omits or understates Content-Length.
-export async function photoForm(request: Request, mode: "account" | "registration") {
-  const fields = [...captureFields, ...(mode === "registration" ? ["name", "email", "password"] : ["step"])];
+export async function photoForm(request: Request, mode: "account" | "registration" | "registration-with-contacts") {
+  const fields = [...captureFields, ...(mode === "account" ? ["step"] : ["name", "email", "password"]),
+    ...(mode === "registration-with-contacts" ? ["phone", "contactProof"] : [])];
   if (!request.body || Number(request.headers.get("content-length")) > maxBody) return null;
   const reader = request.body.getReader();
   const parts: Uint8Array[] = [];
