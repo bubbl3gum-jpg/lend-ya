@@ -1,3 +1,4 @@
+import { registrationPhoneEnabled } from "../lib/identity/registration-phone";
 import { globalChatEnabled } from "../lib/chat/config";
 import { secret, ttlSeconds, checkInTtlSeconds, confirmationTtlSeconds } from "../lib/meetup/config";
 import { stagingDatabaseBinding, verifiedStagingWorkspace } from "../lib/staging-workspace";
@@ -29,6 +30,16 @@ export async function verificationReady() {
     if (!await verifiedStagingWorkspace(prisma) || !await prisma.mrtStation.count()) {
       throw new Error("Staging setup incomplete.");
     }
+    const [features] = await prisma.$queryRaw<{ ready: boolean }[]>`
+      SELECT has_function_privilege('manual_panel.return_case_status(text,int,int)', 'EXECUTE')
+        AND has_function_privilege('manual_panel.record_return_case(text,int,int,text,text)', 'EXECUTE')
+        AND NOT has_any_column_privilege('manual_panel.return_case_event', 'SELECT,INSERT,UPDATE')
+        AND has_column_privilege('manual_panel.registration_phone','encrypted_phone','INSERT')
+        AND NOT has_any_column_privilege('manual_panel.registration_phone','SELECT,UPDATE')
+        AND row_security_active('manual_panel.registration_phone') AS ready`;
+    if (!features?.ready) throw new Error("Staging private contact and case permissions incomplete.");
+    console.log("Staging return case permissions verified. Optional signup phone field " +
+      (registrationPhoneEnabled() ? "enabled." : "disabled."));
     if (globalChatEnabled()) {
       // Verify actual runtime privileges without reading or writing member data.
       const [grants] = await prisma.$queryRaw<{ ready: boolean }[]>`

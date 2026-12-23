@@ -26,3 +26,9 @@ The table stores only a user ID and a nullable completion time. On resume, the i
 The normal camera UI sends a session-bound acknowledgment after comparison succeeds. `POST /api/account/photo-onboarding` accepts only a JSON object containing `step`. The server checks the origin, current ordinary account and active session, and records the first acknowledged time. Repeat submissions leave that time unchanged. No image, document type, score, biometric template or trust flag belongs in this request or table.
 
 The browser can report completion without proving that a match occurred. No authentication, booking, payment or trust decision reads this receipt as evidence. A production verification decision would need independent validation of document authenticity, liveness and face match, bound to the proper account, attempt and approved document policy.
+
+## Optional test phone on primary staging
+
+New signups may provide a fictional Taiwan mobile or international test number. This is unverified and used only to test private registration storage. It cannot identify an account for sign-in or password recovery. No SMS is sent. Blank submissions and existing accounts are unchanged.
+
+The primary web service shows the field only with the restricted staging binding and a valid recovery encryption key. Account creation writes a per-account authenticated ciphertext in the same transaction. The staging role can insert for a new member only, without read or edit access. No public profile, Admin case or download includes it. The staging installer adds a private table without altering existing users. Rollback may leave it in place. Preserve the current RECOVERY_EMAIL_ENCRYPTION_KEY version securely when planning rotation. The phone encryption key uses a versioned, separate HKDF context. Any future use for recovery needs ownership verification and a separate access review.

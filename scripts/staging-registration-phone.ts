@@ -1,0 +1,24 @@
+import type { Client } from "pg";
+
+// Contact details stay out of public.User and all member/admin projections.
+// The app may insert during signup only. No runtime read, edit or delete grant.
+export async function installRegistrationPhone(client: Pick<Client, "query">) {
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS manual_panel.registration_phone (
+      user_id int PRIMARY KEY REFERENCES public."User"(id) ON DELETE CASCADE,
+      encrypted_phone bytea NOT NULL CHECK (octet_length(encrypted_phone) BETWEEN 37 AND 44),
+      version smallint NOT NULL DEFAULT 1 CHECK (version = 1),
+      recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
+    );
+    REVOKE ALL ON manual_panel.registration_phone FROM PUBLIC, lendya_staging_app;
+    ALTER TABLE manual_panel.registration_phone ENABLE ROW LEVEL SECURITY;
+    DROP POLICY IF EXISTS register_phone ON manual_panel.registration_phone;
+    CREATE POLICY register_phone ON manual_panel.registration_phone FOR INSERT TO lendya_staging_app
+      WITH CHECK (EXISTS (
+        SELECT FROM public."User" u WHERE u.id = user_id AND u.role = 'USER'
+          AND u."accountStatus" = 'ACTIVE' AND u.xmin = pg_current_xact_id()::xid
+          AND u."createdAt" = (transaction_timestamp() AT TIME ZONE 'UTC')::timestamp(3)
+      ));
+    GRANT INSERT(user_id, encrypted_phone) ON manual_panel.registration_phone TO lendya_staging_app;
+  `);
+}

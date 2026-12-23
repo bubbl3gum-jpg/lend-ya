@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import { GRACE_MINUTES, NO_SHOW_POINTS, REWARD_POINTS, scoreHistory } from "../lib/trust/policy";
+import { normalizeRegistrationPhone, registrationPhoneEnabled } from "../lib/identity/registration-phone";
 import { setupBinding } from "../scripts/staging-database";
 import { stagingDatabaseBinding, stagingRole } from "../lib/staging-workspace";
 
@@ -57,4 +58,29 @@ test("manual deductions do not create false no-shows, including matching point a
     { stage: "COMPLETE", points: 2 }, { stage: "RETURN", points: -7 },
   ]), { base: 80, score: 58, rewarded: 1, misses: 1, ownerReturnMisses: 1, disputePoints: 17 });
   assert.equal(scoreHistory(null, [{ stage: "DISPUTE", points: -100 }, { stage: "COMPLETE", points: 2 }]).score, 2);
+});
+
+test("staging signup normalizes test phones and requires the primary service and a valid key", () => {
+  assert.equal(normalizeRegistrationPhone("0900-000-000"), "+886900000000");
+  assert.equal(normalizeRegistrationPhone("+1 202 555 0142"), "+12025550142");
+  for (const value of [null, 9012345678, {}, "", "555", "0900000000x", "1+23456789",
+    "+0123456789", "+12025550142\n", "+1234567890123456"]) {
+    assert.equal(normalizeRegistrationPhone(value), null);
+  }
+  const env: NodeJS.ProcessEnv = {
+    ...fixture(), STAGING_OWNER_DATABASE_URL: undefined,
+    STAGING_ORIGIN: "https://lendya-staging.up.railway.app",
+    RAILWAY_PROJECT_ID: "a8c3d67d-3862-4a45-b0b7-19af6c7d498f",
+    RAILWAY_ENVIRONMENT_ID: "40222e7d-7bc5-45a7-80f1-4652ded1149b",
+    RAILWAY_SERVICE_ID: "3da417ce-89cb-4b21-b004-366c65c5adba",
+    RECOVERY_EMAIL_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+  };
+  assert.equal(registrationPhoneEnabled(env), true);
+  for (const change of [
+    { RAILWAY_SERVICE_ID: randomUUID() }, { LENDYA_STAGING: "0" }, { NODE_ENV: "development" },
+    { RECOVERY_EMAIL_ENCRYPTION_KEY: "" }, { RECOVERY_EMAIL_ENCRYPTION_KEY: "wrong" },
+    { STAGING_OWNER_DATABASE_URL: "present" }, { PROFESSOR_DEMO_ORIGIN: "http://127.0.0.1:3000" },
+  ] as Partial<NodeJS.ProcessEnv>[]) {
+    assert.equal(registrationPhoneEnabled({ ...env, ...change }), false);
+  }
 });

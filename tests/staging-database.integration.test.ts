@@ -10,6 +10,7 @@ import test from "node:test";
 import { Client } from "pg";
 import { activateNewBooking } from "../lib/meetup/enrollment";
 import { requireActiveAccounts } from "../lib/marketplace-permissions";
+import { exerciseRegistrationPhone } from "./support/staging-phone";
 import { exerciseStagingMail } from "./support/staging-mail";
 import { exerciseRentalBilling } from "./support/staging-rental";
 import { exerciseTrust } from "./support/staging-trust";
@@ -146,6 +147,7 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     process.env.RAILWAY_ENVIRONMENT_ID = randomUUID();
     assert.equal(await verifiedStagingWorkspace(runtime), false);
     process.env.RAILWAY_ENVIRONMENT_ID = env.RAILWAY_ENVIRONMENT_ID;
+    await exerciseRegistrationPhone(runtime, owner);
     await exerciseStagingMail(runtime);
     await exerciseMarketplaceGrants(runtime, appUrl);
     await exerciseStagingWallet(runtime);
@@ -203,6 +205,8 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
         'UPDATE "Announcement" SET "startsAt"=now()', 'DELETE FROM "Announcement"',
         'DELETE FROM "AnnouncementEvent"', 'UPDATE "AnnouncementEvent" SET action=\'PUBLISH\'',
         'TRUNCATE "Announcement" CASCADE',
+        'SELECT * FROM manual_panel.registration_phone', 'DELETE FROM manual_panel.registration_phone',
+        'UPDATE manual_panel.registration_phone SET version = 1',
         'DELETE FROM manual_panel.member_publication',
         'INSERT INTO manual_panel.member_publication DEFAULT VALUES',
         'UPDATE manual_panel.member_publication SET version=1',

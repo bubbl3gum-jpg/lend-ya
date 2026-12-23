@@ -11,9 +11,11 @@ const serverNotReady = () => false;
 
 type AuthFormProps = {
   mode: "login" | "register";
+  allowPhone?: boolean;
 };
 
-export function AuthForm({ mode }: AuthFormProps) {
+export function AuthForm({ mode, allowPhone = false }: AuthFormProps) {
+  const showPhone = mode === "register" && allowPhone;
   const { locale, t } = useLocale();
   const ready = useSyncExternalStore(
     subscribeHydration,
@@ -21,6 +23,7 @@ export function AuthForm({ mode }: AuthFormProps) {
     serverNotReady,
   );
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -38,6 +41,7 @@ export function AuthForm({ mode }: AuthFormProps) {
           name,
           email,
           password,
+          ...(showPhone && phone.trim() ? { phone: phone.trim() } : {}),
         }),
       });
 
@@ -99,6 +103,28 @@ export function AuthForm({ mode }: AuthFormProps) {
             required
           />
         </label>
+
+        {showPhone && (
+          <div lang={locale}>
+            <label className="block text-sm font-medium text-ink">
+              {t("auth.phone")}
+              <input
+                disabled={!ready}
+                type="tel"
+                autoComplete="off"
+                maxLength={32}
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                aria-describedby="registration-phone-help"
+                className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
+                placeholder="+1 202 555 0142"
+              />
+            </label>
+            <p id="registration-phone-help" className="mt-1 text-sm text-muted">
+              {t("auth.phoneHelp")}
+            </p>
+          </div>
+        )}
 
         <label className="block text-sm font-medium text-ink">
           Password

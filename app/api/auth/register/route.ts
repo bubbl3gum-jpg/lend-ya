@@ -1,3 +1,4 @@
+import { normalizeRegistrationPhone, registrationPhoneEnabled, registrationStart, storeRegistrationPhone } from "@/lib/identity/registration-phone";
 import { startPhotoOnboarding } from "@/lib/identity/professor-onboarding";
 import { authenticationRequestError } from "@/lib/auth-request";
 import { authenticationLimit } from "@/lib/auth-rate-limit";
@@ -47,6 +48,14 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
+  const phone = body.phone == null || body.phone === "" ? null : normalizeRegistrationPhone(body.phone);
+  if (body.phone != null && body.phone !== "" && !phone) {
+    return apiError("Enter a Taiwan mobile number or use + and the country code.", 400);
+  }
+  if (phone && !registrationPhoneEnabled()) {
+    return apiError("Private phone storage is unavailable. Leave the phone field blank to continue.", 503);
+  }
+
   try {
     const limited = await authenticationLimit("register", email);
     if (limited) return limited;
@@ -57,6 +66,7 @@ export async function POST(request: Request): Promise<Response> {
           name,
           email,
           passwordHash: await hashPassword(password),
+          ...(phone ? { createdAt: await registrationStart(transaction) } : {}),
           role: "USER",
           verificationStatus: "UNVERIFIED",
         },
@@ -64,6 +74,7 @@ export async function POST(request: Request): Promise<Response> {
       });
 
       await startPhotoOnboarding(transaction, createdUser.id);
+      if (phone) await storeRegistrationPhone(transaction, createdUser.id, phone);
       await persistSession(createdUser.id, credential, transaction);
       return createdUser;
     });

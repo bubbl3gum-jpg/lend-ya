@@ -7,6 +7,7 @@ import { stagingLocationOrigin } from "../lib/meetup/managed-location";
 import { stagingDatabase, stagingDatabaseBinding, stagingRole } from "../lib/staging-workspace";
 import { grantExistingStagingReviewer, reviewerReleaseTarget, verifyStagingReviewer } from "./staging-chat-reviewer";
 import { provisionStagingAdmin } from "./staging-admin";
+import { installRegistrationPhone } from "./staging-registration-phone";
 import { installLocationEvents } from "./staging-location-schema";
 import { installStagingDisputes } from "./staging-dispute";
 import { installStagingTrust } from "./staging-trust";
@@ -196,6 +197,7 @@ export async function installStagingAccess(client: Client) {
         AND has_any_column_privilege($1,d.refobjid,'INSERT')`, [stagingRole]);
     for (const { name } of sequences.rows) await client.query(`GRANT USAGE ON SEQUENCE ${name} TO ${stagingRole}`);
     await installLocationEvents(client, stagingRole);
+    await installRegistrationPhone(client);
     await installMemberPublishing(client, stagingRole);
     await installSimulatedWallet(client, stagingRole);
     await installStagingDisputes(client);
