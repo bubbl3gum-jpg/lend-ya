@@ -197,6 +197,24 @@ export async function exerciseHandoffRequests(db: PrismaClient, app: Client) {
   assert.equal(await propose(owner, pickup, "PICKUP", "RESCHEDULE", 6, 2), "overlap");
   assert.deepEqual(await dates(pickup), { startAt: at(6), endAt: at(10), status: "CONFIRMED" });
 
+  // Preparation keeps both the owner's evidence and an option to arrange a
+  // later pickup. A pending approval from before preparation cannot carry over.
+  assert.equal(await propose(renter, pickup, "PICKUP", "EXTEND", 6, 7), "created");
+  const beforePhoto = await latest(pickup);
+  const photo = await db.bookingEvidencePhoto.create({ data: {
+    bookingId: pickup, uploaderId: ownerId, stage: "HANDOFF_OWNER", mimeType: "image/png", data, preparationRole: "CAMERA",
+  } });
+  const preparation = await db.handoff.create({ data: {
+    bookingId: pickup, timestamp: at(0), performedBy: ownerId, ownerConditionConfirmed: true,
+  } });
+  await db.booking.update({ where: { id: pickup }, data: { status: "HANDOFF_PENDING" } });
+  assert.equal(await answer(owner, upcoming.thread, beforePhoto.id), "expired");
+  assert.equal(await propose(renter, pickup, "PICKUP", "EXTEND", 6, 8), "created");
+  assert.equal(await answer(owner, upcoming.thread, (await latest(pickup)).id), "created");
+  assert.deepEqual(await dates(pickup), { startAt: at(8), endAt: at(10), status: "HANDOFF_PENDING" });
+  assert.deepEqual(await db.handoff.findUnique({ where: { bookingId: pickup } }), preparation);
+  assert.deepEqual(await db.bookingEvidencePhoto.findUnique({ where: { id: photo.id } }), photo);
+
   // A verified arrival after the request closes the slot, even once its GPS token expires.
   assert.equal(await propose(owner, bookingId, "RETURN", "RESCHEDULE", 7, 4), "created");
   const last = await latest(bookingId);

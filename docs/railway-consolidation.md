@@ -32,7 +32,7 @@ In an accepted booking, use **Change handoff time in chat**. In the listing conv
 
 - Either person can extend the selected handoff to a later time. An owner can also reschedule to a different future time. A pickup must remain before the unchanged return.
 - Sending a request confirms only the sender's agreement. The other participant reviews the exact times and agrees or declines. The requester can withdraw. A message, an Admin or silence cannot accept.
-- Both appointments must still be in the future when the answer is saved. Preparation, verified check-in, QR evidence, an open dispute or a changed appointment can close the request. Existing missed-return coordination stays separate. Documented bookings with immutable terms cannot be rewritten.
+- Both appointments must still be in the future when the answer is saved. Saving an owner preparation photo invalidates a pending request but allows a fresh one before check-in. Verified check-in, QR evidence, an open dispute or a changed appointment can close the request. Existing missed-return coordination stays separate. Documented bookings with immutable terms cannot be rewritten.
 - Approval moves the appointment and attendance deadline together. Existing rate, original quote, deposit, receipt-based billing and missed-return fee rules remain in place. Neither the request nor the acceptance transfers custody.
 - A chat receipt and a separate record of who requested and answered are saved together. Read the request status in the handoff panel to confirm the current agreement. The panel keeps pending requests and the latest 12 past requests.
 

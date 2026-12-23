@@ -236,7 +236,7 @@ export default async function BookingPage({
       (custody.receivedAt ? "RECEIVED" : "UNAVAILABLE"));
   const ownerView = booking.ownerId === currentUser.id;
   const openDispute = booking.disputes.findIndex(dispute => dispute.status === "OPEN");
-  const upcoming = openDispute < 0 && ["CONFIRMED","IN_USE"].includes(booking.status) &&
+  const upcoming = openDispute < 0 && ["CONFIRMED","HANDOFF_PENDING","IN_USE"].includes(booking.status) &&
     knownStagingService() && await verifiedStagingWorkspace(prisma) &&
     (await prisma.$queryRaw<{ booking_id:number }[]>`
       SELECT booking_id FROM manual_panel.handoff_slot WHERE booking_id=${booking.id}`).length > 0;

@@ -35,8 +35,12 @@ export async function installHandoffRequests(client: Pick<Client, "query">) {
       JOIN manual_panel.attendance_schedule s ON s.booking_id=b.id
       WHERE b."documentationContextId" IS NULL AND s.open_dispute_id IS NULL
         AND s.due_at > statement_timestamp() AT TIME ZONE 'UTC'
-        AND ((s.stage='PICKUP' AND b.status='CONFIRMED' AND NOT EXISTS (
-                SELECT FROM public."Handoff" h WHERE h."bookingId"=b.id))
+        AND ((s.stage='PICKUP' AND (
+                (b.status='CONFIRMED' AND NOT EXISTS (SELECT FROM public."Handoff" h WHERE h."bookingId"=b.id))
+                OR (b.status='HANDOFF_PENDING' AND EXISTS (
+                  SELECT FROM public."Handoff" h WHERE h."bookingId"=b.id AND h."performedBy"=b."ownerId"
+                    AND h."ownerConditionConfirmed" AND h."confirmedBy" IS NULL AND h."confirmedAt" IS NULL
+                    AND NOT h."conditionConfirmed"))))
           OR (s.stage='RETURN' AND b.status='IN_USE' AND NOT EXISTS (
                 SELECT FROM public."Return" r WHERE r."bookingId"=b.id)))
         AND NOT EXISTS (SELECT FROM manual_panel.attendance_action a
