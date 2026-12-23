@@ -557,7 +557,7 @@ export function MeetupVerification({
         </Link>
       </p>
     ) : required ? (
-      <p role="status">
+      <p data-motion="progress" role="status">
         Loading mandatory meetup verification. Receipt actions remain locked.
       </p>
     ) : null;
@@ -616,7 +616,7 @@ export function MeetupVerification({
           : "MRT pickup and return verification · isolated preview"}
       </h2>
       {data.enabled && (
-        <p role="status" className="text-muted">
+        <p role="status" data-motion={proof ? "confirm" : "replace"} className="text-muted">
           {guidance()}
         </p>
       )}
@@ -767,7 +767,11 @@ export function MeetupVerification({
           )}
           {data.checks &&
             [data.checks.owner, data.checks.borrower].map((c, n) => (
-              <p key={n}>
+              <p
+                key={n}
+                data-motion={c?.outcome === "VERIFIED" && !c.retired && Date.parse(c.expiresAt) > clock
+                  ? "confirm" : undefined}
+              >
                 {n === 0 ? "Owner" : "Borrower"}:{" "}
                 {c?.retired ? "Previous test location ended. Check in again." : c
                   ? `${c.outcome === "TEST_LOCATION" ? "TEST_LOCATION — simulated meetup, not real station arrival" : c.outcome === "VERIFIED" ? "Location verified" : c.outcome === "INACCURATE" ? "Location inaccurate" : c.outcome === "OUTSIDE" ? "Location outside accepted area" : "Location unavailable"} · ${Date.parse(c.expiresAt) <= clock ? "check-in validity elapsed; an existing valid scan keeps its separate confirmation window" : `valid until ${formatRentalTime(c.expiresAt, "en-US", "second")}`}`
@@ -928,7 +932,7 @@ export function MeetupVerification({
                             <strong>{issued.code}</strong>
                           </p>
                         )}
-                        <p>
+                        <p data-motion="replace" className="tabular-nums">
                           {data.challenge?.id === issued.challengeId &&
                           data.challenge.consumedAt
                             ? "QR redeemed. The recipient has a separate confirmation window; renewing revokes that proof."
@@ -962,7 +966,7 @@ export function MeetupVerification({
                       className="w-full max-w-sm"
                     />
                     {camera && (
-                      <button className={button} onClick={stopCamera}>
+                      <button data-motion="replace" className={button} onClick={stopCamera}>
                         Stop camera
                       </button>
                     )}
@@ -1020,7 +1024,7 @@ export function MeetupVerification({
                     )}
                     {data.challenge?.consumedAt &&
                       data.challenge.confirmationExpiresAt && (
-                        <p role="status">
+                        <p role="status" className="tabular-nums">
                           {!data.challenge.confirmationEligible ||
                           Date.parse(data.challenge.confirmationExpiresAt) <=
                             clock
@@ -1030,7 +1034,7 @@ export function MeetupVerification({
                       )}
                     {proof && p === "RETURN" && (
                       <>
-                        <label className="flex gap-2">
+                        <label data-motion="enter" className="flex gap-2">
                           <input
                             type="checkbox"
                             checked={physical}
@@ -1127,8 +1131,8 @@ export function MeetupVerification({
           )}
         </>
       )}
-      {busy && <p role="status">Checking with server…</p>}
-      {feedback && <p role="status">{feedback}</p>}
+      {busy && <p data-motion="progress" role="status">Checking with server…</p>}
+      {feedback && <p data-motion="notice" role="status">{feedback}</p>}
       {error && <p role="alert">{error}</p>}
       <button className={button} onClick={() => void perform(load)}>
         Refresh verification status

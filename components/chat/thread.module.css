@@ -401,3 +401,46 @@
     min-height: 44px;
   }
 }
+
+/* A persistent indicator for the booking field, including without motion. */
+.composer .icon[aria-expanded="true"] > svg {
+  rotate: 45deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .inbox > li > a,
+  .times fieldset label {
+    transition:
+      border-color var(--motion-fast) var(--ease-transition),
+      background-color var(--motion-hover) var(--ease-transition);
+  }
+
+  .composer .icon > svg {
+    transition: rotate var(--motion-hover) var(--ease-settle);
+  }
+
+  .flag {
+    transition:
+      opacity var(--motion-fast) var(--ease-transition),
+      background-color var(--motion-hover) var(--ease-transition);
+  }
+
+  /* Only a newly inserted tail gets a reveal. Keep the time/read marker
+     stationary so visibility checks and history scrolling stay accurate. */
+  .log ol > li:last-child .bubble {
+    transition: opacity var(--motion-fast) var(--ease-transition);
+  }
+
+  .log ol > li:last-child .bubble > p {
+    transition: translate var(--motion-panel) var(--ease-premium);
+  }
+
+  @starting-style {
+    .log ol > li:last-child .bubble {
+      opacity: .65;
+    }
+    .log ol > li:last-child .bubble > p {
+      translate: 0 3px;
+    }
+  }
+}

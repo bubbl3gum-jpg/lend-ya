@@ -48,6 +48,7 @@ export function ListingPhotoGallery({
           >
             {index === 0 ? (
               <Image
+                data-listing-cover="detail"
                 src={photo.url}
                 alt={title}
                 fill
@@ -68,9 +69,22 @@ export function ListingPhotoGallery({
         onClick={(event) => {
           if (event.target === event.currentTarget) event.currentTarget.close();
         }}
-        onClose={() => {
-          setSelected(null);
-          opener.current?.focus();
+        onClose={event => {
+          const viewer = event.currentTarget;
+          if (viewer.open) return;
+          opener.current?.focus({ preventScroll: true });
+          // Keep only this public image in place during the native close fade.
+          // Never clear a new selection if the viewer is reopened immediately.
+          const exit = viewer.getAnimations?.().find(animation =>
+            "transitionProperty" in animation && animation.transitionProperty === "opacity"
+          );
+          if (!exit) setSelected(null);
+          else {
+            const release = () => {
+              if (dialog.current === viewer && !viewer.open) setSelected(null);
+            };
+            void exit.finished.then(release, release);
+          }
         }}
       >
         <div className="flex justify-end pb-2">
@@ -83,7 +97,7 @@ export function ListingPhotoGallery({
           </button>
         </div>
         {enlarged && (
-          <div className="relative h-[76dvh]">
+          <div key={enlarged.id} data-motion="replace" className="relative h-[76dvh]">
             <Image
               src={enlarged.url}
               alt={title}

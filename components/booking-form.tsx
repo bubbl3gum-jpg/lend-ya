@@ -146,7 +146,7 @@ export function BookingForm({ listing, policy, walletBilling = false, documentat
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-2xl border border-line bg-surface p-6 shadow-sm"
+      className="rental-request rounded-2xl border border-line bg-surface p-6 shadow-sm"
     >
       <h3 className="mb-4 text-xl font-semibold text-ink">
         Request this rental
@@ -205,7 +205,8 @@ export function BookingForm({ listing, policy, walletBilling = false, documentat
 
       {quote && reviewed === selection ? (
         <div
-          className="mt-4 rounded-xl bg-wash p-4 text-sm"
+          data-motion="enter"
+          className="mt-4 rounded-xl bg-wash p-4 text-sm tabular-nums"
           aria-live="polite"
         >
           <h4 className="mb-2 font-semibold">Request summary</h4>
@@ -254,6 +255,7 @@ export function BookingForm({ listing, policy, walletBilling = false, documentat
 
       <button
         type="submit"
+        data-motion={loading ? "progress" : undefined}
         disabled={loading||(reviewed===selection&&!!documentation&&ack!==selection+documentation.contextId)}
         className="mt-4 w-full rounded-xl bg-action px-4 py-3 font-medium text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
       >

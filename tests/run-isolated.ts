@@ -357,6 +357,10 @@ async function main() {
           await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/professor-recovery.ts"]);
         else if (process.argv.includes("--station-contrast"))
           await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/station-contrast.integration.test.ts"]);
+        else if (process.argv.includes("--motion")) {
+          await run(["node_modules/tsx/dist/cli.mjs", "prisma/seed.ts"]);
+          await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/motion.integration.test.ts"]);
+        }
         else if (process.argv.includes("--listing-media-journey"))
           await run(["node_modules/tsx/dist/cli.mjs", "--test", "tests/listing-media-journey.integration.test.ts"]);
         else if (process.argv.includes("--discovery-localization"))

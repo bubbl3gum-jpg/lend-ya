@@ -326,7 +326,7 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
   return <section data-testid="face-comparison" lang={locale} aria-labelledby="face-check-title"
     className="context-panel @container mb-6 grid min-w-0 gap-4">
     {stage !== "idle" && stage !== "complete" &&
-      <ol className="grid grid-cols-4 gap-2" aria-label={t.steps}>
+      <ol className="face-steps grid grid-cols-4 gap-2" aria-label={t.steps}>
         {[t.stepId, t.stepSelfie, t.stepMove, t.stepReview].map((label, index) =>
           <li key={label} aria-current={index + 1 === step ? "step" : undefined}
             className={"border-t-[3px] pt-1.5 text-xs @min-[28rem]:text-sm " +
@@ -352,7 +352,7 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
       <p className="text-sm text-[var(--muted-ink)]">{t.limits}</p>
     </>}
     {stage === "complete" && <>
-      <p role="status">{progress === "photosSaved" ? t.photosSaved : redo ? t.deviceOnly : t.success}</p>
+      <p role="status" data-motion="confirm">{progress === "photosSaved" ? t.photosSaved : redo ? t.deviceOnly : t.success}</p>
       <FaceCheckDetails t={t} result="similar" />
     </>}
     {stage === "complete" && onboardingStep && <>
@@ -374,7 +374,7 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
         <p className="text-sm">{t.storageTerms}</p>
       </div>}
       {registration && <p className="text-sm">{t.intro}</p>}
-      <fieldset className="grid gap-3 sm:grid-cols-2">
+      <fieldset className="face-documents grid gap-3 sm:grid-cols-2">
         <legend className="mb-3 font-semibold">{t.choose}</legend>
         {photoDocuments.map(id => <label key={id}
           className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-[var(--rule)] bg-[var(--sheet)] px-4 py-3 has-checked:border-[var(--accent)]">
@@ -402,7 +402,7 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
         disabled={!kind || !consent} onClick={() => beginCapture("card")}>{t.cardOpen}</button>
     </>}
     {stage === "selfie-ready" && <>
-      <p>{t.nextSelfie}</p>
+      <p data-motion="replace">{t.nextSelfie}</p>
       <div className="max-w-sm"><PhotoPreview frame={card} label={t.card} /></div>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="action-primary" onClick={() => beginCapture("selfie")}>{t.selfieOpen}</button>
@@ -423,7 +423,7 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
         <PhotoPreview frame={card} label={t.card} /><PhotoPreview frame={selfie} label={t.selfie} />
       </div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="action-primary" disabled={!!busy} onClick={compare}>
+        <button type="button" className="action-primary" data-motion={busy ? "progress" : undefined} disabled={!!busy} onClick={compare}>
           {registration ? t.compareAndCreate : savePhotos ? t.compareAndSave : t.compare}
         </button>
         <button type="button" className="action-secondary" disabled={!!busy} onClick={() => beginCapture("card")}>{t.retakeCard}</button>

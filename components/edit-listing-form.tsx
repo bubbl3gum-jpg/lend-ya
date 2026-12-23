@@ -306,7 +306,7 @@ export function EditListingForm({
           {listingMediaError(locale, error)}
         </p>
       ) : null}
-      <button disabled={busy} className="action-primary justify-self-start">
+      <button disabled={busy} data-motion={busy ? "progress" : undefined} className="action-primary justify-self-start">
         {t(busy ? "form.saving" : "editor.save")}
       </button>
     </form>

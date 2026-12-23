@@ -87,7 +87,7 @@ export function RecoveryRequestForm() {
     <>
       {state === "received" ? (
         <>
-          <div className="auth-feedback auth-received" ref={feedback} tabIndex={-1} role="status">
+          <div className="auth-feedback auth-received" data-motion="notice" ref={feedback} tabIndex={-1} role="status">
             <h1>Check your inbox</h1>
             <p>If your account is eligible, a reset link may arrive shortly. Check your inbox and spam folder.</p>
           </div>
@@ -105,7 +105,7 @@ export function RecoveryRequestForm() {
             aria-describedby="recovery-email-help" />
           <p id="recovery-email-help" className="auth-field-help">Use your account email address. Phone recovery isn’t available.</p>
           {state === "error" && <div ref={feedback} className="auth-feedback auth-error" role="alert" tabIndex={-1}><p>{error}</p></div>}
-          <button className="auth-primary" type="submit" disabled={!ready || state === "pending" || remaining > 0}>
+          <button className="auth-primary" type="submit" data-motion={state === "pending" ? "progress" : undefined} disabled={!ready || state === "pending" || remaining > 0}>
             {state === "pending" ? "Requesting…" : state === "error" ? "Try again" : "Request recovery email"}
             <span aria-hidden="true"> →</span>
           </button>

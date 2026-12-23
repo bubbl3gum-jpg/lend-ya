@@ -1,5 +1,10 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import "./globals.css";
+import "./motion.css";
+import "./motion-rental.css";
+import "./motion-ops.css";
+import { SiteMotion } from "@/components/motion/site-motion";
 import { readAppearance } from "@/lib/heritage/appearance";
 
 export const metadata: Metadata = {
@@ -20,13 +25,19 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Use only the per-document script nonce the proxy already supplies to Next.
+  const policy = (await headers()).get("content-security-policy");
+  const nonce = policy?.match(/'nonce-([A-Za-z0-9+/]+=*)'/)?.[1];
   return (
     <html data-theme={await readAppearance()} lang="en" className="h-full antialiased">
       <head>
         {/* CrossOrigin is required even on the same origin for the private Railway invitation. */}
         <link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
       </head>
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-full">
+        <SiteMotion nonce={nonce} />
+        {children}
+      </body>
     </html>
   );
 }

@@ -149,6 +149,7 @@ export function AdminActionForm({
           />
         </label>
         <button
+          data-motion={busy ? "progress" : undefined}
           disabled={!ready || busy}
           className="justify-self-start rounded-lg bg-action px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
         >
@@ -159,6 +160,7 @@ export function AdminActionForm({
       {message ? (
         <p
           role={error ? "alert" : "status"}
+          data-motion={error ? undefined : "confirm"}
           className={`mt-3 break-words text-sm ${error ? "text-danger" : "text-brand"}`}
         >
           {message}

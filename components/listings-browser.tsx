@@ -4,7 +4,8 @@ import { useLocale } from "@/components/i18n/locale";
 import { browseOrder } from "@/lib/marketplace/discovery-order";
 import { formatNumber } from "@/lib/i18n/core";
 import { categoryLabel } from "@/lib/i18n/listings";
-import { useState, useSyncExternalStore } from "react";
+import { DiscoveryPosition } from "./marketplace/discovery-position";
+import { useContext, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { ListingCard, type ListingCardData } from "@/components/listing-card";
 
 // Match the existing preference controls: SSR is a non-interactive preview.
@@ -29,10 +30,27 @@ export function ListingsBrowser({
 }: Props) {
   const { locale, t } = useLocale();
   const ready = useSyncExternalStore(subscribeReadiness, readyClient, readyServer);
-  const [query, setQuery] = useState("");
-  const [category, setCategory] = useState(initialCategory);
-  const [status, setStatus] = useState("ALL");
-  const [station, setStation] = useState("ALL");
+  const { visit, remember } = useContext(DiscoveryPosition);
+  const [prior] = useState(() => visit?.initialCategory === initialCategory ? visit : null);
+  const [query, setQuery] = useState(prior?.query ?? "");
+  const [category, setCategory] = useState(
+    prior && categories.includes(prior.category) ? prior.category : initialCategory,
+  );
+  const [status, setStatus] = useState(prior?.status ?? "ALL");
+  const [station, setStation] = useState(
+    prior && stations.includes(prior.station) ? prior.station : "ALL",
+  );
+  useLayoutEffect(() => {
+    if (!prior) return;
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo({ top: prior.scroll, behavior: "instant" });
+      remember(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [prior, remember]);
+  function rememberView() {
+    remember({ query, category, status, station, initialCategory, scroll: window.scrollY });
+  }
   const normalizedQuery = query.trim().toLowerCase();
   const matches = listings.filter((listing) => {
     const matchesQuery =
@@ -124,7 +142,7 @@ export function ListingsBrowser({
       {filtered.length > 0 ? (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {filtered.map((listing) => (
-            <ListingCard key={listing.id} listing={listing} />
+            <ListingCard key={listing.id} listing={listing} onOpen={rememberView} />
           ))}
         </div>
       ) : (

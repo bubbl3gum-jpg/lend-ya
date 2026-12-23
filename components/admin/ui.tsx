@@ -26,7 +26,7 @@ export function AdminTitle({
 export function StatusBadge({ status }: { status: string }) {
   return (
     <span
-      className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${["ACTIVE", "COMPLETED", "ADMIN"].includes(status) ? "bg-emerald-100 text-emerald-900" : ["DISPUTED", "CANCELLED", "INACTIVE", "SUSPENDED"].includes(status) ? "bg-rose-100 text-rose-900" : "bg-wash text-ink"}`}
+      className={`admin-status inline-block rounded-full px-2.5 py-1 text-xs font-medium ${["ACTIVE", "COMPLETED", "ADMIN"].includes(status) ? "bg-emerald-100 text-emerald-900" : ["DISPUTED", "CANCELLED", "INACTIVE", "SUSPENDED"].includes(status) ? "bg-rose-100 text-rose-900" : "bg-wash text-ink"}`}
     >
       {status.replaceAll("_", " ")}
     </span>
@@ -100,7 +100,7 @@ export function AdminTable({
             rows.map((row) => (
               <tr
                 key={row.id}
-                className="border-t border-line hover:bg-canvas"
+                className="border-t border-line hover:bg-canvas focus-within:bg-canvas"
               >
                 {row.cells.map((cell, index) => (
                   <td key={index} className="px-4 py-4">

@@ -25,15 +25,18 @@ export type ListingCardData = {
 export function ListingCard({
   listing,
   compact = false,
+  onOpen,
 }: {
   listing: ListingCardData;
   compact?: boolean;
+  onOpen?: () => void;
 }) {
   const { locale, t } = useLocale();
   return (
-    <article className="overflow-hidden rounded-xl border border-line bg-surface shadow-sm transition hover:border-line">
+    <article className="discovery-card overflow-hidden rounded-xl border border-line bg-surface shadow-sm transition hover:border-line">
       <Link
         href={`/listings/${listing.id}`}
+        onNavigate={onOpen}
         className="block focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
       >
         <DiscoveryPending />
@@ -42,6 +45,7 @@ export function ListingCard({
         >
           {listing.photoUrl ? (
             <Image
+              data-listing-cover="card"
               src={listing.photoUrl}
               alt={listing.title}
               fill

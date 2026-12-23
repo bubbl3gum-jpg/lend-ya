@@ -304,13 +304,15 @@ export default async function BookingPage({
               </p>
               <h1 className="page-title mt-2">{booking.listing.title}</h1>
             </div>
-            <span className="record-status">{booking.status}</span>
+            <span className="record-status" data-motion={booking.status === "COMPLETED" ? "confirm" : "replace"}>
+              {booking.status}
+            </span>
           </div>
 
           <RentalProgress custody={custody} />
           <div className="context-grid">
             <section className="task-panel task-stack">
-              <h2 className="section-title">{taskTitle}</h2>
+              <h2 key={physicalStage} data-motion="replace" className="section-title">{taskTitle}</h2>
               {ownerView && booking.status === "PENDING" && (
                 <p>Requested by <Link className="text-brand underline" href={`/profile/${booking.renterId}`}>{booking.renter.name}</Link></p>
               )}
@@ -332,7 +334,7 @@ export default async function BookingPage({
                 {custody.openCase && " · Dispute open"}
               </p>
               {trust?.bonus && (
-                <div className="rounded-2xl bg-wash p-4 text-sm">
+                <div data-motion={trust.bonus === "EARNED" ? "confirm" : "notice"} className="rounded-2xl bg-wash p-4 text-sm">
                   <h2 className="font-semibold">Trust points</h2>
                   <p className="my-1">{{
                     EARNED: `+${REWARD_POINTS} for this paid rental. Your total is capped at 100.`,

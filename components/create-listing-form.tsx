@@ -240,7 +240,7 @@ export function CreateListingForm({ stations }: CreateListingFormProps) {
       ) : null}
 
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" disabled={loading} className="action-primary">
+        <button type="submit" disabled={loading} data-motion={loading ? "progress" : undefined} className="action-primary">
           {t(loading ? "editor.publishing" : "editor.publish")}
         </button>
         <button

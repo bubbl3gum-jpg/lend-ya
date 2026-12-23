@@ -133,13 +133,13 @@ export function PasswordResetForm() {
             </div>
             {fieldError === "confirmation" && <p id="reset-confirmation-error" role="alert" className="auth-error">Your passwords don’t match. Enter the same password in both fields.</p>}
             <p className="auth-security-note">Updating your password signs you out on all devices. Your profile, listings and rental history stay with your account.</p>
-            <button className="auth-primary" type="submit" disabled={view === "pending"}>{view === "pending" ? "Updating password…" : "Update password"}</button>
+            <button className="auth-primary" type="submit" data-motion={view === "pending" ? "progress" : undefined} disabled={view === "pending"}>{view === "pending" ? "Updating password…" : "Update password"}</button>
             <span className="auth-sr-only" role="status">{view === "pending" ? "Updating your password. Please wait." : ""}</span>
           </form>
         ) : (
           <>
             <div ref={feedback} tabIndex={-1} className={`auth-feedback ${view === "success" ? "auth-received" : "auth-reset-feedback"}`} role={view === "success" ? "status" : "alert"}>
-              {view === "success" && <span className="auth-seal" aria-hidden="true">✓</span>}
+              {view === "success" && <span className="auth-seal" data-motion="confirm" aria-hidden="true">✓</span>}
               <h1>{view === "success" ? "Your password is updated" : view === "invalid" ? "Let’s get you a new link" : view === "uncertain" ? "We couldn’t confirm the reset" : "Reset is unavailable"}</h1>
               <p>{view === "success"
                 ? "Your password has been reset and your account sessions have been signed out. Sign in with your new password when you’re ready."

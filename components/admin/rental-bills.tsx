@@ -98,7 +98,7 @@ export function RentalBills({ bills }: { bills: RentalBill[] }) {
         </div>
       </div>
       {approval?.stage === "paid" && (
-        <p role="status" className="mt-3 rounded-xl bg-wash p-3 font-medium">
+        <p role="status" data-motion={approval.replayed ? "notice" : "confirm"} className="mt-3 rounded-xl bg-wash p-3 font-medium">
           {approval.replayed ? "Bill already paid. No extra charge." : "Bill paid."} Booking #{approval.bookingId}
         </p>
       )}
@@ -157,7 +157,7 @@ export function RentalBills({ bills }: { bills: RentalBill[] }) {
                   <BillBreakdown bill={bill} />
                   {reviewing && bill.eligible && bill.canPay && (
                     <div className="mt-4 rounded-xl bg-wash p-4">
-                      <p aria-live="polite">
+                      <p aria-live="polite" data-motion="replace">
                         Transfer <strong>{formatCredits(bill.fee)} credits</strong> from {bill.renterName} (#{bill.renterId})
                         {" "}to {bill.ownerName} (#{bill.ownerId})?
                       </p>
@@ -180,6 +180,7 @@ export function RentalBills({ bills }: { bills: RentalBill[] }) {
                         <button
                           type="button"
                           className="action-primary"
+                          data-motion={busy ? "progress" : undefined}
                           disabled={busy || refreshing}
                           onKeyDown={event => {
                             if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();

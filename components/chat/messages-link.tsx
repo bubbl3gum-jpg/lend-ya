@@ -34,7 +34,7 @@ export function MessagesLink({ userId }: { userId: number }) {
     >
       {t("nav.messages")}
       {showCount && (
-        <span className="rounded-full bg-action px-2 py-0.5 text-xs font-semibold text-white">
+        <span key={unread} data-motion="replace" className="rounded-full bg-action px-2 py-0.5 text-xs font-semibold text-white tabular-nums">
           <span aria-hidden="true">{unread}</span>
           <span className="sr-only" id="chat-unread">{t("nav.unread", { count: unread })}</span>
         </span>

@@ -121,7 +121,7 @@ export function RentalCharges({ bill, owner, detailed = false }: {
         </p>
       )}
       {detailed && bill.approvedAt && (
-        <p>Approved {formatRentalTime(bill.approvedAt)}</p>
+        <p data-motion="confirm">Approved {formatRentalTime(bill.approvedAt)}</p>
       )}
       {detailed && <DailyRateBreakdown {...bill} />}
     </section>

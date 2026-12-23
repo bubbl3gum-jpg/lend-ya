@@ -66,7 +66,7 @@ function Proposal({ booking, owner, busy, send }: {
     invalid = t.zh ? "取件時間必須早於歸還時間。" : "Pickup must be before return.";
   }
   return (
-    <form className="grid min-w-0 gap-3" onSubmit={(event) => {
+    <form data-motion="replace" className="grid min-w-0 gap-3" onSubmit={(event) => {
       event.preventDefault();
       if (!invalid) send({ action: "PROPOSE", bookingId, stage, kind, currentAt, proposedAt });
     }}>
@@ -81,7 +81,7 @@ function Proposal({ booking, owner, busy, send }: {
           ))}
         </fieldset>
       )}
-      <p>{kind === "EXTEND"
+      <p key={kind} data-motion="replace">{kind === "EXTEND"
         ? t.zh ? "延後這次交接的時間。" : "Move this handoff later."
         : t.zh ? "選擇更早或更晚的交接時間。" : "Move this handoff earlier or later."}</p>
       <label>{t.proposed} (Asia/Taipei)
@@ -89,7 +89,7 @@ function Proposal({ booking, owner, busy, send }: {
           aria-invalid={!!(draft && invalid)} aria-describedby={draft && invalid ? "handoff-invalid" : undefined}
           disabled={busy} onChange={(e) => setDraft(e.target.value)} />
       </label>
-      {draft && invalid && <p id="handoff-invalid" role="alert" className="text-danger">{invalid}</p>}
+      {draft && invalid && <p id="handoff-invalid" role="alert" data-motion="notice" className="text-danger">{invalid}</p>}
       <p className="text-sm text-muted">{t.zh
         ? "送出即表示你同意。對方需在兩個時間中較早者之前、且雙方皆未報到時同意，才會更新交接時間。"
         : "Sending confirms your agreement. The other person must agree before either time passes or anyone checks in."}</p>
@@ -175,7 +175,7 @@ export function HandoffTime({ panel: { bookings, requests, unavailable }, ownerI
       {featured && (
         <button type="button" lang={t.locale} className={styles.update} aria-haspopup="dialog" onClick={open}>
           <span aria-live="polite">
-            <strong>#{featured.bookingId} · {t.stage[featured.stage]} · {t.status[featured.status]}</strong>
+            <strong key={`${featured.id}-${featured.status}`} className="inline-block" data-motion={featured.status === "ACCEPTED" ? "confirm" : "replace"}>#{featured.bookingId} · {t.stage[featured.stage]} · {t.status[featured.status]}</strong>
             <span className="block">{featured.requesterId === ownerId ? t.owner : t.renter} · {t.kind[featured.kind]} · {formatTime(t.locale, featured.proposedAt)} ({t.zone})</span>
           </span>
           <span className="shrink-0 font-semibold text-brand underline">{featured.status === "PENDING" && featured.requesterId !== userId
@@ -203,7 +203,7 @@ export function HandoffTime({ panel: { bookings, requests, unavailable }, ownerI
         {closed && (
           <div className="grid gap-2 border-t border-line pt-3">
             <p className="font-semibold">#{closed.bookingId} · {t.stage[closed.stage]} · {formatTime(t.locale, closed.currentAt)} ({t.zone})</p>
-            <p role="status">{closed.overdue
+            <p role="status" data-motion="notice">{closed.overdue
               ? t.zh ? "已過原訂交接時間。請傳訊息聯絡對方，並到訂單查看後續步驟。" : "The scheduled time has passed. Message each other here and open the booking for next steps."
               : t.zh ? "這次交接目前無法變更時間。請到訂單確認交接或審查進度。" : "Time changes are unavailable for this handoff. Open the booking to check the handoff or review status."}</p>
             <Link href={`/bookings/${closed.bookingId}`} prefetch={false} className="action-secondary justify-center">
@@ -213,7 +213,7 @@ export function HandoffTime({ panel: { bookings, requests, unavailable }, ownerI
         )}
         {target && !booking && !closed && (
           <div className="grid gap-2">
-            <p role="status">{t.zh ? "交接資料已變更，請再次確認。" : "The handoff changed. Review it again."}</p>
+            <p role="status" data-motion="notice">{t.zh ? "交接資料已變更，請再次確認。" : "The handoff changed. Review it again."}</p>
             {latest && <button className="action-secondary justify-center" onClick={() => {
               select(latest);
               setError("");
@@ -231,7 +231,7 @@ export function HandoffTime({ panel: { bookings, requests, unavailable }, ownerI
               <p className="text-sm text-muted">{t.zh ? "原每小時租金及押金規則仍適用。" : "The same hourly rate and deposit rules apply."}</p>
             </div>
             {pending ? (
-              <div key={pending.id} className="grid gap-3">
+              <div key={pending.id} data-motion="replace" className="grid gap-3">
                 <RequestRecord entry={pending} ownerId={ownerId} />
                 {pending.requesterId === userId ? (
                   <>
@@ -254,8 +254,8 @@ export function HandoffTime({ panel: { bookings, requests, unavailable }, ownerI
             ) : <Proposal key={booking.bookingId} booking={booking} owner={owner} busy={busy} send={send} />}
           </>
         )}
-        {busy && <p role="status">{t.zh ? "儲存中…" : "Saving…"}</p>}
-        {error && <p className="text-danger" role="alert">{error}</p>}
+        {busy && <p role="status" data-motion="progress">{t.zh ? "儲存中…" : "Saving…"}</p>}
+        {error && <p className="text-danger" role="alert" data-motion="notice">{error}</p>}
         {!!history.length && (
           <details open={!booking} className="border-t border-line">
             <summary className="py-3 font-semibold">{t.zh ? "近期申請" : "Recent requests"} · {t.zone}</summary>

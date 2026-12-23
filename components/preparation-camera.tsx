@@ -35,7 +35,7 @@ function CapturedPhoto({
           src={url}
           width={240}
           height={180}
-          className="h-auto rounded-lg"
+          className="rental-still h-auto rounded-lg"
           alt={`Preparation photo ${number}`}
         />
       )}
@@ -179,6 +179,7 @@ export function PreparationCamera({
           <button
             className={buttonStyle}
             type="button"
+            data-motion={!ready || saving ? "progress" : "replace"}
             onClick={capture}
             disabled={!ready || saving || files.length >= maxFiles}
           >
@@ -187,6 +188,7 @@ export function PreparationCamera({
           <button
             className={buttonStyle}
             type="button"
+            data-motion="replace"
             disabled={saving}
             onClick={() => setOpen(false)}
           >
@@ -197,6 +199,7 @@ export function PreparationCamera({
         <button
           type="button"
           className={buttonStyle}
+          data-motion="replace"
           disabled={files.length >= maxFiles}
           onClick={() => {
             setError("");

@@ -151,7 +151,7 @@ function RescheduleReturn({ handoff, owner }: { handoff: MemberHandoff; owner: b
     <div className="min-w-0 space-y-3 rounded-xl bg-wash p-4 text-ink" aria-busy={busy}>
       <h4 className="text-base font-semibold">{plan?.accepted ? "Return time confirmed" : "Reschedule the return"}</h4>
       {plan && (
-        <p role="status">
+        <p role="status" data-motion={plan.accepted ? "confirm" : "replace"}>
           {plan.accepted ? "Meet at " : plan.missed ? "Missed return time · " : plan.declined ? "Declined time · " : "Proposed time · "}
           <time className="font-medium" dateTime={plan.at}>{formatRentalTime(plan.at)}</time>
         </p>
@@ -205,7 +205,7 @@ function LateEstimate({ handoff }: { handoff: MemberHandoff }) {
   if (!estimate) return null;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line p-4">
-      <div role="status" className="space-y-1">
+      <div role="status" data-motion={refreshing ? "progress" : undefined} className="space-y-1 tabular-nums">
         <p className="font-semibold">Estimated late fee · {formatCredits(estimate.fee)} credits</p>
         <p>{estimate.hours} started {estimate.hours === 1 ? "hour" : "hours"} as of {formatRentalTime(handoff.asOf)}
           {estimate.capped && " · Deposit limit reached"}</p>
@@ -343,7 +343,7 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
   return (
     <section id={`handoff-${handoff.stage}`} aria-label="Handoff attendance"
       className="min-w-0 scroll-mt-6 space-y-3 text-sm [overflow-wrap:anywhere]">
-      <div role="status" className={`space-y-1 rounded-xl p-4 ${caution ? "bg-caution-surface text-caution" : "bg-wash text-ink"}`}>
+      <div role="status" data-motion="notice" className={`space-y-1 rounded-xl p-4 ${caution ? "bg-caution-surface text-caution" : "bg-wash text-ink"}`}>
         <h3 className="text-base font-semibold">{title}</h3>
         {(!decision && reviewMinutes < GRACE_MINUTES || handoff.fastRecovery) && (
           <p className="font-medium">Developer Mode · {handoff.fastRecovery
@@ -419,7 +419,7 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
       {children}
       {statement ? (
         <div>
-          <p role="status" className="font-medium text-brand">Statement received</p>
+          <p data-motion="confirm" role="status" className="font-medium text-brand">Statement received</p>
           <Disclosure title="View your private statement">
             <p className="whitespace-pre-wrap">{statement}</p>
           </Disclosure>

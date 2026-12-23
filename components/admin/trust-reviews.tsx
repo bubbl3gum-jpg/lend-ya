@@ -177,7 +177,7 @@ function FollowUpForm({ row, action, cancel, finish }: {
   }
 
   return (
-    <form onSubmit={submit} className="mt-3 space-y-3 rounded-xl bg-wash p-4">
+    <form data-motion="enter" onSubmit={submit} className="mt-3 space-y-3 rounded-xl bg-wash p-4">
       {repeat && row.reschedule && (
         <>
           <p className="font-semibold">Replacement meetup · {adminDate(row.reschedule.at)}</p>
@@ -229,7 +229,7 @@ function FollowUpForm({ row, action, cancel, finish }: {
       )}
       {error && <p role="alert" className="text-danger">{error}</p>}
       <div className="flex flex-wrap gap-3">
-        <button className="action-primary" disabled={busy || !valid} type="submit">
+        <button className="action-primary" data-motion={busy ? "progress" : undefined} disabled={busy || !valid} type="submit">
           {busy ? "Saving…" : followUpLabels[action].confirm}
         </button>
         <button className="action-secondary" type="button" onClick={cancel} disabled={busy}>Cancel</button>
@@ -285,7 +285,7 @@ function OwnerUpdateForm({ row, cancel, finish }: {
   }
 
   return (
-    <form className="mt-3 space-y-3" onSubmit={publish} aria-busy={busy}>
+    <form data-motion="enter" className="mt-3 space-y-3" onSubmit={publish} aria-busy={busy}>
       <label className="block font-semibold">
         Choose an update for <bdi>{row.owner}</bdi>
         <select required value={code} disabled={busy} className="mt-2 block min-h-11 w-full max-w-md rounded-xl border border-line px-3"
@@ -304,7 +304,7 @@ function OwnerUpdateForm({ row, cancel, finish }: {
       <p>Only the owner sees this update on the booking. The audit log records who published it and when.</p>
       {error && <p role="alert" className="text-danger">{error}</p>}
       <div className="flex flex-wrap gap-3">
-        <button type="submit" className="action-primary" disabled={busy || !preview || unchanged}>
+        <button type="submit" data-motion={busy ? "progress" : undefined} className="action-primary" disabled={busy || !preview || unchanged}>
           {busy ? "Publishing…" : "Publish to owner’s booking"}
         </button>
         <button type="button" className="action-secondary" onClick={cancel} disabled={busy}>Cancel</button>
@@ -439,7 +439,7 @@ function ReviewForm({ row, cancel, finish }: {
   }
 
   return (
-    <form onSubmit={submit} className="mt-4 space-y-4 rounded-xl bg-wash p-4 sm:p-5">
+    <form data-motion="enter" onSubmit={submit} className="mt-4 space-y-4 rounded-xl bg-wash p-4 sm:p-5">
       <div className="grid gap-4 sm:grid-cols-2">
         <Participant role="Owner" name={row.owner} checkIn={row.ownerCheckIn} note={row.ownerNote} />
         <Participant role="Renter" name={row.renter} checkIn={row.renterCheckIn} note={row.renterNote} />
@@ -505,7 +505,7 @@ function ReviewForm({ row, cancel, finish }: {
       </div>
       {error && <p role="alert" className="text-danger">{error}</p>}
       <div className="flex flex-wrap gap-3">
-        <button type="submit" disabled={busy || !ready} className="action-primary">
+        <button type="submit" data-motion={busy ? "progress" : undefined} disabled={busy || !ready} className="action-primary">
           {busy ? "Saving…" : reversing ? "Confirm reversal" : "Save decision"}
         </button>
         <button type="button" disabled={busy} className="action-secondary" onClick={cancel}>Cancel</button>

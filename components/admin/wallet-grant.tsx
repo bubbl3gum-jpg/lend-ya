@@ -70,7 +70,7 @@ export function WalletGrant({ member }: { member: Member }) {
   if (step.stage === "done") {
     return (
       <div className="task-stack">
-        <div role="status">
+        <div role="status" data-motion={step.replayed ? "notice" : "confirm"}>
           <h2 className="section-title mb-2">Grant confirmed</h2>
           <p>{member.name} received {formatCredits(step.amount)} credits.</p>
           {step.replayed && <p className="text-sm text-muted">This grant was already recorded. No extra credits were added.</p>}
@@ -123,7 +123,7 @@ export function WalletGrant({ member }: { member: Member }) {
   const busy = step.stage === "pending";
   return (
     <div className="task-stack">
-      <div aria-live="polite">
+      <div aria-live="polite" data-motion="replace">
         <h2 className="section-title mb-2">Review grant</h2>
         <p>Add <strong>{formatCredits(step.grant.amount)} credits</strong> to <strong>{member.name}</strong> (#{member.id}).</p>
         <p className="text-sm text-muted">{member.email}</p>
@@ -146,6 +146,7 @@ export function WalletGrant({ member }: { member: Member }) {
         <button
           type="button"
           className="action-primary"
+          data-motion={busy ? "progress" : undefined}
           disabled={busy}
           onKeyDown={(event) => {
             if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();

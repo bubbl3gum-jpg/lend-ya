@@ -1,0 +1,26 @@
+/* Keep inputs, table rows and camera frames stationary while users work. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(.auth-shell > form[data-auth-ready], .recovery-sheet, #admin-content form[action^="/admin/"]) {
+    transition: border-color var(--motion-hover) var(--ease-premium);
+  }
+
+  :is(.auth-shell > form[data-auth-ready], .recovery-sheet, #admin-content form[action^="/admin/"]):focus-within {
+    border-color: color-mix(in srgb, var(--accent) 48%, var(--rule));
+  }
+
+  .face-steps > li,
+  .face-documents > label {
+    transition:
+      border-color var(--motion-panel) var(--ease-settle),
+      background-color var(--motion-hover) var(--ease-premium);
+  }
+
+  .face-documents > label:has(input:checked) {
+    background-color: color-mix(in srgb, var(--accent) 8%, var(--sheet));
+  }
+
+  #admin-content tbody tr,
+  .admin-status {
+    transition: background-color var(--motion-fast) var(--ease-premium);
+  }
+}

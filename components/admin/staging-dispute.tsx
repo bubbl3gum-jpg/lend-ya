@@ -63,14 +63,14 @@ export function StagingDispute({ id, revision, owner, renter, outcome }: Props) 
     }
   }
 
-  if (status === "saved") return <p role="status">Decision saved. Refreshing the case…</p>;
+  if (status === "saved") return <p role="status" data-motion="confirm">Decision saved. Refreshing the case…</p>;
   return (
     <section id="decide-dispute" className="surface mt-6 scroll-mt-24 break-words">
       <p className="kicker">Private staging · Admin</p>
       <h2 className="section-title my-3">Resolve dispute #{id}</h2>
       {preview ? (
         <div className="grid gap-3">
-          <div role="status" className="context-panel grid gap-3">
+          <div role="status" data-motion="enter" className="context-panel grid gap-3">
             <h3 className="font-semibold">Review your final decision</h3>
             {action === "DISMISS" ? <p>Dismiss this dispute. No trust points will be deducted.</p> : (
               <p>Confirm responsibility and deduct <strong>{deduction} trust {deduction === 1 ? "point" : "points"}</strong> from
@@ -90,7 +90,7 @@ export function StagingDispute({ id, revision, owner, renter, outcome }: Props) 
             <>
               <p className="text-sm">Saving closes the dispute and records your Admin decision permanently.</p>
               <div className="flex flex-wrap gap-3">
-                <button className="action-primary" type="button" disabled={status === "saving"} onClick={save}>
+                <button className="action-primary" type="button" data-motion={status === "saving" ? "progress" : undefined} disabled={status === "saving"} onClick={save}>
                   {status === "saving" ? "Saving…" : "Save final decision"}
                 </button>
                 <button className="action-secondary" type="button" disabled={status === "saving"}
@@ -123,7 +123,7 @@ export function StagingDispute({ id, revision, owner, renter, outcome }: Props) 
               </label>
             </div>
             {action === "CONFIRM" && (
-              <div className="grid min-w-0 gap-4 border-y py-4 sm:grid-cols-2">
+              <div data-motion="replace" className="grid min-w-0 gap-4 border-y py-4 sm:grid-cols-2">
                 <fieldset className="min-w-0">
                   <legend className="font-medium">Responsible participant</legend>
                   <label className={choice}>

@@ -136,7 +136,7 @@ export function RentalEvidenceForm({
         }
       }}
     >
-      <h3 className="text-lg font-semibold">{title}</h3>
+      <h3 data-motion="replace" className="text-lg font-semibold">{title}</h3>
       <p className="text-muted">
         {ownerPreparation
           ? "Photograph the item now, then record its condition for the renter."
@@ -201,7 +201,7 @@ export function RentalEvidenceForm({
             {files.length > 0 && (
               <ul className="space-y-1 text-sm">
                 {files.map((file, index) => (
-                  <li key={index}>
+                  <li key={index} data-motion="replace">
                     {file.name}{" "}
                     <button
                       type="button"
@@ -325,6 +325,7 @@ export function RentalEvidenceForm({
         </p>
       ) : null}
       <button
+        data-motion={busy ? "progress" : undefined}
         disabled={
           busy ||
           !confirmed ||

@@ -124,9 +124,9 @@ export function ChatLogs({ adminId, lookupOnly = false }: { adminId: number; loo
         </button>
       </form>
       <p className="my-3 text-sm text-muted">Booking search shows the full conversation for that item and both participants. It may cover other bookings.</p>
-      {error && <p role="alert" className="text-danger">{error}</p>}
-      {query && !directory && !error && <p role="status">Finding conversations…</p>}
-      {directory && !directory.conversations.length && <p role="status">No matching conversations.</p>}
+      {error && <p role="alert" data-motion="notice" className="text-danger">{error}</p>}
+      {query && !directory && !error && <p role="status" data-motion="progress">Finding conversations…</p>}
+      {directory && !directory.conversations.length && <p role="status" data-motion="notice">No matching conversations.</p>}
       <ul className="divide-y divide-line">
         {directory?.conversations.map(c => (
           <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
@@ -162,8 +162,8 @@ function TranscriptView({ review, read, close }: {
         {page && <button type="button" className={button} onClick={() => read()}>Latest messages</button>}
         {error && <button type="button" className={button} onClick={() => read(review.before)}>Retry</button>}
       </div>
-      {!page && !error && <p role="status">Opening messages…</p>}
-      {error && <p role="alert" className="text-danger">{error}</p>}
+      {!page && !error && <p role="status" data-motion="progress">Opening messages…</p>}
+      {error && <p role="alert" data-motion="notice" className="text-danger">{error}</p>}
       {page && <>
         <p className="mb-3 text-sm text-muted">Messages appear in the order sent. Held and rejected messages were withheld from the recipient.</p>
         {page.nextBefore && <button className={button} onClick={() => read(page.nextBefore!)}>Older messages</button>}

@@ -47,6 +47,7 @@ export function MarketplaceHomeView({
               fill
               priority
               sizes="(max-width:760px) 95vw, 45vw"
+              data-listing-cover="hero"
               src={feature.media[0].url}
               alt={feature.title}
             />
@@ -92,6 +93,7 @@ export function MarketplaceHomeView({
                     <Image
                       fill
                       sizes="(max-width:760px) 92vw, 26vw"
+                      data-listing-cover="card"
                       src={item.media[0].url}
                       alt={item.title}
                     />

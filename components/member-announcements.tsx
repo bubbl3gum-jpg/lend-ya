@@ -59,7 +59,7 @@ export function MemberAnnouncements({ notices }: { notices: Notice[] | null }) {
   }, [cutoff, nextExpiry]);
 
   if (!notices) {
-    return <p lang={locale} className="bg-caution-surface px-6 py-3 text-sm text-caution">{labels.error}</p>;
+    return <p lang={locale} data-motion="notice" className="bg-caution-surface px-6 py-3 text-sm text-caution">{labels.error}</p>;
   }
   const [latest, ...others] = active;
   if (!latest) return null;
@@ -68,11 +68,11 @@ export function MemberAnnouncements({ notices }: { notices: Notice[] | null }) {
     <section lang={locale} aria-label={labels.heading} className="border-b border-line bg-wash text-sm text-ink">
       <details className="group mx-auto max-w-[90rem] px-6">
         <summary className="flex min-h-12 items-center gap-3 py-2">
-          <span className="shrink-0 font-semibold text-brand">{labels.heading} ({active.length})</span>
-          <bdi className="min-w-0 truncate font-medium group-open:whitespace-normal [overflow-wrap:anywhere]">
+          <span key={active.length} data-motion="replace" className="shrink-0 font-semibold text-brand tabular-nums">{labels.heading} ({active.length})</span>
+          <bdi key={latest.id} data-motion="replace" className="min-w-0 truncate font-medium group-open:whitespace-normal [overflow-wrap:anywhere]">
             {latest.title}
           </bdi>
-          <svg aria-hidden="true" viewBox="0 0 16 16" className="ml-auto size-4 shrink-0 group-open:rotate-180">
+          <svg aria-hidden="true" viewBox="0 0 16 16" className="ml-auto size-4 shrink-0 motion-safe:transition-transform duration-(--motion-fast) ease-(--ease-transition) group-open:rotate-180">
             <path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.5" />
           </svg>
         </summary>

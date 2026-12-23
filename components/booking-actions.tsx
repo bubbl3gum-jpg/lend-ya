@@ -224,7 +224,7 @@ export function BookingActions({
           />
         ) : null}
         {status === "HANDOFF_PENDING" && isOwner ? (
-          <p className="text-sm">
+          <p data-motion="confirm" className="text-sm">
             Owner handoff saved. Waiting for the borrower to review and confirm
             receipt.
           </p>
@@ -251,7 +251,7 @@ export function BookingActions({
           </button>
         ) : null}
         {physicalStage === "RETURN_PENDING" && isBorrower ? (
-          <p className="text-sm">
+          <p data-motion="confirm" className="text-sm">
             Return evidence saved. Waiting for owner physical receipt
             verification, then separate inspection.
           </p>
@@ -272,13 +272,14 @@ export function BookingActions({
           </p>
         ) : null}
         {status === "INSPECTION" && isBorrower && !inspectionRecorded ? (
-          <p className="text-sm">The owner is inspecting your return.</p>
+          <p data-motion="replace" className="text-sm">The owner is inspecting your return.</p>
         ) : null}
         {["IN_USE", "RETURN_PENDING", "INSPECTION"].includes(status) &&
         isParticipant &&
         !hasDispute ? (
           disputeOpen ? (
             <form
+              data-motion="enter"
               id="booking-dispute"
               tabIndex={-1}
               className="space-y-3 rounded-xl border border-rose-200 p-4"
@@ -351,9 +352,9 @@ export function BookingActions({
             Normal rental completion is blocked.
           </p>
         ) : null}
-        {busy ? <p role="status">Saving booking…</p> : null}
+        {busy ? <p data-motion="progress" role="status">Saving booking…</p> : null}
         {message ? (
-          <p role="status" className="text-sm text-brand">
+          <p data-motion="notice" role="status" className="text-sm text-brand">
             {message}
           </p>
         ) : null}

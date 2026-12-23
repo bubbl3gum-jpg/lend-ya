@@ -175,7 +175,7 @@ export function ReturnCase(props: ReturnCaseProps) {
             Request Admin follow-up
           </button>
           {request !== "ready" && (
-            <div className="space-y-2" role="group" aria-labelledby="return-case-confirm">
+            <div data-motion="enter" className="space-y-2" role="group" aria-labelledby="return-case-confirm">
               <p id="return-case-confirm">Ask Admin to follow up on this booking? This records one request. It won’t open a dispute or file a police report.</p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" disabled={busy} className="action-primary" onClick={() => void requestHelp()}>
@@ -189,7 +189,7 @@ export function ReturnCase(props: ReturnCaseProps) {
         </div>
       )}
       {request === "sent" && !details.requestedAt && !receivedAt && (
-        <p role="status">Admin follow-up requested. Refresh for the latest progress.</p>
+        <p data-motion="confirm" role="status">Admin follow-up requested. Refresh for the latest progress.</p>
       )}
       {error && <p role="alert" className="text-danger">{error}</p>}
 

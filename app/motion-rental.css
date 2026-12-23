@@ -1,0 +1,41 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Keep the native date picker, map and focus outline in control. */
+  .rental-request input[type="datetime-local"],
+  .rental-actions select:required {
+    transition: border-color var(--motion-fast) var(--ease-transition),
+      background-color var(--motion-hover) var(--ease-transition);
+  }
+
+  .rental-request input[type="datetime-local"]:focus,
+  .rental-actions select:required:focus {
+    border-color: var(--accent);
+    background-color: color-mix(in srgb, var(--wash) 45%, var(--sheet));
+  }
+
+  .rental-request .mrt-station-list button[aria-pressed] {
+    transition: box-shadow var(--motion-hover) var(--ease-settle),
+      border-color var(--motion-fast) var(--ease-transition);
+  }
+
+  /* Reveal only the newly selected station and the saved milestone mark.
+     Polling for changes leaves the other check marks and instructions still. */
+  .rental-request .mrt-selector > ul > li,
+  .task-progress li[data-recorded="true"] > [aria-hidden="true"] {
+    animation: rental-mark var(--motion-hover) var(--ease-settle);
+  }
+
+  .task-progress li {
+    transition: border-color var(--motion-panel) var(--ease-premium),
+      color var(--motion-fast) var(--ease-transition);
+  }
+
+  /* The local photo preview is a still. Never fade the camera or a QR code. */
+  .rental-still {
+    animation: rental-mark var(--motion-panel) var(--ease-transition);
+  }
+
+  @keyframes rental-mark {
+    from { opacity: 0.68; }
+    to { opacity: 1; }
+  }
+}

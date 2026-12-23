@@ -97,14 +97,14 @@ export function StartConversation({ listingId, userId, returnBookingId, activeBo
 
   return (
     <div className="mb-1" data-chat-ready={String(ready)}>
-      <button type="button" className={changeTime ? "action-secondary gap-2" : "action-primary gap-2"} disabled={!ready || busy} onClick={start}>
+      <button type="button" className={changeTime ? "action-secondary gap-2" : "action-primary gap-2"} disabled={!ready || busy} aria-busy={busy} onClick={start}>
         <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
           <path d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-6 4V5a1 1 0 0 1 1-1Z" />
           <path d="M7 9h10M7 13h6" />
         </svg>
         {busy ? "Opening chat…" : label ?? (returnBookingId ? "Arrange return in chat" : "Chat with Owner")}
       </button>
-      {error && <p className="mt-2 text-danger" role="alert">{error}</p>}
+      {error && <p className="mt-2 text-danger" role="alert" data-motion="notice">{error}</p>}
     </div>
   );
 }
@@ -147,22 +147,22 @@ export function Inbox({ userId }: { userId: number }) {
   return (
     <div className="context-grid">
       <section aria-label="Conversations" className="min-w-0">
-        {(error || poll.error) && <p role="alert" className="text-danger">{error || poll.error}</p>}
-        {next === undefined && !poll.error && <p role="status">Loading conversations…</p>}
+        {(error || poll.error) && <p role="alert" data-motion="notice" className="text-danger">{error || poll.error}</p>}
+        {next === undefined && !poll.error && <p role="status" data-motion="progress">Loading conversations…</p>}
         {next !== undefined && !rows.length && (
-          <div className="task-panel space-y-3">
+          <div className="task-panel space-y-3" data-motion="enter">
             <h2 className="section-title">No conversations yet</h2>
             <p>Open a listing and choose Chat with Owner to ask about dates, pickup or the item.</p>
             <Link href="/listings" className="action-primary">Browse listings</Link>
           </div>
         )}
-        <ul className="divide-y divide-line">
+        <ul className={`${styles.inbox} divide-y divide-line`} data-motion={rows.length ? "enter" : undefined}>
           {rows.map((c) => (
             <li key={c.id}>
               <Link className="block space-y-1 border-l-2 border-transparent p-4 hover:border-brand hover:bg-wash" href={`/messages/${c.id}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold wrap-anywhere"><bdi>{otherParty(c, userId).name}</bdi></span>
-                  {c.unreadCount > 0 && <span className="rounded-full bg-action px-3 py-1 text-xs font-medium text-white">{c.unreadCount} unread</span>}
+                  {c.unreadCount > 0 && <span key={c.unreadCount} data-motion="replace" className="rounded-full bg-action px-3 py-1 text-xs font-medium text-white tabular-nums">{c.unreadCount} unread</span>}
                 </div>
                 <p className="text-sm font-medium text-brand wrap-anywhere">{c.listing.title}</p>
                 <p className="line-clamp-2 text-ink wrap-anywhere" dir="auto">{c.latestMessage?.body ?? "No messages yet"}</p>
@@ -183,7 +183,7 @@ export function Inbox({ userId }: { userId: number }) {
         <h2 className="section-title">Private messages</h2>
         <p>Messages are kept without automatic deletion for rental disputes and safety reviews, including blocked link attempts. Admins can review the full conversation and their access is logged. Assigned reviewers see up to five messages in each case snapshot. Chat is not end-to-end encrypted.</p>
         {(cases.length > 0 || notices.length > 0) && <h3 className="font-semibold">Safety notices and case decisions</h3>}
-        {notices.map((n) => <p key={n.id}>{n.corrected ? "Corrected warning" : "Warning"}: {n.reason}</p>)}
+        {notices.map((n) => <p key={n.id} data-motion="notice">{n.corrected ? "Corrected warning" : "Warning"}: {n.reason}</p>)}
         {cases.some((c) => c.status === "DECIDED" && c.kind !== "APPEAL") && (
           <label>Appeal explanation (visible to the assigned reviewer)
             <textarea className={input} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -208,7 +208,7 @@ export function Inbox({ userId }: { userId: number }) {
           setCases((old) => mergeById(old, result.cases));
           setCaseNext(result.nextBefore);
         })}>Load older cases</button>}
-        {feedback && <p role="status">{feedback}</p>}
+        {feedback && <p role="status" data-motion="notice">{feedback}</p>}
         <Link href="/customer-service" className={link}>Customer service and rental obligations</Link>
       </aside>
     </div>
@@ -222,19 +222,19 @@ function messageKey() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
 }
 
-function Receipt({ message, through }: { message: Message; through: number }) {
+function Receipt({ message, through, latest }: { message: Message; through: number; latest: boolean }) {
   if (message.status === "HELD") return <span>Not delivered — awaiting review</span>;
   if (message.linkBlocked) return <span>Not delivered · Links aren’t allowed</span>;
   if (message.status === "REJECTED") return <span>Not delivered — see the decision in your inbox</span>;
   if (message.deliverySequence === null) return <span>Not delivered</span>;
   return through >= message.deliverySequence ? (
-    <svg role="img" aria-label="Read" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+    <svg role="img" data-motion={latest ? "confirm" : undefined} aria-label="Read" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
       <title>Read</title>
       <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
       <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
     </svg>
   ) : (
-    <span title="Sent">
+    <span title="Sent" data-motion={latest ? "confirm" : undefined}>
       <span className="sr-only">Sent</span>
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
         <path d="m4 12 5 5L20 6" />
@@ -309,6 +309,7 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
   const draft = useRef<HTMLTextAreaElement>(null);
   const safety = useRef<HTMLDialogElement>(null);
   const positioned = useRef(false);
+  const historyAnchor = useRef<{ id: string; offset: number } | null>(null);
   const [showBooking, setShowBooking] = useState(false);
   const [scrolledUp, setScrolledUp] = useState(false);
   const follow = useRef(true);
@@ -372,6 +373,17 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
     observer.observe(el);
     return () => observer.disconnect();
   }, [loaded]);
+
+  // Prepending a page can also remove its load button and regroup day labels.
+  // Pin the existing row instead of estimating a delta from the scroll height.
+  useLayoutEffect(() => {
+    const anchor = historyAnchor.current;
+    historyAnchor.current = null;
+    const el = log.current;
+    if (!el || !anchor || follow.current) return;
+    const row = el.querySelector<HTMLElement>(`[data-message="${anchor.id}"]`);
+    if (row) el.scrollTop = row.offsetTop - anchor.offset;
+  }, [messages, next]);
 
   const latest = messages.at(-1)?.id;
   const firstUnread = unread[0]?.id;
@@ -443,14 +455,14 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
     return (
       <div className="task-stack p-5">
         <Link href="/messages" className={link}>← Messages inbox</Link>
-        {poll.error ? <p role="alert" className="text-danger">{poll.error}</p> : <p role="status">Loading conversation…</p>}
+        {poll.error ? <p role="alert" data-motion="notice" className="text-danger">{poll.error}</p> : <p role="status" data-motion="progress">Loading conversation…</p>}
       </div>
     );
   }
 
   const profile = `/profile/${other.id}?role=${owner ? "renter" : "owner"}`;
   return (
-    <section aria-label="Conversation" className={styles.thread} data-palette={palette}>
+    <section aria-label="Conversation" className={styles.thread} data-palette={palette} data-motion="replace">
       <header className={styles.header}>
         <Link href="/messages" className={styles.icon} aria-label="Messages inbox" title="Messages inbox">
           <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -499,6 +511,11 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
           {next && (
             <button className={styles.older} onClick={() => perform(async () => {
               const r = await requestChat<History>(`${url}/messages?before=${next}&limit=50`);
+              const el = log.current;
+              const row = el?.querySelector<HTMLElement>("[data-message]");
+              if (el && row?.dataset.message) {
+                historyAnchor.current = { id: row.dataset.message, offset: row.offsetTop - el.scrollTop };
+              }
               follow.current = false;
               merge(r.messages);
               setNext(r.nextBefore);
@@ -534,7 +551,7 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
                           data-receipt={!own && m.deliverySequence !== null && m.deliverySequence > meta.lastReadSequence ? m.id : undefined}>
                           {date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
                         </time>
-                        {own && <Receipt message={m} through={meta.otherReadSequence} />}
+                        {own && <Receipt message={m} through={meta.otherReadSequence} latest={m.id === latest} />}
                       </div>
                     </div>
                     {!own && (
@@ -561,7 +578,9 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
               el.scrollTop = el.scrollHeight;
             }
           }}>
-            {unreadDirection ? `${meta.unreadCount} unread ${unreadDirection}` : "Latest ↓"}
+            <span key={unreadDirection ? meta.unreadCount : 0} className="block tabular-nums" data-motion="replace">
+              {unreadDirection ? `${meta.unreadCount} unread ${unreadDirection}` : "Latest ↓"}
+            </span>
           </button>
         )}
       </div>
@@ -571,13 +590,13 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
           Messages are saved. Admins can review the full chat for late returns, missing items or abuse. Access is logged.
         </p>
         {meta.contactRestricted && (
-          <p role="status" className="px-2 pb-2 text-sm">Free-text contact is restricted. Use <button className={link} onClick={() => openSafety(null)}>Safety options</button> for reports and rental coordination.</p>
+          <p role="status" data-motion="notice" className="px-2 pb-2 text-sm">Free-text contact is restricted. Use <button className={link} onClick={() => openSafety(null)}>Safety options</button> for reports and rental coordination.</p>
         )}
-        {(error || poll.error) && <p role="alert" className="px-2 pb-2 text-sm text-danger">{error || poll.error}</p>}
-        {feedback && <p role="status" className="px-2 pb-2 text-sm">{feedback}</p>}
+        {(error || poll.error) && <p role="alert" data-motion="notice" className="px-2 pb-2 text-sm text-danger">{error || poll.error}</p>}
+        {feedback && <p role="status" data-motion="notice" className="px-2 pb-2 text-sm">{feedback}</p>}
         <form onSubmit={(e) => { e.preventDefault(); void send(); }}>
           {showBooking && (
-            <label className="mb-2 flex flex-wrap items-center gap-2 text-sm">Optional booking reference
+            <label data-motion="enter" className="mb-2 flex flex-wrap items-center gap-2 text-sm">Optional booking reference
               <input type="number" min="1" className="w-36 rounded-lg border border-line px-3 py-2 text-base"
                 value={booking} onChange={(e) => setBooking(e.target.value)} disabled={meta.contactRestricted} />
             </label>
@@ -588,7 +607,7 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
               title={showBooking ? "Remove booking reference" : "Add booking reference"}
               onClick={() => { setShowBooking(!showBooking); setBooking(""); }}>
               <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                <path d={showBooking ? "M5 5l14 14M19 5 5 19" : "M4 12h16M12 4v16"} />
+                <path d="M4 12h16M12 4v16" />
               </svg>
             </button>
             <textarea
@@ -605,7 +624,7 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
                 }
               }}
             />
-            <button className={styles.send} aria-label="Send message" title="Send message" aria-busy={busy} disabled={busy || meta.contactRestricted || !content.trim()}>
+            <button className={styles.send} aria-label="Send message" title="Send message" aria-busy={busy} data-motion={busy ? "progress" : undefined} disabled={busy || meta.contactRestricted || !content.trim()}>
               <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round">
                 <path d="m3 3 19 9-19 9 3-9Z" /><path d="M6 12h15" />
               </svg>
@@ -619,7 +638,7 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
           <h2 className="section-title" id="safety-title">Contact and safety</h2>
           <button className={styles.icon} aria-label="Close" onClick={() => safety.current?.close()}>✕</button>
         </div>
-        {error && <p role="alert" className="text-danger">{error}</p>}
+        {error && <p role="alert" data-motion="notice" className="text-danger">{error}</p>}
         <p>Chat keeps messages and blocked link attempts for safety reviews and rental disputes. Admins can review the full conversation and their access is logged. Assigned reviewers see up to five messages in each case snapshot. Reports and flags do not automatically penalize accounts.</p>
         <button className={button} onClick={() => perform(async () => {
           await requestChat(`${url}/block`, { blocked: !meta.blockedByMe });

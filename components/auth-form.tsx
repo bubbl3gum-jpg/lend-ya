@@ -219,6 +219,7 @@ export function AuthForm({ mode, photos = "off", allowPhone = false }: AuthFormP
 
         <button
           type="submit"
+          data-motion={loading ? "progress" : undefined}
           disabled={!ready || loading || photos === "unavailable"}
           className="w-full rounded-xl bg-action px-4 py-3 font-medium text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
