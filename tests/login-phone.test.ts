@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createCipheriv, hkdfSync, randomBytes } from "node:crypto";
-import { openRegistrationPhone, registrationContact, registrationPhoneEnabled } from "../lib/identity/registration-phone";
+import { openRegistrationPhone, registrationContact, registrationPhoneEnabled, storeRegistrationPhone } from "../lib/identity/registration-phone";
 import { build } from "esbuild";
 import { expect } from "playwright/test";
 import { localeCookie } from "../lib/i18n/core";
@@ -182,7 +182,7 @@ test("registration, camera retries and login only send a private contact with co
   }
 });
 
-test("both reviewed sites require separate phone consent and the preview never falls back to the mail key", () => {
+function phoneSites() {
   // Local synthetic environment values only. No requests are sent.
   const root = randomBytes(32);
   const phoneKey = Buffer.from(hkdfSync("sha256", root, "hustlen-staging", "registration-phone:v1", 32));
@@ -201,6 +201,11 @@ test("both reviewed sites require separate phone consent and the preview never f
     REGISTRATION_PHONE_ENCRYPTION_KEY: phoneKey.toString("base64"),
   };
   delete preview.RECOVERY_EMAIL_ENCRYPTION_KEY;
+  return { root, phoneKey, primary, preview };
+}
+
+test("both reviewed sites require separate phone consent and the preview never falls back to the mail key", () => {
+  const { root, phoneKey, primary, preview } = phoneSites();
   for (const invalid of [
     { RAILWAY_SERVICE_ID: primary.RAILWAY_SERVICE_ID },
     { REGISTRATION_PHONE_ENCRYPTION_KEY: "bad" },
@@ -245,6 +250,48 @@ test("both reviewed sites require separate phone consent and the preview never f
       assert.equal(openRegistrationPhone(42, 1, old), null);
       assert.equal(openRegistrationPhone(42, 2, old), null);
       assert.equal(openRegistrationPhone(42, 2, current.subarray(0, -1)), null);
+    }
+  } finally { process.env = original; }
+});
+
+test("dedicated phone keys work in both directions and never fall back on a bad override", async () => {
+  const { primary, preview } = phoneSites();
+  const dedicated = randomBytes(32).toString("base64");
+  const mail = primary.RECOVERY_EMAIL_ENCRYPTION_KEY!;
+  const canonical = "+12025550142";
+  const sites = [primary, preview].map(site => ({ ...site, REGISTRATION_PHONE_ENCRYPTION_KEY: dedicated }));
+  for (const site of sites) {
+    for (const invalid of ["", "bad", dedicated + "\n", dedicated.slice(0, -1), mail]) {
+      assert.equal(registrationPhoneEnabled({
+        ...site, RECOVERY_EMAIL_ENCRYPTION_KEY: mail, REGISTRATION_PHONE_ENCRYPTION_KEY: invalid,
+      }), false);
+    }
+  }
+  assert.equal(registrationPhoneEnabled({
+    ...preview, REGISTRATION_PHONE_ENCRYPTION_KEY: undefined, RECOVERY_EMAIL_ENCRYPTION_KEY: mail,
+  }), false);
+
+  // Exercise the actual insert path, capturing only its bound synthetic ciphertext.
+  const original = process.env;
+  try {
+    for (const [sender, recipient] of [sites, [...sites].reverse()]) {
+      process.env = sender;
+      let payload = Buffer.alloc(0);
+      const tx = {
+        $queryRaw: async () => [{ allowed: true }],
+        $executeRaw: async (_sql: TemplateStringsArray, id: number, bytes: Buffer) => {
+          assert.equal(id, 42);
+          payload = Buffer.from(bytes);
+          return 1;
+        },
+      } as unknown as Parameters<typeof storeRegistrationPhone>[0];
+      await storeRegistrationPhone(tx, 42, canonical);
+      assert.equal(payload.includes(canonical), false);
+      process.env = recipient;
+      assert.equal(openRegistrationPhone(42, 2, payload), canonical);
+      assert.equal(openRegistrationPhone(42, 1, payload), null);
+      process.env = primary;
+      assert.equal(openRegistrationPhone(42, 2, payload), null);
     }
   } finally { process.env = original; }
 });

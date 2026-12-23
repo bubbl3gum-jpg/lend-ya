@@ -14,15 +14,17 @@ export function normalizeRegistrationPhone(value: unknown): string | null {
 const phoneConsentVersion = "unresolved-return-v1";
 
 function registrationKey(env: NodeJS.ProcessEnv) {
-  // The preview has no mail credentials. Give it only the base64-encoded
-  // phone subkey derived on the primary so both services seal the same format.
-  const preview = knownStagingService(env) && !primaryStagingService(env);
-  const encoded = (preview ? env.REGISTRATION_PHONE_ENCRYPTION_KEY : env.RECOVERY_EMAIL_ENCRYPTION_KEY) ?? "";
+  // Both sites can share a dedicated phone key. A malformed configured value
+  // must never cause a silent switch back to the legacy derivation.
+  const dedicated = env.REGISTRATION_PHONE_ENCRYPTION_KEY;
+  const mail = env.RECOVERY_EMAIL_ENCRYPTION_KEY ?? "";
+  const encoded = dedicated ?? mail;
   const root = Buffer.from(encoded, "base64");
   if (root.length !== 32 || root.toString("base64") !== encoded) return null;
-  if (preview) return encoded === env.RECOVERY_EMAIL_ENCRYPTION_KEY ? null : root;
-  // Independent from the email outbox encryption key. Retain the original
-  // secret for this version when planning future rotations.
+  if (dedicated !== undefined) return root.equals(Buffer.from(mail, "base64")) ? null : root;
+  // Existing primary installations may still use their original subkey.
+  // Preview must never derive a phone key from mail credentials.
+  if (knownStagingService(env) && !primaryStagingService(env)) return null;
   return Buffer.from(hkdfSync("sha256", root, "hustlen-staging", "registration-phone:v1", 32));
 }
 
