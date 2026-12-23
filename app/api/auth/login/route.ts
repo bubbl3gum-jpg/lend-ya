@@ -1,4 +1,3 @@
-import { registrationContact } from "@/lib/identity/registration-phone";
 import { authenticationRequestError } from "@/lib/auth-request";
 import { authenticationLimit } from "@/lib/auth-rate-limit";
 import {
@@ -32,9 +31,8 @@ export async function POST(request: Request): Promise<Response> {
     return apiError("Request body must be a valid JSON object.", 400);
   }
 
-  // The shared signup/login form also sends a display name. It has no
-  // authority. Never accept an account ID, role or session from this body.
-  if (Object.keys(body).some((key) => !["email", "password", "name", "phone", "phoneConsent"].includes(key)) ||
+  // Some older clients send a display name. Ignore it and reject any contact fields.
+  if (Object.keys(body).some((key) => !["email", "password", "name"].includes(key)) ||
       (body.name !== undefined && typeof body.name !== "string")) {
     return apiError("Provide a valid email and password.", 400);
   }
@@ -43,10 +41,6 @@ export async function POST(request: Request): Promise<Response> {
   if (!email || !password) {
     return apiError("Provide a valid email and password.", 400);
   }
-
-  const contact = registrationContact(request, body);
-  if ("error" in contact) return apiError(contact.error, contact.status);
-  const { phone } = contact;
 
   try {
     const limited = await authenticationLimit("login", email);
@@ -69,7 +63,7 @@ export async function POST(request: Request): Promise<Response> {
       process.env.HUSTLEN_SUPPORT_STAFF_CANDIDATE === "owned-synthetic-only"
     )
       await createOwnedSupportSession(email, password);
-    else await createSession(user.id, user.passwordHash, phone);
+    else await createSession(user.id, user.passwordHash);
     return Response.json({
       user: {
         id: user.id,

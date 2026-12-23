@@ -29,7 +29,7 @@ The browser can report completion without proving that a match occurred. No auth
 
 ## Required private test phone on staging
 
-Both Railway signup pages require a valid-format test number and a separate consent check before camera capture. The server repeats validation. A missing key, invalid binding or failed encrypted insert prevents account creation. The phone is unverified. It cannot identify a login or reset a password. Existing accounts can still sign in by email and password and can supply a missing number during sign-in. An existing value is never overwritten. Local demos outside staging do not collect numbers.
+Both Railway signup pages require a valid-format test number and a separate consent check before camera capture. The server repeats validation. A missing key, invalid binding or failed encrypted insert prevents account creation. The phone is unverified. It cannot identify a login or reset a password. Existing accounts with or without a saved number sign in with email and password. Login cannot add or change a phone number. Local demos outside staging do not collect numbers.
 
 The signed-in member can open **Account → Personal details → View number** and re-enter their password. The server binds the request to the current session, accepts no member ID, and allows five checks per 15 minutes. The number disappears after 30 seconds or when the tab is hidden. Stored numbers stay out of member profiles, routine Admin records, chat and owner reports.
 

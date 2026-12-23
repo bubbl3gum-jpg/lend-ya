@@ -20,9 +20,7 @@ type AuthFormProps = {
 };
 
 export function AuthForm({ mode, allowPhone = false, photos = "off" }: AuthFormProps) {
-  const [addPhone, setAddPhone] = useState(false);
   const requiresPhone = mode === "register" && allowPhone;
-  const showPhone = requiresPhone || (mode === "login" && allowPhone && addPhone);
   const { locale, t } = useLocale();
   const zh = locale === "zh-TW";
   const requiresPhotos = mode === "register" && photos !== "off";
@@ -33,7 +31,7 @@ export function AuthForm({ mode, allowPhone = false, photos = "off" }: AuthFormP
   );
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const contact = showPhone ? phone.trim() : "";
+  const contact = requiresPhone ? phone.trim() : "";
   const [phoneConsent, setPhoneConsent] = useState(false);
   const privateContact = contact && phoneConsent ? { phone: contact, phoneConsent: "unresolved-return-v1" } : null;
   const [email, setEmail] = useState("");
@@ -93,10 +91,9 @@ export function AuthForm({ mode, allowPhone = false, photos = "off" }: AuthFormP
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...(mode === "register" ? { name } : {}),
+          ...(mode === "register" ? { name, ...privateContact } : {}),
           email,
           password,
-          ...privateContact,
         }),
       });
 
@@ -187,34 +184,14 @@ export function AuthForm({ mode, allowPhone = false, photos = "off" }: AuthFormP
           />
         </label>
 
-        {mode === "login" && allowPhone && (
-          <label lang={locale} className="flex min-h-11 cursor-pointer items-center gap-3 border-t border-line pt-2 text-sm font-medium text-ink">
-            <input
-              className="size-4 shrink-0 accent-brand"
-              type="checkbox"
-              disabled={!ready || loading}
-              checked={addPhone}
-              onChange={event => {
-                setAddPhone(event.target.checked);
-                if (!event.target.checked) {
-                  setPhone("");
-                  setPhoneConsent(false);
-                }
-                setError("");
-              }}
-            />
-            {t("auth.addPhone")}
-          </label>
-        )}
-
-        {showPhone && (
+        {requiresPhone && (
           <div lang={locale}>
             <label className="block text-sm font-medium text-ink">
-              {t("auth.phone")}{requiresPhone && (zh ? "（必填）" : " (required)")}
+              {t("auth.phone")}{zh ? "（必填）" : " (required)"}
               <input
                 disabled={!ready || loading}
                 type="tel"
-                required={requiresPhone}
+                required
                 autoComplete="off"
                 maxLength={32}
                 value={phone}
@@ -229,23 +206,21 @@ export function AuthForm({ mode, allowPhone = false, photos = "off" }: AuthFormP
               />
             </label>
             <p id="registration-phone-help" className="mt-1 text-sm text-muted">
-              {t(mode === "login" ? "auth.loginPhoneHelp" : "auth.phoneHelp")}
+              {t("auth.phoneHelp")}
             </p>
-            {(requiresPhone || contact) && (
-              <label className="mt-2 flex min-h-11 cursor-pointer items-start gap-3 text-sm text-ink">
-                <input
-                  className="mt-1 size-4 shrink-0 accent-brand"
-                  type="checkbox"
-                  disabled={!ready || loading}
-                  checked={phoneConsent}
-                  onChange={event => setPhoneConsent(event.target.checked)}
-                  required
-                />
-                {zh
-                  ? "我同意 Hustlen’ 加密保存這個測試號碼至帳號刪除。其他會員無法查看。只有負責調查的授權管理員，為準備疑似竊盜案件文件時才能查看。每次查看都會留下紀錄。"
-                  : "I agree to Hustlen’ storing this test number encrypted until account deletion. Other members cannot see it. Only the authorized Admin investigating a suspected theft may view it to prepare case documents. Every Admin view is logged."}
-              </label>
-            )}
+            <label className="mt-2 flex min-h-11 cursor-pointer items-start gap-3 text-sm text-ink">
+              <input
+                className="mt-1 size-4 shrink-0 accent-brand"
+                type="checkbox"
+                disabled={!ready || loading}
+                checked={phoneConsent}
+                onChange={event => setPhoneConsent(event.target.checked)}
+                required
+              />
+              {zh
+                ? "我同意 Hustlen’ 加密保存這個測試號碼至帳號刪除。其他會員無法查看。只有負責調查的授權管理員，為準備疑似竊盜案件文件時才能查看。每次查看都會留下紀錄。"
+                : "I agree to Hustlen’ storing this test number encrypted until account deletion. Other members cannot see it. Only the authorized Admin investigating a suspected theft may view it to prepare case documents. Every Admin view is logged."}
+            </label>
           </div>
         )}
 

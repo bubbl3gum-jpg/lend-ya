@@ -40,21 +40,13 @@ export function signupPhoneMode(env = process.env) {
   return registrationPhoneEnabled(env) ? "required" : "unavailable";
 }
 
-export function signupContact(request: Request, body: Record<string, unknown>, env = process.env) {
+export function signupContact(request: Request, body: Record<string, unknown>, env = process.env):
+  { phone?: string } | { error: string; status: number } {
   const mode = signupPhoneMode(env);
   if (mode === "unavailable") return { error: "Private phone storage is unavailable. Try again later.", status: 503 };
-  if (mode === "required" && (body.phone == null || body.phone === "")) {
-    return { error: "Enter a phone number to create your account.", status: 400 };
-  }
-  return registrationContact(request, body, env);
-}
-
-// Existing users may still sign in without adding a contact.
-// Phone numbers never identify an account or replace sign-in credentials.
-export function registrationContact(request: Request, body: Record<string, unknown>, env = process.env):
-  { phone?: string } | { error: string; status: number } {
   if (body.phone == null || body.phone === "") {
-    return body.phoneConsent == null ? {} : { error: "Enter a phone number or remove the phone consent.", status: 400 };
+    if (mode === "off" && body.phoneConsent == null) return {};
+    return { error: "Enter a phone number to create your account.", status: 400 };
   }
   const phone = normalizeRegistrationPhone(body.phone);
   if (!phone) return { error: "Enter a Taiwan mobile number or use + and the country code.", status: 400 };
@@ -62,7 +54,7 @@ export function registrationContact(request: Request, body: Record<string, unkno
     return { error: "Agree to the private use of this number.", status: 400 };
   }
   const origin = stagingOrigin(env);
-  if (!origin || !registrationPhoneEnabled(env)) {
+  if (!origin || mode !== "required") {
     return { error: "Private phone storage is unavailable. Try again later.", status: 503 };
   }
   if (request.headers.get("origin") !== origin || request.headers.get("host") !== new URL(origin).host ||
@@ -120,16 +112,4 @@ export async function storeRegistrationPhone(tx: Prisma.TransactionClient, userI
   const inserted = await tx.$executeRaw`INSERT INTO manual_panel.registration_phone (user_id, encrypted_phone, version)
     VALUES (${userId}, ${payload}, 2)`;
   if (inserted !== 1) throw new Error("Private contact storage unavailable.");
-}
-
-// The user ID comes from the password-verified session. Never look up a
-// number, overwrite a prior entry, or disclose whether a contact exists.
-export async function addFirstLoginPhone(tx: Prisma.TransactionClient, userId: number, phone: string) {
-  const payload = await encryptedContact(tx, userId, phone);
-  await tx.$executeRaw`INSERT INTO manual_panel.registration_phone (user_id, encrypted_phone, version)
-    SELECT u.id, ${payload}, 2 FROM public."User" u
-    WHERE u.id = ${userId} AND u.role = 'USER' AND u."accountStatus" = 'ACTIVE'
-      AND NOT EXISTS (SELECT FROM public."StaffAccountAssociation" a WHERE a."userId" = u.id)
-      AND NOT EXISTS (SELECT FROM public."ChatReviewer" r WHERE r."userId" = u.id)
-    ON CONFLICT DO NOTHING`;
 }

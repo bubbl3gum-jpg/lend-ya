@@ -169,14 +169,22 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     await exerciseStagingWallet(runtime);
     await exerciseStagingOnboarding(runtime);
     await exerciseAnnouncementDrafts(runtime);
-    // Simulate the old four-argument entry point on a populated disposable
-    // cluster. Upgrading must retire the overload even for legacy web clients.
+    // Simulate the legacy login policy and review overload on a populated cluster.
+    const contacts = () => owner.query("SELECT user_id, encrypted_phone, version FROM manual_panel.registration_phone ORDER BY user_id");
+    const stored = (await contacts()).rows;
+    assert.ok(stored.length > 0);
     await owner.query(`
+      CREATE POLICY first_login_phone ON manual_panel.registration_phone
+        FOR INSERT TO lendya_staging_app WITH CHECK (false);
       DROP FUNCTION manual_panel.review_return_identity(text,int,int,int,text);
       CREATE FUNCTION manual_panel.review_return_identity(text,int,int,int)
         RETURNS TABLE(phone bytea,photo boolean) LANGUAGE sql AS 'SELECT NULL::bytea, false';`);
     // A subsequent staging release must preserve all grants and their audit history.
     await installStagingAccess(owner);
+    assert.deepEqual((await contacts()).rows, stored);
+    assert.deepEqual((await owner.query(`SELECT policyname FROM pg_policies
+      WHERE schemaname='manual_panel' AND tablename='registration_phone' AND cmd='INSERT'`)).rows,
+      [{ policyname: "register_phone" }]);
     assert.deepEqual((await owner.query(`SELECT
       to_regprocedure('manual_panel.review_return_identity(text,int,int,int)') IS NULL AS retired,
       to_regprocedure('manual_panel.review_return_identity(text,int,int,int,text)') IS NOT NULL AS upgraded`)).rows,

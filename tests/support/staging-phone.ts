@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createDecipheriv, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { PrismaClient } from "@prisma/client";
-import { addFirstLoginPhone, registrationStart, storeRegistrationPhone } from "../../lib/identity/registration-phone";
+import { registrationStart, storeRegistrationPhone } from "../../lib/identity/registration-phone";
 
 // Run only inside the synthetic staging cluster. The owner connection here
 // verifies a round trip. The app has no direct table read access.
@@ -55,40 +55,25 @@ export async function exerciseRegistrationPhone(runtime: PrismaClient, owner: Cl
     const saved = async (id: number): Promise<Buffer | undefined> =>
       (await owner.query("SELECT encrypted_phone FROM manual_panel.registration_phone WHERE user_id=$1", [id]))
         .rows[0]?.encrypted_phone;
-    const signIn = (member: typeof user, contact?: string) =>
-      persistVerifiedSession(member.id, member.passwordHash, newSessionCredential(), runtime, contact);
+    const signIn = (member: typeof user) =>
+      persistVerifiedSession(member.id, member.passwordHash, newSessionCredential(), runtime);
     const sessions = () => runtime.authSession.count({ where: { userId: oldUser.id } });
-    const other = "+12025550143";
-    await signIn(oldUser);
-    assert.equal(await saved(oldUser.id), undefined);
-    // An earlier sign-in or a fresh session for a different user is insufficient.
-    await assert.rejects(runtime.$transaction(tx => addFirstLoginPhone(tx, oldUser.id, phone)), /42501/);
-    await assert.rejects(runtime.$transaction(async tx => {
-      await persistSession(user.id, newSessionCredential(), tx);
-      await addFirstLoginPhone(tx, oldUser.id, phone);
-    }), /42501/);
     const before = await sessions();
-    await assert.rejects(signIn({ ...oldUser, passwordHash: randomUUID() }, other), /Credentials changed/);
-    await assert.rejects(signIn(oldUser, "invalid"), /Private contact storage unavailable/);
+    await assert.rejects(signIn({ ...oldUser, passwordHash: randomUUID() }), /Credentials changed/);
+    // A new session for this very member used to authorize an insert. It no longer does.
+    await assert.rejects(runtime.$transaction(async tx => {
+      await persistSession(oldUser.id, newSessionCredential(), tx);
+      await storeRegistrationPhone(tx, oldUser.id, phone);
+    }), /42501/);
     assert.equal(await sessions(), before);
+    await Promise.all([signIn(oldUser), signIn(oldUser)]);
+    assert.equal(await sessions(), before + 2);
     assert.equal(await saved(oldUser.id), undefined);
-    await signIn(oldUser, other);
-    const first = await saved(oldUser.id);
-    assert.ok(first && !first.includes(other));
-    assert.equal(open(oldUser.id, first), other);
-    await signIn(oldUser, phone);
-    assert.deepEqual(await saved(oldUser.id), first);
-    await signIn(user, other);
+    await signIn(user);
     assert.deepEqual(await saved(user.id), payload);
     const admin = await runtime.user.findFirstOrThrow({ where: { role: "ADMIN" } });
-    await signIn(admin, phone);
+    await signIn(admin);
     assert.equal(await saved(admin.id), undefined);
-
-    const racing = await runtime.user.create({ data: { ...account, email: "race-phone@example.test" } });
-    await Promise.all([signIn(racing, phone), signIn(racing, other)]);
-    const concurrent = await saved(racing.id);
-    assert.ok(concurrent && [phone, other].includes(open(racing.id, concurrent)));
-    assert.equal(await runtime.authSession.count({ where: { userId: racing.id } }), 2);
   } finally {
     if (original === undefined) delete process.env.RECOVERY_EMAIL_ENCRYPTION_KEY;
     else process.env.RECOVERY_EMAIL_ENCRYPTION_KEY = original;

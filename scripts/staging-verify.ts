@@ -62,7 +62,9 @@ export async function verificationReady() {
         AND NOT has_any_column_privilege('manual_panel.registration_phone','SELECT,UPDATE')
         AND NOT has_table_privilege('manual_panel.registration_phone','DELETE')
         AND EXISTS (SELECT FROM pg_policies WHERE schemaname='manual_panel'
-          AND tablename='registration_phone' AND policyname='first_login_phone' AND cmd='INSERT')
+          AND tablename='registration_phone' AND policyname='register_phone' AND cmd='INSERT')
+        AND NOT EXISTS (SELECT FROM pg_policies WHERE schemaname='manual_panel'
+          AND tablename='registration_phone' AND policyname='first_login_phone')
         AND row_security_active('manual_panel.registration_phone') AS ready`;
     if (!features?.ready) throw new Error("Staging private contact and case permissions incomplete.");
     if (!registrationPhoneEnabled()) throw new Error("Staging private contact key unavailable.");

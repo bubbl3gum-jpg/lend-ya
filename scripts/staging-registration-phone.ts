@@ -1,7 +1,7 @@
 import type { Client } from "pg";
 
 // Contact details stay out of public.User and all member/admin projections.
-// Only signup or issuance of a new session permits an insert. No direct read, edit or delete grant.
+// Only signup permits an insert. No direct read, edit or delete grant.
 export async function installRegistrationPhone(client: Pick<Client, "query">) {
   await client.query(`
     CREATE TABLE IF NOT EXISTS manual_panel.registration_phone (
@@ -22,15 +22,6 @@ export async function installRegistrationPhone(client: Pick<Client, "query">) {
           AND u."createdAt" = (transaction_timestamp() AT TIME ZONE 'UTC')::timestamp(3)
       ));
     DROP POLICY IF EXISTS first_login_phone ON manual_panel.registration_phone;
-    CREATE POLICY first_login_phone ON manual_panel.registration_phone FOR INSERT TO lendya_staging_app
-      WITH CHECK (version = 2 AND EXISTS (
-        SELECT FROM public."AuthSession" s JOIN public."User" u ON u.id = s."userId"
-        WHERE s."userId" = user_id AND s.xmin = pg_current_xact_id()::xid
-          AND s."expiresAt" > (statement_timestamp() AT TIME ZONE 'UTC')
-          AND u.role = 'USER' AND u."accountStatus" = 'ACTIVE'
-          AND NOT EXISTS (SELECT FROM public."StaffAccountAssociation" a WHERE a."userId" = u.id)
-          AND NOT EXISTS (SELECT FROM public."ChatReviewer" r WHERE r."userId" = u.id)
-      ));
     GRANT INSERT(user_id, encrypted_phone, version) ON manual_panel.registration_phone TO lendya_staging_app;
 
     -- The web service verifies the current password before calling this function.

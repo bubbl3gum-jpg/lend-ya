@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createCipheriv, hkdfSync, randomBytes } from "node:crypto";
-import { openRegistrationPhone, registrationContact, registrationPhoneEnabled, signupContact, signupPhoneMode, storeRegistrationPhone } from "../lib/identity/registration-phone";
+import { openRegistrationPhone, registrationPhoneEnabled, signupContact, signupPhoneMode, storeRegistrationPhone } from "../lib/identity/registration-phone";
 import { build } from "esbuild";
 import { expect } from "playwright/test";
 import { localeCookie } from "../lib/i18n/core";
 import { launchBrowser } from "./support/browser";
 
-test("registration, camera retries and login only send a private contact with consent", async t => {
+test("signup and camera retries require phone consent while login only sends email and password", async t => {
   // Mount the real forms independently of the deployment-only Railway gate.
   const bundle = await build({
     stdin: {
@@ -77,7 +77,6 @@ test("registration, camera retries and login only send a private contact with co
     }
     return route.abort();
   });
-  const optIn = page.getByRole("checkbox", { name: /add a private phone|新增私人手機/iu });
   const agree = page.getByRole("checkbox", { name: /I agree|我同意/u });
   const phone = page.locator('input[type="tel"]');
   async function mount(path: string) {
@@ -88,7 +87,7 @@ test("registration, camera retries and login only send a private contact with co
 
   for (const path of ["/login", "/register"]) {
     await mount(path);
-    await expect(optIn).toHaveCount(0);
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
     await expect(phone).toHaveCount(0);
   }
   await mount("/register?enabled");
@@ -159,38 +158,23 @@ test("registration, camera retries and login only send a private contact with co
     await mount("/register?enabled");
     await expect(phone).toHaveAccessibleName(locale === "en" ? /required/ : /必填/);
     await expect(agree).toHaveAccessibleName(locale === "en" ? /suspected theft/ : /疑似竊盜/);
+    await expect(phone).toHaveAttribute("autocomplete", "off");
+    await expect(agree).toHaveAccessibleName(locale === "en" ? /Every Admin view is logged/ : /每次查看/);
+
+    // Even if an older caller passes the signup flag, login never collects a contact.
     await mount("/login?enabled");
-    await expect(optIn).toHaveAccessibleName(locale === "en" ? /phone/i : /手機|電話/);
-    await expect(optIn).not.toBeChecked();
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
     await expect(phone).toHaveCount(0);
     const email = page.locator('input[type="email"]');
     const password = page.locator('input[type="password"]');
-    await optIn.check();
     await expect(email).toHaveJSProperty("required", true);
     await expect(password).toHaveJSProperty("required", true);
-    await expect(phone).toHaveAccessibleName(locale === "en" ? /phone/i : /手機|電話/);
-    await expect(phone).toHaveAttribute("autocomplete", "off");
-    await expect(phone).toHaveJSProperty("required", false);
-    await expect(phone).toHaveAccessibleDescription(locale === "en" ? /test number/i : /測試號碼/);
     await email.fill(credentials.email);
     await password.fill(credentials.password);
-    await phone.fill("  " + number + "  ");
-    await expect(agree).toHaveAccessibleName(locale === "en" ? /Every Admin view is logged/ : /每次查看/);
-    await agree.check();
-    await optIn.uncheck();
-    await expect(agree).toHaveCount(0);
-    await expect(phone).toHaveCount(0);
-    await submit.click();
-    await expect(page.getByRole("alert")).toContainText("Test response");
-    await optIn.check();
-    await expect(phone).toHaveValue("");
-    await phone.fill("  " + number + "  ");
-    await expect(agree).not.toBeChecked();
-    await agree.check();
     await submit.click();
     await expect(page.getByRole("alert")).toContainText("Test response");
     assert.equal(page.url(), origin + "/login?enabled");
-    assert.deepEqual(requests.splice(0), [credentials, { ...credentials, ...approved }]);
+    assert.deepEqual(requests.splice(0), [credentials]);
   }
 });
 
@@ -237,8 +221,6 @@ test("staging signup requires a private contact and fails closed with an unavail
       const result = signupContact(request, body, unavailable);
       assert.ok("error" in result && result.status === 503);
     }
-    const login = new Request(origin + "/api/auth/login", { method: "POST" });
-    assert.deepEqual(registrationContact(login, {}, unavailable), {});
   }
 
   const local = { NODE_ENV: "development" } as const;
