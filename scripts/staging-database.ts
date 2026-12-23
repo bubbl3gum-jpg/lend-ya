@@ -11,6 +11,7 @@ import { provisionStagingAdmin } from "./staging-admin";
 import { installRegistrationPhone } from "./staging-registration-phone";
 import { installLocationEvents } from "./staging-location-schema";
 import { installStagingDisputes } from "./staging-dispute";
+import { installHandoffRequests } from "./staging-handoff";
 import { installStagingTrust } from "./staging-trust";
 import { installSimulatedWallet } from "./staging-wallet";
 import { installMemberPublishing } from "./staging-announcements";
@@ -50,7 +51,7 @@ async function atomic(client: Client, work: () => Promise<void>) {
 // Lock the entire predeploy, including Prisma and the MRT import. A partially
 // migrated first deployment may resume only under the same two ownership marks.
 const claimed = new WeakMap<Client, { marker: string; databaseMarker: string }>();
-export async function claimStagingDatabase(client: Client, env: NodeJS.ProcessEnv = process.env) {
+export async function claimStagingDatabase(client: Client, env: NodeJS.ProcessEnv = process.env, existingOnly = false) {
   claimed.delete(client);
   const { app, marker, databaseMarker } = setupBinding(env);
   const { rows: [db] } = await client.query(`
@@ -71,7 +72,7 @@ export async function claimStagingDatabase(client: Client, env: NodeJS.ProcessEn
     claimed.set(client, { marker, databaseMarker });
     return;
   }
-  if (db.marker !== null || db.present) throw new Error("Refusing an unrelated staging database or role.");
+  if (existingOnly || db.marker !== null || db.present) throw new Error("Refusing an unrelated staging database or role.");
   await atomic(client, async () => {
     const { rows: [check] } = await client.query(`
       SELECT NOT EXISTS (SELECT FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname NOT IN ('public','information_schema'))
@@ -203,6 +204,7 @@ export async function installStagingAccess(client: Client) {
     await installSimulatedWallet(client, stagingRole);
     await installStagingDisputes(client);
     await installStagingTrust(client);
+    await installHandoffRequests(client);
     if (reviewerReleaseTarget(process.env)) {
       reviewerId = await grantExistingStagingReviewer(client, process.env.STAGING_ADMIN_EMAIL);
     }
@@ -212,20 +214,25 @@ export async function installStagingAccess(client: Client) {
 }
 
 async function deploy() {
-  // This authentication-only build must leave the shared database untouched
-  // even if Railway retains the previous primary pre-deploy command.
-  if (primaryStagingService(process.env)) {
-    console.log("Using existing primary staging permissions. Database setup skipped.");
-    return;
-  }
+  const handoffsOnly = primaryStagingService(process.env);
   const { owner, app } = setupBinding();
   const client = new Client({ connectionString: owner.toString(), connectionTimeoutMillis: 10_000 });
   try {
     await client.connect();
-    await claimStagingDatabase(client);
+    await claimStagingDatabase(client, process.env, handoffsOnly);
     const runtime = new Client({ connectionString: app.toString(), connectionTimeoutMillis: 10_000 });
     try { await runtime.connect(); }
     finally { await runtime.end(); }
+    if (handoffsOnly) {
+      // This release only adds scheduling on the marked primary staging DB.
+      // Leave existing identity, billing, chat reviewer and runtime grants alone.
+      await atomic(client, async () => {
+        await client.query("SET LOCAL lock_timeout = '5s'");
+        await installHandoffRequests(client);
+      });
+      console.log("Staging handoff requests installed.");
+      return;
+    }
     for (const script of ["db:migrate", "mrt:import"]) {
       const run = spawnSync("npm", ["run", script], {
         env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production",

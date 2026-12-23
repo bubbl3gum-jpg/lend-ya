@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { usePreference } from "@/components/heritage/experience";
+import type { HandoffPanel } from "@/lib/chat/handoff-types";
+import { HandoffTime } from "./handoff-time";
 import styles from "./thread.module.css";
 import { useReadReceipts } from "./use-read-receipts";
 import { useChatPoll } from "./use-chat-poll";
@@ -49,6 +51,7 @@ type Conversation = {
   owner: Person; borrower: Person; unreadCount: number;
   lastReadSequence: number; otherReadSequence: number;
   blockedByMe: boolean; contactRestricted: boolean;
+  handoffs?: HandoffPanel;
 };
 type History = { conversation: Conversation; messages: Message[]; cursor: number; nextBefore: number | null; hasMore: boolean };
 type OwnCase = {
@@ -69,7 +72,9 @@ function Time({ iso }: { iso: string }) {
   return <time dateTime={iso}>{new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time>;
 }
 
-export function StartConversation({ listingId, userId, returnBookingId }: { listingId: number; userId: number; returnBookingId?: number }) {
+export function StartConversation({ listingId, userId, returnBookingId, activeBookingId, label, changeTime }: {
+  listingId: number; userId: number; returnBookingId?: number; activeBookingId?: number; label?: string; changeTime?: boolean;
+}) {
   const requestChat = useMemberRequest(userId);
   const ready = useSyncExternalStore(subscribeHydration, clientReady, serverNotReady);
   const router = useRouter();
@@ -80,8 +85,9 @@ export function StartConversation({ listingId, userId, returnBookingId }: { list
     setBusy(true);
     setError("");
     try {
-      const { conversationId } = await requestChat<{ conversationId: number }>("/api/conversations", { listingId, returnBookingId });
-      router.push(`/messages/${conversationId}`);
+      const { conversationId } = await requestChat<{ conversationId: number }>("/api/conversations",
+        activeBookingId ? { listingId, activeBookingId } : { listingId, returnBookingId });
+      router.push(`/messages/${conversationId}${activeBookingId && changeTime ? `#handoff-${activeBookingId}` : ""}`);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Unable to start chat.");
     } finally {
@@ -91,12 +97,12 @@ export function StartConversation({ listingId, userId, returnBookingId }: { list
 
   return (
     <div className="mb-1" data-chat-ready={String(ready)}>
-      <button type="button" className="action-primary gap-2" disabled={!ready || busy} onClick={start}>
+      <button type="button" className={changeTime ? "action-secondary gap-2" : "action-primary gap-2"} disabled={!ready || busy} onClick={start}>
         <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
           <path d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-6 4V5a1 1 0 0 1 1-1Z" />
           <path d="M7 9h10M7 13h6" />
         </svg>
-        {busy ? "Opening chat…" : returnBookingId ? "Arrange return in chat" : "Chat with Owner"}
+        {busy ? "Opening chat…" : label ?? (returnBookingId ? "Arrange return in chat" : "Chat with Owner")}
       </button>
       {error && <p className="mt-2 text-danger" role="alert">{error}</p>}
     </div>
@@ -466,6 +472,10 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
           </svg>
           <span className="hidden text-sm sm:inline">Safety</span>
         </button>
+        {meta.handoffs && !meta.contactRestricted && (
+          <HandoffTime panel={meta.handoffs} ownerId={meta.owner.id} userId={userId}
+            submit={(body) => requestChat(`${url}/handoffs`, body)} refresh={refresh} />
+        )}
       </header>
       <div className={styles.canvas}>
         <div

@@ -15,6 +15,7 @@ import { exerciseStagingMail } from "./support/staging-mail";
 import { exerciseRentalBilling } from "./support/staging-rental";
 import { exerciseTrust } from "./support/staging-trust";
 import { exerciseDisputes } from "./support/staging-dispute";
+import { exerciseHandoffRequests } from "./support/staging-handoffs";
 import { exerciseTrustDeposit } from "./support/staging-deposit";
 import { exerciseStagingWallet } from "./support/staging-wallet";
 import { recordPhotoAcknowledgement } from "../lib/identity/portrait-workspace";
@@ -97,7 +98,9 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     await assert.rejects(claimStagingDatabase(owner), /nonempty/);
     assert.equal((await owner.query("SELECT FROM pg_roles WHERE rolname=$1", [stagingRole])).rowCount, 0);
     await owner.query("DROP TABLE existing_record");
+    await assert.rejects(claimStagingDatabase(owner, env, true), /unrelated/);
     await claimStagingDatabase(owner);
+    await claimStagingDatabase(owner, env, true);
     await assert.rejects(claimStagingDatabase(owner, { ...env, RAILWAY_PROJECT_ID: randomUUID() }), /unrelated/);
     await assert.rejects(installStagingAccess(owner));
     for (let run = 0; run < 2; run++) {
@@ -184,6 +187,7 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
       await exerciseDisputes(runtime, app);
       await exerciseTrustBilling(runtime, app);
       await exerciseTrustDeposit(runtime);
+      await exerciseHandoffRequests(runtime, app);
       const history = () => app.query(`SELECT booking_id, held, days, extra_hours, fee, completed_at, approved_at
         FROM manual_panel.rental_state ORDER BY booking_id`);
       const saved = (await history()).rows;
