@@ -326,10 +326,21 @@ test("Dusk, explicit choices and local-only migration before hydration", async (
     ["light", null, "dark", "dark"],
     ["light", "invalid", "invalid", "dark"],
   ] as const) {
-    const context = await browser.newContext({ colorScheme: device, baseURL: base });
+    // Seed only the application origin. An init script would also run in
+    // the initial opaque about:blank document, which has no localStorage.
+    const context = await browser.newContext({
+      colorScheme: device,
+      baseURL: base,
+      storageState: legacy ? {
+        cookies: [],
+        origins: [{
+          origin: new URL(base).origin,
+          localStorage: [{ name: "hustlen:catalogue-theme", value: legacy }],
+        }],
+      } : undefined,
+    });
     collectBrowserErrors(context, errors);
     if (cookie) await context.addCookies([{ name: "hustlen_appearance", value: cookie, url: base }]);
-    if (legacy) await context.addInitScript(value => localStorage.setItem("hustlen:catalogue-theme", value), legacy);
     const page = await context.newPage();
     const root = page.locator("html");
     const select = page.getByLabel("Appearance", { exact: true });

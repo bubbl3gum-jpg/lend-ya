@@ -213,7 +213,14 @@ test(
         page.getByRole("combobox", { name: "Category", exact: true }),
       ).toHaveValue("Cameras");
       await expect(page.locator("article")).toHaveCount(1);
-      await page.locator("article").getByRole("link").click();
+      // A result links to both the listing and its owner. Verify each
+      // destination and navigate via the listing's accessible name.
+      const card = page.locator("article");
+      await expect(card.getByRole("link", { name: "Home fixture owner", exact: true }))
+        .toHaveAttribute("href", `/profile/${owner.id}?role=owner`);
+      const item = card.getByRole("link", { name: /Design fixture — Cameras/ });
+      await expect(item).toHaveAttribute("href", `/listings/${visible[0]}`);
+      await item.click();
       await expect(page).toHaveURL(base + "/listings/" + visible[0]);
       await expect(
         page.getByRole("heading", {

@@ -29,10 +29,24 @@ function saveCookie(value: Appearance) {
   }
 }
 
+// Swapping foreground and background through their midpoints can leave
+// text unreadable. Complete only those transitions on a palette change.
+// Hover, press, page and shared-photo motion keep their normal timings.
+function settlePalette() {
+  if (typeof CSSTransition === "undefined") return;
+  for (const effect of document.getAnimations()) {
+    if (effect instanceof CSSTransition &&
+        (effect.transitionProperty === "color" || effect.transitionProperty === "background-color")) {
+      effect.finish();
+    }
+  }
+}
+
 function apply(value: Appearance) {
   const root = document.documentElement;
   if (root.dataset.theme === value) return;
   root.dataset.theme = value;
+  settlePalette();
   window.dispatchEvent(new Event("hustlen:preferences"));
 }
 
@@ -67,11 +81,17 @@ export function watchAppearance() {
   function onStorage(event: StorageEvent) {
     if (event.key === legacyKey) restore();
   }
+  const device = window.matchMedia("(prefers-color-scheme: dark)");
+  function onDeviceChange() {
+    if (document.documentElement.dataset.theme === "system") settlePalette();
+  }
+  device.addEventListener("change", onDeviceChange);
   restore();
   document.getElementById("hustlen-legacy-appearance")?.remove();
   window.addEventListener("storage", onStorage);
   window.addEventListener("pageshow", restore);
   return () => {
+    device.removeEventListener("change", onDeviceChange);
     window.removeEventListener("storage", onStorage);
     window.removeEventListener("pageshow", restore);
   };
