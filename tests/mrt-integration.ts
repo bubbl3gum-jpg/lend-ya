@@ -473,6 +473,10 @@ async function main() {
       fullPage: false,
     });
     await md.getByRole("button", { name: "Confirm meeting station" }).tap();
+    await md.waitFor({ state: "hidden" });
+    // The mobile view copied the borrower's session into a separate context.
+    // Finish its UI lifecycle before the API-only logout invalidates that session.
+    await mobile.close();
     checks.push(
       "Mobile fullscreen modal, touch selection, zoom/reset, no horizontal overflow",
     );

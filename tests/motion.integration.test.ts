@@ -29,6 +29,10 @@ test("Dusk discovery, interruptions and accessible fallbacks", { timeout: 180_00
     if (m.type() === "error" && /hydrat|uncaught|maximum update|content security policy/i.test(m.text())) errors.push(m.text());
   });
   await page.addInitScript(() => {
+    // Exercise both enhancement levels even on a two-core CI worker.
+    const constrained = sessionStorage.getItem("test-low-power") === "yes";
+    Object.defineProperty(navigator, "hardwareConcurrency", { value: constrained ? 2 : 8 });
+    Object.defineProperty(navigator, "deviceMemory", { value: 8 });
     document.addEventListener("animationstart", (e) => {
       if (e.animationName === "aperture") sessionStorage.setItem("test-launches",
         String(Number(sessionStorage.getItem("test-launches")) + 1));
@@ -104,6 +108,15 @@ test("Dusk discovery, interruptions and accessible fallbacks", { timeout: 180_00
     await expect(page.locator("#records")).toBeVisible();
   }
   await expect(live).toHaveCount(0);
+  await page.evaluate(() => sessionStorage.setItem("test-low-power", "yes"));
+  await page.reload();
+  await expect(page.locator("#hustlen-lite")).toHaveCount(1);
+  await firstCard.click();
+  await expect(gallery).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-test-flight", /.+/);
+  await home.click();
+  await expect(page.locator("#records")).toBeVisible();
+
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.evaluate(() => sessionStorage.clear());
