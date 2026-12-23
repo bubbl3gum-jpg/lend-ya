@@ -10,16 +10,19 @@ import test from "node:test";
 import { Client } from "pg";
 import { activateNewBooking } from "../lib/meetup/enrollment";
 import { requireActiveAccounts } from "../lib/marketplace-permissions";
+import { exerciseRegistrationPhone } from "./support/staging-phone";
 import { exerciseStagingMail } from "./support/staging-mail";
 import { exerciseRentalBilling } from "./support/staging-rental";
 import { exerciseTrust } from "./support/staging-trust";
 import { exerciseDisputes } from "./support/staging-dispute";
+import { exerciseHandoffRequests } from "./support/staging-handoffs";
 import { exerciseTrustDeposit } from "./support/staging-deposit";
 import { exerciseStagingWallet } from "./support/staging-wallet";
 import { recordPhotoAcknowledgement } from "../lib/identity/portrait-workspace";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { claimStagingDatabase, installSignupPhotoTable, installStagingAccess } from "../scripts/staging-database";
+import { grantExistingStagingReviewer, verifyStagingReviewer } from "../scripts/staging-chat-reviewer";
 import { stagingRole, verifiedStagingWorkspace } from "../lib/staging-workspace";
 import { activeMemberPublications, appendAnnouncementEvent, insertDraft, publishToMembers } from "../lib/announcements/draft";
 
@@ -58,10 +61,10 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
   };
   // Isolate from local .env files and unrelated test/hosted configuration.
   const original = process.env;
-  process.env = { PATH: original.PATH, HOME: original.HOME, ...env };
+  process.env = { PATH: original.PATH, HOME: original.HOME, TMPDIR: root, ...env };
   const command = (program: string, ...args: string[]) => {
     const result = spawnSync(program, args, {
-      env: { PATH: original.PATH, HOME: original.HOME, LANG: "C", NODE_ENV: "production", DATABASE_URL: adminUrl },
+      env: { PATH: original.PATH, HOME: original.HOME, TMPDIR: root, LANG: "C", NODE_ENV: "production", DATABASE_URL: adminUrl },
       stdio: "pipe", timeout: 90_000,
     });
     assert.equal(result.status, 0, `${program} ${args[0]} failed (details withheld)`);
@@ -98,7 +101,9 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     const secondary = { ...env, RAILWAY_SERVICE_NAME: "lendya-eugene", STAGING_ORIGIN: "https://lendya-eugene-staging.up.railway.app" };
     await assert.rejects(installSignupPhotoTable(owner, env), /Wrong staging service/);
     await assert.rejects(installSignupPhotoTable(owner, secondary), /unrelated/);
+    await assert.rejects(claimStagingDatabase(owner, env, true), /unrelated/);
     await claimStagingDatabase(owner);
+    await claimStagingDatabase(owner, env, true);
     await assert.rejects(claimStagingDatabase(owner, { ...env, RAILWAY_PROJECT_ID: randomUUID() }), /unrelated/);
     await assert.rejects(installStagingAccess(owner));
     for (let run = 0; run < 2; run++) {
@@ -120,12 +125,43 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
       if (!run) await runtime.user.create({ data: { name: "Synthetic", email: "person@example.test", passwordHash: secret() } });
     }
     assert.equal(await runtime.user.count(), 2);
+    assert.equal(await runtime.chatReviewer.count(), 0);
+    const checkRole = new Client({ connectionString: appUrl, connectionTimeoutMillis: 5000 });
+    await checkRole.connect();
+    try {
+      const grant = () => grantExistingStagingReviewer(owner, env.STAGING_ADMIN_EMAIL);
+      await assert.rejects(grantExistingStagingReviewer(owner, "person@example.test"), /existing active/);
+      await assert.rejects(grantExistingStagingReviewer(owner, "missing@example.test"), /existing active/);
+      await owner.query("BEGIN");
+      await owner.query(`CREATE FUNCTION fail_grant_audit() RETURNS trigger LANGUAGE plpgsql AS
+        $$ BEGIN RAISE EXCEPTION 'fixture audit failure'; END $$;
+        CREATE TRIGGER fail_grant_audit BEFORE INSERT ON "AdminAuditLog"
+        FOR EACH ROW EXECUTE FUNCTION fail_grant_audit()`);
+      await assert.rejects(grant(), /fixture audit failure/);
+      await owner.query("ROLLBACK");
+      assert.equal(await runtime.chatReviewer.count(), 0);
+      await owner.query("BEGIN");
+      const id = await grant();
+      assert.equal(await grant(), id);
+      await owner.query("COMMIT");
+      assert.deepEqual(await verifyStagingReviewer(checkRole, id), { enabled: true, audited: true });
+      assert.equal(await runtime.adminAuditLog.count({where: {action:"CHAT_REVIEWER_GRANT",targetId:id}}), 1);
+      await owner.query("BEGIN");
+      await owner.query('UPDATE "ChatReviewer" SET enabled=false WHERE "userId"=$1', [id]);
+      await grant();
+      assert.equal((await verifyStagingReviewer(owner, id)).enabled, false);
+      await owner.query('DELETE FROM "ChatReviewer" WHERE "userId"=$1', [id]);
+      await grant();
+      assert.equal((await verifyStagingReviewer(owner, id)).enabled, false);
+      await owner.query("ROLLBACK");
+    } finally { await checkRole.end(); }
     assert.equal(await verifiedStagingWorkspace(runtime), false);
     delete process.env.STAGING_OWNER_DATABASE_URL;
     assert.equal(await verifiedStagingWorkspace(runtime), true);
     process.env.RAILWAY_ENVIRONMENT_ID = randomUUID();
     assert.equal(await verifiedStagingWorkspace(runtime), false);
     process.env.RAILWAY_ENVIRONMENT_ID = env.RAILWAY_ENVIRONMENT_ID;
+    await exerciseRegistrationPhone(runtime, owner);
     await exerciseStagingMail(runtime);
     await exerciseMarketplaceGrants(runtime, appUrl);
     await exerciseStagingWallet(runtime);
@@ -162,6 +198,7 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
       await exerciseDisputes(runtime, app);
       await exerciseTrustBilling(runtime, app);
       await exerciseTrustDeposit(runtime);
+      await exerciseHandoffRequests(runtime, app);
       const history = () => app.query(`SELECT booking_id, held, days, extra_hours, fee, completed_at, approved_at
         FROM manual_panel.rental_state ORDER BY booking_id`);
       const saved = (await history()).rows;
@@ -184,6 +221,8 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
         'UPDATE "Announcement" SET "startsAt"=now()', 'DELETE FROM "Announcement"',
         'DELETE FROM "AnnouncementEvent"', 'UPDATE "AnnouncementEvent" SET action=\'PUBLISH\'',
         'TRUNCATE "Announcement" CASCADE',
+        'SELECT * FROM manual_panel.registration_phone', 'DELETE FROM manual_panel.registration_phone',
+        'UPDATE manual_panel.registration_phone SET version = 1',
         'DELETE FROM manual_panel.member_publication',
         'INSERT INTO manual_panel.member_publication DEFAULT VALUES',
         'UPDATE manual_panel.member_publication SET version=1',
@@ -338,7 +377,7 @@ async function exerciseMarketplaceGrants(db: PrismaClient, appUrl: string) {
     "--import", "tsx", "--conditions=react-server", "tests/support/staging-chat.ts", String(booking.id),
   ], {
     env: {
-      PATH: process.env.PATH, NODE_ENV: "production", CHAT_ENABLED: "true", DATABASE_URL: appUrl,
+      PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, NODE_ENV: "production", CHAT_ENABLED: "true", DATABASE_URL: appUrl,
       NODE_PATH: join(process.cwd(), "node_modules/next/dist/compiled"),
     },
     encoding: "utf8", timeout: 30_000,
@@ -354,5 +393,5 @@ async function exerciseMarketplaceGrants(db: PrismaClient, appUrl: string) {
       reason: "Synthetic grant check", previousState: { restricted: false }, newState: { restricted: true },
     } });
   });
-  assert.equal(await db.adminAuditLog.count({ where: { targetId: listing.id, adminId } }), 1);
+  assert.equal(await db.adminAuditLog.count({ where: { targetType: "LISTING", targetId: listing.id, adminId } }), 1);
 }

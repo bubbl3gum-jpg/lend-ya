@@ -10,7 +10,7 @@
     },
     {
       "file": "app/api/admin/trust/route.ts",
-      "sha256": "7cb35897f975b44978cc9154fe33b23078ff6e8234c1e31440c384549e992130"
+      "sha256": "89242eeadefec0e72e08d91658a63769a97d4a7762047b97907f5e5222e29192"
     },
     {
       "file": "app/api/admin/wallet/route.ts",
@@ -19,6 +19,6 @@
   ],
   "boundary": "Developer Mode. GET and POST require an active Admin session plus either the exact loopback host and owned professor workspace, or the opt-in private Railway origin and verified restricted staging role and database. POST requires same origin, JSON, custom header and current revision. Staging rechecks the Admin session and role in PostgreSQL. Only controls consented temporary meeting locations.",
   "wallet": "POST requires an active Admin, an owned professor workspace or verified private staging, exact same origin and JSON. Grant requires a positive amount, a reason and a unique grant key. Rental approval accepts only a booking ID and the approval action. PostgreSQL rechecks the session, participant eligibility, clean completed custody and available credits. A single audited transaction releases the deposit and pays the frozen bill once. No authority to change a booking, resolve a dispute or move real funds.",
-  "trust": "Private Railway staging only. POST requires active Admin, same origin and JSON. PostgreSQL locks the booking and checks session, custody and review deadline. Findings need a reason, explicit review of both sides and a current statement snapshot. One audited reversal is allowed. Return decisions affect future billing. Private follow-up requires a confirmed renter absence and an outstanding return. Recording an existing police reference requires an open investigation. No reports are sent. Only a fresh review of both sides can reopen a missed replacement and continue counting capped late hours.",
+  "trust": "Private Railway staging only. POST requires active Admin, same origin and JSON. PostgreSQL locks the booking and checks session, custody and review deadline. Findings need a reason, explicit review of both sides and a current statement snapshot. One audited reversal is allowed. Return decisions affect future billing. Private follow-up requires a confirmed renter absence and an outstanding return. Recording an existing police reference requires an open investigation. No police reports are sent. Admin can publish an audited preset update to the booking owner. The database checks current case status and rejects stale changes. The owner sees milestone times only, with no private reference or notes. Only a fresh review of both sides can reopen a missed replacement and continue counting capped late hours.",
   "stagingDispute": "Private Railway staging only. Active Admin, same origin, reviewed evidence revision and reason required. The staging database checks the current session, role, evidence and custody. One audited decision per dispute can dismiss or assign a manual 1–100 trust deduction to one participant. No wallet changes, dispute UPDATE grant or founder seat. Standard deployments retain the two-founder rule."
 }

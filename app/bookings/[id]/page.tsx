@@ -28,17 +28,20 @@ import { RentalCharges } from "@/components/rental-charges";
 import { REWARD_POINTS } from "@/lib/trust/policy";
 import { bookingTrust, bookingHandoffs } from "@/lib/trust/service";
 import { TrustHandoff } from "@/components/trust-handoff";
+import { ReturnCase } from "@/components/return-case";
+import { primaryStagingService } from "@/lib/staging-config";
+import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
 import { chatAvailable } from "@/lib/chat/config";
 import { StartConversation } from "@/components/chat/participant";
 
-async function returnChat(booking: {
+async function bookingChat(booking: {
   id: number;
   ownerId: number;
   renterId: number;
   owner: { accountStatus: string };
   renter: { accountStatus: string };
   listing: { id: number; ownerId: number; status: string; adminRestricted: boolean };
-}, userId: number) {
+}, userId: number, active: boolean, upcoming: boolean) {
   const { ownerId, renterId, listing } = booking;
   if (!chatAvailable(ownerId) || !chatAvailable(renterId) ||
       booking.owner.accountStatus !== "ACTIVE" || booking.renter.accountStatus !== "ACTIVE") return null;
@@ -55,15 +58,22 @@ async function returnChat(booking: {
   if (blocked) return null;
   if (thread) {
     if (![ownerId, renterId].every(id => thread.participants.some(p => p.userId === id))) return null;
-    return {
-      newThread: false,
-      action: <Link href={`/messages/${thread.id}`} prefetch={false} className="action-primary">Arrange return in chat</Link>,
-    };
+  } else if (listing.ownerId !== ownerId || listing.status !== "ACTIVE" || listing.adminRestricted) return null;
+
+  const owner = userId === ownerId;
+  function button(label: string, changeTime = false) {
+    return thread ? (
+      <Link href={`/messages/${thread.id}${changeTime ? `#handoff-${booking.id}` : ""}`} prefetch={false}
+        className={changeTime ? "action-secondary" : "action-primary"}>{label}</Link>
+    ) : (
+      <StartConversation listingId={listing.id} userId={userId} label={label} changeTime={changeTime}
+        {...(active ? { activeBookingId: booking.id } : { returnBookingId: booking.id })} />
+    );
   }
-  if (listing.ownerId !== ownerId || listing.status !== "ACTIVE" || listing.adminRestricted) return null;
   return {
-    newThread: true,
-    action: <StartConversation listingId={listing.id} userId={userId} returnBookingId={booking.id} />,
+    newThread: !active && !thread,
+    action: button(owner ? "Message renter" : "Message owner"),
+    change: upcoming ? button(owner ? "Reschedule or extend in chat" : "Extend in chat", true) : null,
   };
 }
 
@@ -233,9 +243,12 @@ export default async function BookingPage({
       (custody.receivedAt ? "RECEIVED" : "UNAVAILABLE"));
   const ownerView = booking.ownerId === currentUser.id;
   const openDispute = booking.disputes.findIndex(dispute => dispute.status === "OPEN");
-  const chat = openDispute < 0 && attendance.some(h => h.stage === "RETURN" && h.returnOutstanding)
-    ? await returnChat(booking, currentUser.id)
-    : null;
+  const active = openDispute < 0 && ["CONFIRMED","HANDOFF_PENDING","IN_USE"].includes(booking.status) &&
+    primaryStagingService(process.env) && await verifiedStagingWorkspace(prisma);
+  const upcoming = active && (await prisma.$queryRaw<{ booking_id:number }[]>`
+    SELECT booking_id FROM manual_panel.handoff_slot WHERE booking_id=${booking.id}`).length > 0;
+  const outstanding = openDispute < 0 && attendance.some(h => h.stage === "RETURN" && h.returnOutstanding);
+  const chat = active || outstanding ? await bookingChat(booking, currentUser.id, active, upcoming) : null;
   const taskTitle = (() => {
     if (physicalStage === "RETURN_PENDING")
       return ownerView
@@ -331,6 +344,12 @@ export default async function BookingPage({
                   <Link href="/account/verification" prefetch={false} className="text-brand underline">View my trust score</Link>
                 </div>
               )}
+              {active && chat && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {chat.action}
+                  {chat.change}
+                </div>
+              )}
               {attendance.map(handoff => (
                 <TrustHandoff
                   key={`${currentUser.id}-${booking.id}-${handoff.stage}`}
@@ -338,35 +357,28 @@ export default async function BookingPage({
                   returnOptions={handoff.stage === "RETURN" && handoff.returnOutstanding ? {
                     owner: ownerView,
                     deposit: billing ? formatCredits(billing.deposit) : undefined,
-                    chat,
+                    chat: active && chat ? { newThread: false, action: null } : chat,
                     dispute: openDispute >= 0 ? "open"
                       : ["IN_USE", "RETURN_PENDING", "INSPECTION"].includes(booking.status) ? "available" : null,
                   } : undefined}
                 >
-                  {ownerView && handoff.stage === "RETURN" && handoff.returnMissedBy === "RENTER" && handoff.decision === "CLEARED" && (
-                    <Disclosure title="Return incident summary">
-                      <dl className="space-y-2">
-                        <div>
-                          <dt className="font-medium">Booking #{booking.id} · Original rental</dt>
-                          <dd>{formatRentalPeriod(booking.startAt, booking.endAt)}</dd>
-                        </div>
-                        <div>
-                          <dt className="font-medium">Pickup receipt</dt>
-                          <dd>{custody.pickupAt ? formatRentalTime(custody.pickupAt) : "No receipt recorded"}</dd>
-                        </div>
-                        <div>
-                          <dt className="font-medium">Confirmed new return time</dt>
-                          <dd>{handoff.reschedule?.accepted ? formatRentalTime(handoff.reschedule.at) : "No new time confirmed"}</dd>
-                        </div>
-                        <div>
-                          <dt className="font-medium">Return receipt</dt>
-                          <dd>{custody.receivedAt ? formatRentalTime(custody.receivedAt) : "No receipt recorded"}</dd>
-                        </div>
-                      </dl>
-                      <p className="mt-3">Use the booking dispute for help from our team. Admin investigations stay private.</p>
-                      <p className="mt-2">You can report the incident directly to police. The app won’t file a report for you. Don’t try to locate or confront the renter.</p>
-                    </Disclosure>
-                  )}
+                  {ownerView && handoff.stage === "RETURN" && handoff.returnMissedBy === "RENTER" &&
+                    handoff.decision === "CLEARED" && handoff.returnCase && (
+                      <ReturnCase
+                        bookingId={booking.id}
+                        details={handoff.returnCase}
+                        asOf={handoff.asOf}
+                        scheduledPickupAt={booking.startAt.toISOString()}
+                        dueAt={handoff.dueAt}
+                        pickupAt={custody.pickupAt?.toISOString() ?? null}
+                        receivedAt={custody.receivedAt?.toISOString() ?? null}
+                        reschedule={handoff.reschedule}
+                        graceEndsAt={handoff.graceEndsAt}
+                        returnLimitAt={handoff.returnLimitAt}
+                        returnOutstanding={handoff.returnOutstanding}
+                        disputeOpen={handoff.disputeOpen || openDispute >= 0}
+                      />
+                    )}
                 </TrustHandoff>
               ))}
               <BookingActions

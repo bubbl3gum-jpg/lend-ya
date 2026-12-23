@@ -3,6 +3,7 @@ import { access, constants } from "node:fs/promises";
 import { join } from "node:path";
 import next from "next";
 import { verificationReady } from "./staging-verify";
+import { primaryStagingService } from "../lib/staging-config";
 import { globalChatEnabled } from "../lib/chat/config";
 import { stagingIngress } from "./staging-ingress";
 
@@ -17,8 +18,24 @@ function probe(port: number, path: string, invite: boolean, expected: number) {
       headers: { host, "x-forwarded-proto": "https", ...(invite ? { authorization } : {}) },
     }, (res) => {
       res.on("error", reject);
-      res.resume();
+      const checkForm = invite && (path === "/login" || path === "/register");
+      let html = "";
+      if (checkForm) {
+        res.setEncoding("utf8");
+        res.on("data", fragment => { html += fragment; });
+      } else res.resume();
       res.on("end", () => {
+        if (checkForm) {
+          const fields = html.match(/<input\b[^>]*>/gi) ?? [];
+          const required = (type: string) => fields.some(field =>
+            field.includes('type="' + type + '"') && /\srequired\b/.test(field));
+          const hasContact = fields.some(field => /type="(tel|checkbox)"/.test(field));
+          if (!required("email") || !required("password") ||
+              (path === "/login" ? hasContact : primaryStagingService(process.env) && (!required("tel") || !required("checkbox")))) {
+            reject(new Error("Staging authentication form check failed."));
+            return;
+          }
+        }
         if (res.statusCode !== expected || (invite && res.headers["www-authenticate"])) {
           reject(new Error("Staging route check failed."));
         } else resolve();
@@ -55,9 +72,16 @@ async function start() {
     server.once("error", reject).listen(port, "0.0.0.0", resolve));
   await probe(port, "/", false, 401);
   await probe(port, "/login", true, 200);
+  await probe(port, "/register", true, 200);
+  if (primaryStagingService(process.env)) {
+    console.log("Verified email/password login and required phone and consent on signup.");
+  }
   await probe(port, "/api/auth/me", true, 401);
   if (globalChatEnabled()) {
     await probe(port, "/api/conversations/unread", true, 401);
+    await probe(port, "/api/admin/chat/cases", true, 401);
+    await probe(port, "/api/admin/chat/logs", true, 401);
+    console.log("Staging moderation queue and chat logs deny unauthenticated access.");
     console.log("Staging listing chat enabled. Database permissions confirmed. Unauthenticated inbox denied.");
   }
   await probe(port, "/", true, 200);

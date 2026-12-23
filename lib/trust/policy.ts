@@ -1,5 +1,8 @@
 // Staging policy shared by the database installer, server projection and user interface.
 export const GRACE_MINUTES = 30;
+export const TEST_PICKUP_MINUTES = 1;
+export const TEST_RETURN_MINUTES = 5;
+export const TEST_RECOVERY_MINUTES = 5;
 export const STARTING_SCORE = 80;
 export const REWARD_POINTS = 2;
 export const NO_SHOW_POINTS = 10;
@@ -16,19 +19,43 @@ export type TrustSummary = { score: number; base: number; rewarded: number; miss
 // The first return decision is timed from the agreed end. A renter no-show
 // finding starts a new, independent grace period for late fees.
 export const RETURN_REVIEW_HOURS = 24;
-export function attendanceReviewAt(stage: Stage, due: number) {
-  return due + (stage === "RETURN" ? RETURN_REVIEW_HOURS * 3_600_000 : GRACE_MINUTES * 60_000);
+export function attendanceReviewAt(stage: Stage, due: number, reviewMinutes?: number) {
+  return due + (reviewMinutes ?? (stage === "RETURN" ? RETURN_REVIEW_HOURS * 60 : GRACE_MINUTES)) * 60_000;
 }
 export const RETURN_GRACE_HOURS = 24;
 export const RETURN_LIMIT_HOURS = 14 * 24;
-type RecoveryWindow = { graceEndsAt?: string; returnLimitAt?: string };
-export function recoveryWindow(confirmedAt: Date | null): RecoveryWindow {
+type RecoveryWindow = { reviewMinutes?: number; fastRecovery?: boolean; graceEndsAt?: string; returnLimitAt?: string };
+export function recoveryWindow(confirmedAt: Date | null, fast = false): RecoveryWindow {
   if (!confirmedAt) return {};
   const after = (hours: number) => new Date(confirmedAt.getTime() + hours * 3_600_000).toISOString();
-  return { graceEndsAt: after(RETURN_GRACE_HOURS), returnLimitAt: after(RETURN_LIMIT_HOURS) };
+  return {
+    ...(fast ? { fastRecovery: true } : {}),
+    graceEndsAt: fast ? new Date(confirmedAt.getTime() + TEST_RECOVERY_MINUTES * 60_000).toISOString() : after(RETURN_GRACE_HOURS),
+    returnLimitAt: after(RETURN_LIMIT_HOURS),
+  };
 }
 
+// Presets prevent case notes or personal contact details reaching a participant.
+export const returnUpdateText = {
+  REVIEWING: "Admin is reviewing the return records and both participants’ accounts.",
+  CONTACTING: "Admin is trying to reach the renter. Keep return arrangements in the booking chat.",
+  ARRANGE_RETURN: "Check the proposed handoff time with the renter. Confirm receipt only when you have the item.",
+  SUPPORT: "Contact customer service with your booking number if you have more information.",
+  OUTSTANDING: "Recovery is still open. Keep your handoff records and tell Admin if the item is returned.",
+} as const;
+export type ReturnUpdateCode = keyof typeof returnUpdateText;
+export type ReturnCase = {
+  confirmedAt: string;
+  requestedAt: string | null;
+  contactedAt: string | null;
+  investigatedAt: string | null;
+  reportedAt: string | null;
+  update: { code: ReturnUpdateCode; at: string } | null;
+  canRequest: boolean;
+};
+
 export type MemberHandoff = RecoveryWindow & {
+  returnCase?: ReturnCase | null;
   lateEstimate?: { hours: number; fee: string; capped: boolean } | null;
   bookingId: number;
   stage: Stage;
@@ -42,6 +69,8 @@ export type MemberHandoff = RecoveryWindow & {
   note: string | null;
 };
 export type TrustRow = RecoveryWindow & {
+  returnCase?: ReturnCase | null;
+  checkOn?: "OWNER" | "RENTER" | "BOTH" | null;
   asOf?: string;
   followUp?: {
     contactedAt: string | null;

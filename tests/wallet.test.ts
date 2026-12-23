@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { Prisma } from "@prisma/client";
-import { noShowPoints, recoveryWindow } from "../lib/trust/policy";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { HandoffBadge, TrustHandoff } from "../components/trust-handoff";
+import { BookingReturnCase } from "../components/admin/trust-reviews";
+import { ReturnCase } from "../components/return-case";
+import { noShowPoints, recoveryWindow, type MemberHandoff, type TrustRow } from "../lib/trust/policy";
 import { trustDeposit } from "../lib/trust/deposit";
 import { parseGrant } from "../lib/wallet/input";
 import { formatCredits, rentalDuration } from "../lib/wallet/types";
@@ -68,4 +74,66 @@ test("elapsed custody and the base rental are distinct on a late bill", () => {
     confirmedAt: "2026-12-05T12:30:00Z", startsAt: "2026-12-06T12:30:00Z",
     endsAt: "2026-12-06T13:00:00Z",
   }), "Elapsed 49h 0m 0s · Base rental 24 hours");
+});
+
+test("return decisions identify who missed the handoff without showing the other member’s penalty", () => {
+  const router = {
+    back() {}, forward() {}, push() {}, replace() {}, prefetch() {}, refresh() {}, bfcacheId: "test",
+  };
+  const render = (decision: MemberHandoff["decision"], missedBy: MemberHandoff["returnMissedBy"], outstanding = true) => {
+    const handoff: MemberHandoff = {
+      bookingId: 11, stage: "RETURN", dueAt: "2026-12-23T04:32:00Z", asOf: "2026-12-23T04:58:00Z",
+      decision, returnMissedBy: missedBy, returnOutstanding: outstanding, note: null,
+    };
+    return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: router },
+      createElement(HandoffBadge, handoff), createElement(TrustHandoff, { handoff })));
+  };
+  for (const [role, label, points] of [["RENTER", "Renter", 10], ["OWNER", "Owner", 7]] as const) {
+    const cleared = render("CLEARED", role);
+    const title = label + " missed the return · Item still due";
+    assert.ok(cleared.includes("<strong>" + title + "</strong>"), "My rentals badge");
+    assert.ok(cleared.includes(">" + title + "</h3>"), "booking detail");
+    assert.match(cleared, /Your trust score is unchanged/);
+    assert.doesNotMatch(cleared, /No penalty|point trust penalty/);
+    assert.doesNotMatch(render("CLEARED", role, false), /still due|still needs to be returned/);
+    assert.match(render("MISSED", role), new RegExp(points + "-point trust penalty"));
+  }
+  for (const decision of [null, "CLEARED", "REVERSED"] as const)
+    assert.doesNotMatch(render(decision, null), /(?:Renter|Owner) missed the return/);
+});
+
+test("return cases separate owner actions, private Admin follow-up and historical receipts", () => {
+  const router = {
+    back() {}, forward() {}, push() {}, replace() {}, prefetch() {}, refresh() {}, bfcacheId: "test",
+  };
+  const asOf = "2026-12-23T05:00:00.000Z";
+  const confirmedAt = "2026-12-23T04:50:00.000Z";
+  const details = {
+    confirmedAt, canRequest: true, requestedAt: null, update: null, contactedAt: confirmedAt,
+    investigatedAt: null, reportedAt: null,
+  };
+  const props = { bookingId: 11, dueAt: confirmedAt, asOf, returnOutstanding: true,
+    scheduledPickupAt: confirmedAt, pickupAt: confirmedAt, receivedAt: null, details };
+  const render = (child: ReturnType<typeof createElement>) => renderToStaticMarkup(
+    createElement(AppRouterContext.Provider, { value: router }, child));
+  const panel = render(createElement(ReturnCase, props));
+  assert.match(panel, /Request Admin follow-up/);
+  assert.match(panel, /Download incident summary/);
+  assert.doesNotMatch(panel, /Update owner|Open investigation/);
+  const answered = { ...details, requestedAt: confirmedAt, update: { code: "CONTACTING" as const, at: asOf } };
+  const reply = render(createElement(ReturnCase, { ...props, details: answered }));
+  assert.match(reply, /Admin is trying to reach the renter/);
+  assert.doesNotMatch(reply, /Request Admin follow-up/);
+  assert.doesNotMatch(render(createElement(ReturnCase, { ...props, receivedAt: asOf })), /Request Admin follow-up/);
+  const row: TrustRow = {
+    bookingId: 11, stage: "RETURN", returnOutstanding: true, decision: "RENTER", decidedAt: confirmedAt,
+    returnCase: { ...details, requestedAt: asOf }, dueAt: confirmedAt, asOf,
+    title: "Tent", owner: "Owner", renter: "Renter", ownerCheckIn: null, renterCheckIn: null,
+    ownerNote: null, renterNote: null, reason: null,
+  };
+  const admin = render(createElement(BookingReturnCase, { row }));
+  assert.match(admin, /Owner requested follow-up/);
+  assert.match(admin, /Update owner/);
+  assert.match(admin, /Open investigation/);
+  assert.equal(render(createElement(BookingReturnCase, { row: { ...row, returnOutstanding: false } })), "");
 });

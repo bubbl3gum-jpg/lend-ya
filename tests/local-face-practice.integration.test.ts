@@ -175,7 +175,7 @@ for (const onboarding of [false, true]) test(onboarding
   await noCaptures();
 
   const outcomes = onboarding ? ["interrupted", "unavailable", "different", "same"] :
-    ["interrupted", "unavailable", "different", "passport", "handheld-student", "same"];
+    ["interrupted", "unavailable", "different", "held-mismatch", "passport", "handheld-student", "same"];
   for (const outcome of outcomes) {
     t.diagnostic("Camera case " + outcome);
     assert.equal(acknowledgements, 0);
@@ -187,7 +187,7 @@ for (const onboarding of [false, true]) test(onboarding
       onboarding || horizontalStudent ? "student" : "national", horizontalStudent);
     const portrait = outcome === "different" ? "b-front" : "a-front";
     const paint = (person?: "a-selfie" | "a-left" | "a-right") =>
-      paintCameraFrame(page, card, portrait, person, horizontalStudent);
+      paintCameraFrame(page, card, person && outcome === "held-mismatch" ? "b-front" : portrait, person, horizontalStudent);
     await paint();
     const cardStart = await page.evaluate(() => performance.now());
     await button("Open camera").click();
@@ -274,6 +274,16 @@ for (const onboarding of [false, true]) test(onboarding
       await expectCoach("center-left", /left on screen/i);
     }
     if (!automatic) await button("Start movement challenge").click();
+    if (outcome === "unavailable") {
+      await expect(panel.getByRole("alert")).toContainText(/unavailable/i, { timeout: 60000 });
+      await expect(button("Capture movement")).toHaveCount(0);
+      assert(failedModelLoads > 0, "the app requested the unavailable local model");
+      assert.deepEqual(await account(), before);
+      await button("Exit comparison").click();
+      modelUnavailable = false;
+      await noCaptures();
+      continue;
+    }
     if (outcome === "interrupted") {
       await expectCoach("recenter", /restart selfie/i);
       await expect(button("Capture movement")).toHaveCount(0);
@@ -341,15 +351,6 @@ for (const onboarding of [false, true]) test(onboarding
       await expect(panel.getByText(/lean sideways/i)).toHaveCount(0);
     }
     if (!automatic) await button("Capture movement").click();
-    if (outcome === "unavailable") {
-      await expect(panel.getByRole("alert")).toContainText(/unavailable/i, { timeout: 60000 });
-      assert(failedModelLoads > 0, "the app requested the unavailable local model");
-      assert.deepEqual(await account(), before);
-      await button("Exit comparison").click();
-      modelUnavailable = false;
-      await noCaptures();
-      continue;
-    }
     await modelResult("Compare faces", card);
     await expect(panel.getByRole("img")).toHaveCount(2);
     if (automatic) {
@@ -373,13 +374,25 @@ for (const onboarding of [false, true]) test(onboarding
       await expect(panel.getByRole("img")).toHaveCount(2);
     }
     await button("Compare faces").click();
-    if (outcome === "different") {
-      await expect(panel.getByRole("alert")).toContainText(/faces didn’t match/i, { timeout: 60000 });
+    if (outcome === "different" || outcome === "held-mismatch") {
+      const held = outcome === "held-mismatch";
+      await expect(panel.getByRole("alert")).toContainText(
+        held ? /both checks of the smaller portrait were inconclusive/i : /faces didn’t match clearly enough/i,
+        { timeout: 60000 },
+      );
+      await panel.getByText("What was checked", { exact: true }).click();
+      await expect(panel.locator("details dd")).toHaveText(held
+        ? ["Passed", "Similar", "Inconclusive", "Inconclusive"]
+        : ["Passed", "Inconclusive", "Not compared", "Not compared"]);
+      await expect(button("Retake selfie")).toBeEnabled();
+      assert.equal(acknowledgements, 0);
       await expect(panel.getByRole("heading", { name: "Faces matched" })).toHaveCount(0);
       assert.deepEqual(await account(), before);
       await button("Exit comparison").click();
     } else {
       await expect(panel.getByRole("heading", { name: "Faces matched" })).toBeVisible({ timeout: 60000 });
+      await panel.getByText("What was checked", { exact: true }).click();
+      await expect(panel.locator("details dd")).toHaveText(["Passed", "Similar", "Similar", "Similar"]);
       if (outcome === "passport" || horizontalStudent) assert.equal(acknowledgements, 0);
     }
     await noCaptures();

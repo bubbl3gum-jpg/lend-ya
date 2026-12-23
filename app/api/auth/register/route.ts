@@ -1,3 +1,4 @@
+import { signupContact, registrationStart, storeRegistrationPhone } from "@/lib/identity/registration-phone";
 import { startPhotoOnboarding } from "@/lib/identity/professor-onboarding";
 import { photoOnboardingOrigin, photoRequestAllowed } from "@/lib/identity/portrait-workspace";
 import { matchedPhotos, photoForm } from "@/lib/identity/signup-photo-upload";
@@ -45,7 +46,10 @@ async function register(request: Request): Promise<Response> {
     form = await photoForm(request, "registration");
     if (!form || form.get("consent") !== registrationConsentVersion)
       return apiError("Agree to save your ID photo and selfie before signing up.", 400);
-    body = { name: form.get("name"), email: form.get("email"), password: form.get("password") };
+    body = {
+      name: form.get("name"), email: form.get("email"), password: form.get("password"),
+      phone: form.get("phone"), phoneConsent: form.get("phoneConsent"),
+    };
   } else {
     const invalidRequest = authenticationRequestError(request);
     if (invalidRequest) return invalidRequest;
@@ -63,6 +67,10 @@ async function register(request: Request): Promise<Response> {
       400,
     );
   }
+
+  const contact = signupContact(request, body);
+  if ("error" in contact) return apiError(contact.error, contact.status);
+  const { phone } = contact;
 
   const limited = await authenticationLimit("register", email);
   if (limited) return limited;
@@ -87,6 +95,7 @@ async function register(request: Request): Promise<Response> {
           name,
           email,
           passwordHash,
+          ...(phone ? { createdAt: await registrationStart(transaction) } : {}),
           role: "USER",
           verificationStatus: "UNVERIFIED",
         },
@@ -95,6 +104,7 @@ async function register(request: Request): Promise<Response> {
 
       await startPhotoOnboarding(transaction, createdUser.id);
       if (photos) await completePhotoRegistration(transaction, createdUser.id, photos);
+      if (phone) await storeRegistrationPhone(transaction, createdUser.id, phone);
       await persistSession(createdUser.id, credential, transaction);
       request.signal.throwIfAborted();
       return createdUser;

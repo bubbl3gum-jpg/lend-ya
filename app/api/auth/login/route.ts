@@ -31,8 +31,7 @@ export async function POST(request: Request): Promise<Response> {
     return apiError("Request body must be a valid JSON object.", 400);
   }
 
-  // The shared signup/login form also sends a display name. It has no
-  // authority. Never accept an account ID, role or session from this body.
+  // Some older clients send a display name. Ignore it and reject any contact fields.
   if (Object.keys(body).some((key) => !["email", "password", "name"].includes(key)) ||
       (body.name !== undefined && typeof body.name !== "string")) {
     return apiError("Provide a valid email and password.", 400);

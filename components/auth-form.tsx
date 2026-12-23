@@ -16,9 +16,12 @@ const serverNotReady = () => false;
 type AuthFormProps = {
   mode: "login" | "register";
   photos?: "off" | "required" | "unavailable";
+  allowPhone?: boolean;
 };
 
-export function AuthForm({ mode, photos = "off" }: AuthFormProps) {
+export function AuthForm({ mode, photos = "off", allowPhone = false }: AuthFormProps) {
+  const showPhone = allowPhone && mode === "register";
+  const [phoneConsent, setPhoneConsent] = useState(false);
   const { locale, t } = useLocale();
   const zh = locale === "zh-TW";
   const requiresPhotos = mode === "register" && photos !== "off";
@@ -28,6 +31,7 @@ export function AuthForm({ mode, photos = "off" }: AuthFormProps) {
     serverNotReady,
   );
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -42,6 +46,10 @@ export function AuthForm({ mode, photos = "off" }: AuthFormProps) {
           body.set("name", name);
           body.set("email", email);
           body.set("password", password);
+          if (showPhone) {
+            body.set("phone", phone.trim());
+            body.set("phoneConsent", "private-test-v1");
+          }
           return fetch("/api/auth/register", {
             method: "POST", body, signal, redirect: "error", credentials: "same-origin",
           });
@@ -51,6 +59,10 @@ export function AuthForm({ mode, photos = "off" }: AuthFormProps) {
   }
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (showPhone && (!phone.trim() || !phoneConsent)) {
+      setError(locale === "zh-TW" ? "請輸入測試號碼並同意保密儲存。" : "Enter a test number and agree to private storage.");
+      return;
+    }
     setError("");
     if (requiresPhotos) {
       if (photos === "unavailable") return;
@@ -68,9 +80,10 @@ export function AuthForm({ mode, photos = "off" }: AuthFormProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name,
+          ...(mode === "register" ? { name } : {}),
           email,
           password,
+          ...(showPhone ? { phone: phone.trim(), phoneConsent: "private-test-v1" } : {}),
         }),
       });
 
@@ -161,6 +174,46 @@ export function AuthForm({ mode, photos = "off" }: AuthFormProps) {
             required
           />
         </label>
+
+        {showPhone && (
+          <div lang={locale}>
+            <label className="block text-sm font-medium text-ink">
+              {t("auth.phone")}
+              <input
+                disabled={!ready || loading}
+                type="tel"
+                required
+                autoComplete="off"
+                maxLength={32}
+                value={phone}
+                onChange={(event) => {
+                  setPhone(event.target.value);
+                  setPhoneConsent(false);
+                  setError("");
+                }}
+                aria-describedby="registration-phone-help"
+                className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
+                placeholder="+1 202 555 0142"
+              />
+            </label>
+            <p id="registration-phone-help" className="mt-1 text-sm text-muted">
+              {t("auth.phoneHelp")}
+            </p>
+            <label className="mt-2 flex min-h-11 cursor-pointer items-start gap-3 text-sm text-ink">
+              <input
+                className="mt-1 size-4 shrink-0 accent-brand"
+                type="checkbox"
+                disabled={!ready || loading}
+                checked={phoneConsent}
+                onChange={event => setPhoneConsent(event.target.checked)}
+                required
+              />
+              {locale === "zh-TW"
+                ? "我同意 Hustlen’ 將這個測試號碼加密儲存在我的帳號中。其他會員無法查看。"
+                : "I agree to Hustlen’ storing this test number encrypted on my account. Other members cannot see it."}
+            </label>
+          </div>
+        )}
 
         {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
 

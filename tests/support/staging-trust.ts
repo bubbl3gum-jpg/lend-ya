@@ -506,4 +506,138 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
   // Optional photos and elapsed time alone do not establish a no-show.
   await finish(await request("Missing renter photo"), new Date(+late + hour + grace), false);
   await finish(await request("Outside grace"), new Date(+late + hour + grace + 1));
+
+  if (clockOwner) {
+    const minute = 60_000;
+    const mode = async (enabled: boolean) => {
+      const { rows } = await app.query(`SELECT enabled FROM manual_panel.change_location_mode($1,$2,
+        (SELECT revision FROM manual_panel.location_event ORDER BY id DESC LIMIT 1),$3)`,
+      [admin.token, admin.id, enabled]);
+      assert.deepEqual(rows, [{ enabled }]);
+    };
+    const opted = async <T>(operation: () => Promise<T>) => {
+      await app.query("BEGIN");
+      try {
+        await app.query("SELECT set_config('lendya.handoff_tests','on',true) FROM pg_advisory_xact_lock_shared(73491,2)");
+        const value = await operation();
+        await app.query("COMMIT");
+        return value;
+      } catch (error) {
+        await app.query("ROLLBACK");
+        throw error;
+      }
+    };
+    const minutes = async () => (await app.query(`SELECT manual_panel.handoff_minutes('PICKUP') AS pickup,
+      manual_panel.handoff_minutes('RETURN') AS handback`)).rows[0];
+    const normal = { pickup: 30, handback: 30 };
+    await mode(false);
+    assert.deepEqual(await opted(minutes), normal);
+    const pickupId = await request("Fast pickup", new Date(Date.now() - 2 * minute));
+    await accept(pickupId);
+    const testReturn = async (ago: number) => {
+      const start = new Date(Date.now() - hour - ago * minute);
+      const id = await request("Fast return", start);
+      await pickup(id, start);
+      return id;
+    };
+    const early = await testReturn(4);
+    const id = await testReturn(8);
+    assert.deepEqual(await queue(id), []);
+    await mode(true);
+    assert.deepEqual(await minutes(), normal);
+    assert.deepEqual(await opted(minutes), { pickup: 1, handback: 5 });
+    assert.deepEqual(await minutes(), normal);
+    assert.deepEqual(await queue(id), []);
+    const submit = async (booking: number, actor: Actor, phase: Stage, action: string, review?: string) =>
+      (await app.query(`SELECT manual_panel.record_attendance($1,$2,$3,$4,$5,'Timing fixture',$6) AS outcome`,
+        [actor.token, actor.id, booking, phase, action, review ?? null])).rows[0].outcome;
+    await opted(async () => {
+      assert.equal(await submit(pickupId, renter, "PICKUP", "NOTE"), "created");
+      assert.equal(await submit(early, owner, "RETURN", "NOTE"), "unavailable");
+      assert.equal(await submit(id, stranger, "RETURN", "NOTE"), "denied");
+      assert.equal(await submit(id, owner, "RETURN", "NOTE"), "created");
+      assert.equal(await submit(id, owner, "RETURN", "NOTE"), "replayed");
+      const actionable = await app.query(`SELECT booking_id FROM manual_panel.attendance_queue
+        WHERE booking_id IN ($1,$2) AND outstanding`, [early,id]);
+      assert.deepEqual(actionable.rows, [{ booking_id: id }]);
+      assert.equal(await submit(id, admin, "RETURN", "RENTER", "both:10"), "conflict");
+      assert.equal(await submit(id, admin, "RETURN", "RENTER", "both:10:test"), "created");
+    });
+    await mode(false);
+    assert.deepEqual(await opted(minutes), normal);
+    assert.equal(await opted(() => submit(pickupId, owner, "PICKUP", "NOTE")), "unavailable");
+    const returnCase = async (actor: Actor, booking = id) =>
+      (await app.query("SELECT manual_panel.return_case_status($1,$2,$3) AS state",
+        [actor.token, actor.id, booking])).rows[0].state;
+    const send = async (actor: Actor, kind: string, previous = "", booking = id) =>
+      (await app.query("SELECT manual_panel.record_return_case($1,$2,$3,$4,$5) AS result",
+        [actor.token, actor.id, booking, kind, previous])).rows[0].result;
+    await assert.rejects(app.query("SELECT * FROM manual_panel.return_case_event"), { code: "42501" });
+    await assert.rejects(app.query("INSERT INTO manual_panel.return_case_event DEFAULT VALUES"), { code: "42501" });
+    assert.equal(await returnCase(owner, early), null);
+    assert.equal(await send(owner, "REQUEST_HELP", "", early), "unavailable");
+    for (const actor of [renter, stranger, { ...owner, token: renter.token }]) {
+      assert.equal(await returnCase(actor), null);
+      assert.equal(await send(actor, "REQUEST_HELP"), "denied");
+      assert.equal(await send(actor, "REVIEWING"), "denied");
+    }
+    assert.equal(await send(owner, "REVIEWING"), "denied");
+    assert.equal(await send(admin, "REQUEST_HELP"), "denied");
+    assert.equal(await send(admin, "free form contact"), "invalid");
+    assert.equal((await returnCase(owner)).canRequest, false);
+    assert.equal(await send(owner, "REQUEST_HELP"), "unavailable");
+    assert.equal(await followUp(admin, id, "CONTACTED"), "created");
+    assert.equal(await followUp(admin, id, "INVESTIGATE"), "created");
+    assert.equal(await followUp(admin, id, "REPORTED", reference), "created");
+    const progress = await returnCase(owner);
+    assert.ok(progress.contactedAt && progress.investigatedAt && progress.reportedAt);
+    assert.deepEqual(Object.keys(progress).sort(),
+      ["canRequest","confirmedAt","contactedAt","investigatedAt","reportedAt","requestedAt","update"]);
+    assert.ok(!JSON.stringify(progress).includes(reference));
+    assert.deepEqual(await points(id), loss);
+    const boundaries = await app.query(`SELECT x, charge.hours, charge.fee::text AS fee
+      FROM (VALUES (300000),(300001)) AS instants(x)
+      CROSS JOIN LATERAL manual_panel.late_return_charge(300,500,timestamp '2026-01-01',
+        timestamp '2026-01-01' + interval '1 millisecond' * x, NULL, true) charge ORDER BY x`);
+    assert.deepEqual(boundaries.rows, [{ x: 300000, hours: 0, fee: "0.00" }, { x: 300001, hours: 1, fee: "12.50" }]);
+
+    // Completion reads the frozen choice even after leaving Developer Mode.
+    const receipt = new Date(Date.now() - minute);
+    await clockOwner.query(`UPDATE manual_panel.attendance_action SET recorded_at=$2
+      WHERE booking_id=$1 AND action='RENTER'`, [id,new Date(+receipt - 6 * minute)]);
+    assert.equal((await returnCase(owner)).canRequest, true);
+    assert.equal(await send(owner, "REQUEST_HELP"), "created");
+    assert.equal(await send(owner, "REQUEST_HELP"), "replayed");
+    assert.equal((await returnCase(owner)).canRequest, false);
+    const requestTime = (await returnCase(admin)).requestedAt;
+    assert.ok(requestTime);
+    assert.equal(await send(admin, "REVIEWING"), "created");
+    assert.equal(await send(admin, "REVIEWING"), "replayed");
+    assert.equal(await send(admin, "CONTACTING"), "conflict");
+    const published = (await returnCase(owner)).update;
+    assert.equal(published.code, "REVIEWING");
+    assert.ok(Date.parse(published.at) > Date.parse(requestTime));
+    assert.equal(await send(admin, "CONTACTING", new Date(published.at).toISOString()), "created");
+    assert.equal((await returnCase(owner)).update.code, "CONTACTING");
+    assert.equal(await returnCase(renter), null);
+    assert.equal((await app.query(`SELECT count(*)::int AS n FROM "AdminAuditLog"
+      WHERE "targetId"=$1 AND action='RETURN_OWNER_UPDATE'`,[id])).rows[0].n, 2);
+    assert.deepEqual(await points(id), loss);
+    await evidence(id, renterId, "RETURN_BORROWER");
+    await db.return.create({ data: {
+      bookingId: id, timestamp: new Date(+receipt - minute), initiatedBy: renterId, returnConfirmed: true,
+    } });
+    await db.booking.update({ where: { id }, data: { status: "RETURN_PENDING" } });
+    await historicalMeetupProof(app, id, ownerId, renterId, "RETURN", pgClock(receipt));
+    await db.booking.update({ where: { id }, data: { status: "INSPECTION" } });
+    await inspect(id, receipt);
+    assert.equal(await send(owner, "REQUEST_HELP"), "unavailable");
+    assert.equal(await send(admin, "OUTSTANDING"), "unavailable");
+    assert.equal((await returnCase(owner)).canRequest, false);
+    assert.equal((await returnCase(owner)).update.code, "CONTACTING");
+    assert.deepEqual((await app.query(`SELECT late_hours, late_fee::text AS fee,
+      late_start_at = late_confirmed_at + interval '5 minutes' AS pinned
+      FROM manual_panel.rental_state WHERE booking_id=$1`,[id])).rows,
+    [{ late_hours: 1, fee: "0.50", pinned: true }]);
+  }
 }

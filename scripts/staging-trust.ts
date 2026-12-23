@@ -1,7 +1,8 @@
+import { installReturnCases } from "./staging-return-case";
 import { installReturnFollowUp } from "./staging-return-follow-up";
 import { installStagingReturnPlan } from "./staging-return-plan";
 import type { Client } from "pg";
-import { GRACE_MINUTES, NO_SHOW_POINTS, OWNER_RETURN_POINTS, REWARD_POINTS } from "../lib/trust/policy";
+import { GRACE_MINUTES, TEST_PICKUP_MINUTES, TEST_RETURN_MINUTES, NO_SHOW_POINTS, OWNER_RETURN_POINTS, REWARD_POINTS } from "../lib/trust/policy";
 
 // Provisioned in the same transaction as the other isolated Railway features.
 // There is no grant to change a User's trustScore or edit a submitted event.
@@ -18,6 +19,9 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
       recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
       CHECK ((subject_id IS NOT NULL) = (action IN ('OWNER','RENTER','REVERSE')))
     );
+    -- Never accelerate an existing case, even when the switch is turned on later.
+    ALTER TABLE manual_panel.attendance_action
+      ADD COLUMN IF NOT EXISTS developer_timing boolean NOT NULL DEFAULT false;
     CREATE UNIQUE INDEX IF NOT EXISTS attendance_note ON manual_panel.attendance_action
       (booking_id,stage,actor_id) WHERE action='NOTE';
     CREATE UNIQUE INDEX IF NOT EXISTS attendance_review ON manual_panel.attendance_action
@@ -25,12 +29,29 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
     CREATE UNIQUE INDEX IF NOT EXISTS attendance_reversal ON manual_panel.attendance_action
       (booking_id,stage) WHERE action='REVERSE';
 
+    -- The preview service and old callers keep the normal window. No pooled
+    -- session flag survives the transaction. False or missing modes fail closed.
+    CREATE OR REPLACE FUNCTION manual_panel.handoff_minutes(phase text)
+    RETURNS integer LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $minutes$
+      SELECT CASE WHEN current_setting('lendya.handoff_tests',true)='on'
+                   AND (SELECT enabled FROM manual_panel.location_event ORDER BY id DESC LIMIT 1)
+        THEN CASE phase WHEN 'PICKUP' THEN ${TEST_PICKUP_MINUTES} WHEN 'RETURN' THEN ${TEST_RETURN_MINUTES}
+                        ELSE ${GRACE_MINUTES} END
+        ELSE ${GRACE_MINUTES} END
+    $minutes$;
+    REVOKE ALL ON FUNCTION manual_panel.handoff_minutes(text) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION manual_panel.handoff_minutes(text) TO lendya_staging_app;
+
     -- An elapsed appointment is a reason to review, never an assignment of fault.
     -- Booking and custody instants use UTC timestamp-without-zone.
     CREATE OR REPLACE VIEW manual_panel.attendance_schedule AS
       SELECT b.id AS booking_id, phase.stage, phase.due_at,
-        phase.due_at + interval '${GRACE_MINUTES} minutes' <=
-          statement_timestamp() AT TIME ZONE 'UTC' AS reviewable,
+        (phase.due_at + make_interval(mins => manual_panel.handoff_minutes(phase.stage)) <=
+          statement_timestamp() AT TIME ZONE 'UTC'
+          -- Keep a confirmed case actionable if the switch is turned off.
+          OR EXISTS (SELECT FROM manual_panel.attendance_action a WHERE a.booking_id=b.id
+            AND a.stage=phase.stage AND a.developer_timing AND a.action IN ('OWNER','RENTER'))
+        ) AS reviewable,
         (SELECT d.id FROM public."Dispute" d WHERE d."bookingId"=b.id AND d.status='OPEN'
            ORDER BY d.id DESC LIMIT 1) AS open_dispute_id
       FROM public."Booking" b JOIN public."RentalCustody" c ON c."bookingId"=b.id
@@ -114,6 +135,7 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
       previous manual_panel.attendance_action%ROWTYPE;
       affected int;
       reviewed text;
+      fast boolean;
       expires timestamp;
     BEGIN
       IF p_action IS NULL OR p_action NOT IN ('NOTE','OWNER','RENTER','DISMISS','REVERSE')
@@ -159,18 +181,21 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
         SELECT FROM manual_panel.attendance_stage WHERE booking_id=p_booking AND stage=p_stage AND reviewable
       ) THEN RETURN 'unavailable'; END IF;
 
+      fast := manual_panel.handoff_minutes(p_stage) < ${GRACE_MINUTES};
       IF p_action IN ('OWNER','RENTER') THEN
         -- Notes are immutable and single-use, so this snapshot detects either
         -- side submitting a new statement while the Admin form was open.
         SELECT 'both:' || count(*) FILTER (WHERE actor_id=b."ownerId")::text
                       || count(*) FILTER (WHERE actor_id=b."renterId")::text INTO reviewed
           FROM manual_panel.attendance_action WHERE booking_id=p_booking AND stage=p_stage AND action='NOTE';
+        -- A form rendered under normal terms cannot authorize a fast charge.
+        IF fast THEN reviewed := reviewed || ':test'; END IF;
         IF p_review IS DISTINCT FROM reviewed THEN RETURN 'conflict'; END IF;
         affected := CASE WHEN p_action='OWNER' THEN b."ownerId" ELSE b."renterId" END;
       END IF;
 
-      INSERT INTO manual_panel.attendance_action (booking_id,stage,actor_id,action,subject_id,note)
-        VALUES(p_booking,p_stage,p_actor,p_action,affected,p_note);
+      INSERT INTO manual_panel.attendance_action (booking_id,stage,actor_id,action,subject_id,note,developer_timing)
+        VALUES(p_booking,p_stage,p_actor,p_action,affected,p_note,fast);
       IF p_action<>'NOTE' THEN
         INSERT INTO public."AdminAuditLog" ("adminId",action,"targetType","targetId",reason,
           "previousState","newState","createdAt")
@@ -186,4 +211,5 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
   `);
   await installStagingReturnPlan(client);
   await installReturnFollowUp(client);
+  await installReturnCases(client);
 }

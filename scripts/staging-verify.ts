@@ -1,7 +1,8 @@
+import { registrationPhoneEnabled } from "../lib/identity/registration-phone";
 import { globalChatEnabled } from "../lib/chat/config";
 import { secret, ttlSeconds, checkInTtlSeconds, confirmationTtlSeconds } from "../lib/meetup/config";
 import { stagingDatabaseBinding, verifiedStagingWorkspace } from "../lib/staging-workspace";
-import { primaryStagingOrigin, stagingOrigin } from "../lib/staging-config";
+import { primaryStagingOrigin, primaryStagingService, stagingOrigin } from "../lib/staging-config";
 import { cameraAssetsReady, photoOnboardingOrigin } from "../lib/identity/portrait-workspace";
 
 // Only the private staging web process enrolls new members automatically.
@@ -44,6 +45,29 @@ export async function verificationReady() {
       if (!access?.ready || !/^[\w-]{43}$/.test(key) || Buffer.from(key, "base64url").toString("base64url") !== key) {
         throw new Error("Staging signup photo storage unavailable.");
       }
+    }
+    if (primaryStagingService(process.env)) {
+      const [features] = await prisma.$queryRaw<{ ready: boolean }[]>`
+        SELECT has_function_privilege('manual_panel.return_case_status(text,int,int)', 'EXECUTE')
+          AND has_function_privilege('manual_panel.record_return_case(text,int,int,text,text)', 'EXECUTE')
+          AND NOT has_any_column_privilege('manual_panel.return_case_event', 'SELECT,INSERT,UPDATE')
+          AND has_column_privilege('manual_panel.registration_phone','encrypted_phone','INSERT')
+          AND NOT has_any_column_privilege('manual_panel.registration_phone','SELECT,UPDATE')
+          AND NOT has_table_privilege('manual_panel.registration_phone','DELETE')
+          AND EXISTS (SELECT FROM pg_policies WHERE schemaname='manual_panel'
+            AND tablename='registration_phone' AND policyname='first_login_phone' AND cmd='INSERT')
+          AND row_security_active('manual_panel.registration_phone') AS ready`;
+      if (!features?.ready) throw new Error("Staging private contact and case permissions incomplete.");
+      if (!registrationPhoneEnabled()) throw new Error("Private registration phone storage unavailable.");
+      console.log("Staging return case permissions and private signup storage verified.");
+      const [handoffs] = await prisma.$queryRaw<{ ready: boolean }[]>`
+        SELECT has_function_privilege('manual_panel.request_handoff(text,int,int,text,int,int,text,text,timestamp,timestamp)','EXECUTE')
+          AND has_table_privilege('manual_panel.handoff_history','SELECT')
+          AND has_table_privilege('manual_panel.handoff_slot','SELECT')
+          AND NOT has_table_privilege('manual_panel.handoff_request','INSERT,UPDATE,DELETE')
+          AND NOT has_table_privilege('manual_panel.handoff_answer','INSERT,UPDATE,DELETE') AS ready`;
+      if (!handoffs?.ready || !globalChatEnabled()) throw new Error("Staging handoff chat unavailable.");
+      console.log("Staging handoff chat and scheduling permissions verified.");
     }
     if (globalChatEnabled()) {
       // Verify actual runtime privileges without reading or writing member data.

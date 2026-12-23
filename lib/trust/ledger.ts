@@ -8,6 +8,8 @@ type Database = Pick<Prisma.TransactionClient, "$queryRaw">;
 // this site's longer wait for initial decisions in the same statement as the write.
 const cutoff = Prisma.sql`(statement_timestamp() AT TIME ZONE 'UTC') - make_interval(hours => ${RETURN_REVIEW_HOURS}::int)`;
 
+export const previewReviewFilter = Prisma.sql`AND (stage='PICKUP' OR due_at <= ${cutoff})`;
+
 export async function writeAttendance(db: Database, token: string, actor: number, id: number,
   stage: Stage, action: string, note: string, review: unknown) {
   const initialReturn = stage === "RETURN" && (action === "OWNER" || action === "RENTER" || action === "DISMISS");
@@ -23,7 +25,7 @@ export async function writeAttendance(db: Database, token: string, actor: number
 export async function countTrustReviews(db: Database) {
   const [row] = await db.$queryRaw<{ count: number; returns: number }[]>`
     SELECT count(*) FILTER (WHERE action IS NULL AND open_dispute_id IS NULL
-             AND (stage='PICKUP' OR due_at <= ${cutoff}))::int AS count,
+             ${previewReviewFilter})::int AS count,
            count(*) FILTER (WHERE outstanding)::int AS returns
     FROM manual_panel.attendance_queue`;
   return row;

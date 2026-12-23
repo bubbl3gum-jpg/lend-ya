@@ -2,13 +2,17 @@ import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { readFile } from "node:fs/promises";
-import { primaryStagingOrigin } from "../lib/staging-config";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
+import { primaryStagingService, primaryStagingOrigin } from "../lib/staging-config";
+import { stagingLocationOrigin } from "../lib/meetup/managed-location";
 import { stagingDatabase, stagingDatabaseBinding, stagingRole } from "../lib/staging-workspace";
+import { grantExistingStagingReviewer, reviewerReleaseTarget, verifyStagingReviewer } from "./staging-chat-reviewer";
 import { provisionStagingAdmin } from "./staging-admin";
+import { installRegistrationPhone } from "./staging-registration-phone";
 import { installLocationEvents } from "./staging-location-schema";
 import { installStagingDisputes } from "./staging-dispute";
+import { installHandoffRequests } from "./staging-handoff";
 import { installStagingTrust } from "./staging-trust";
 import { installSimulatedWallet } from "./staging-wallet";
 import { installMemberPublishing } from "./staging-announcements";
@@ -107,6 +111,7 @@ export async function installStagingAccess(client: Client) {
       FROM pg_database d, pg_roles r WHERE d.datname=current_database() AND r.rolname=$1
         AND shobj_description(d.oid, 'pg_database')=$2 AND shobj_description(r.oid, 'pg_authid')=$3`, [stagingRole, marker.databaseMarker, marker.marker]);
   if (!lock?.held) throw new Error("Missing staging provisioning lock.");
+  let reviewerId: number | undefined;
   await atomic(client, async () => {
     await client.query(`
       CREATE SCHEMA IF NOT EXISTS manual_panel;
@@ -195,12 +200,18 @@ export async function installStagingAccess(client: Client) {
         AND has_any_column_privilege($1,d.refobjid,'INSERT')`, [stagingRole]);
     for (const { name } of sequences.rows) await client.query(`GRANT USAGE ON SEQUENCE ${name} TO ${stagingRole}`);
     await installLocationEvents(client, stagingRole);
+    await installRegistrationPhone(client);
     await installMemberPublishing(client, stagingRole);
     await installSimulatedWallet(client, stagingRole);
     await installStagingDisputes(client);
     await installStagingTrust(client);
+    await installHandoffRequests(client);
+    if (reviewerReleaseTarget(process.env)) {
+      reviewerId = await grantExistingStagingReviewer(client, process.env.STAGING_ADMIN_EMAIL);
+    }
     await provisionStagingAdmin(client);
   });
+  return reviewerId;
 }
 
 // The secondary app shares the primary database. Only add its evidence
@@ -221,6 +232,7 @@ async function deploy() {
   const secondary = !!primaryStagingOrigin();
   if (process.argv.includes("--signup-photos-only") && !secondary) throw new Error("Wrong staging origin.");
   if (secondary && !process.env.STAGING_OWNER_DATABASE_URL) return;
+  const handoffsOnly = primaryStagingService(process.env);
   const { owner, app } = setupBinding();
   const client = new Client({ connectionString: owner.toString(), connectionTimeoutMillis: 10_000 });
   try {
@@ -230,10 +242,20 @@ async function deploy() {
       console.log("Staging signup photo table ready.");
       return;
     }
-    await claimStagingDatabase(client);
+    await claimStagingDatabase(client, process.env, handoffsOnly);
     const runtime = new Client({ connectionString: app.toString(), connectionTimeoutMillis: 10_000 });
     try { await runtime.connect(); }
     finally { await runtime.end(); }
+    if (handoffsOnly) {
+      // This release only adds scheduling on the marked primary staging DB.
+      // Leave existing identity, billing, chat reviewer and runtime grants alone.
+      await atomic(client, async () => {
+        await client.query("SET LOCAL lock_timeout = '5s'");
+        await installHandoffRequests(client);
+      });
+      console.log("Staging handoff requests installed.");
+      return;
+    }
     for (const script of ["db:migrate", "mrt:import"]) {
       const run = spawnSync("npm", ["run", script], {
         env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production",
@@ -243,7 +265,25 @@ async function deploy() {
       if (run.status !== 0) throw new Error("Database setup failed.");
       console.log(`Staging ${script} complete.`);
     }
-    await installStagingAccess(client);
+    const reviewerId = await installStagingAccess(client);
+    if (reviewerId !== undefined) {
+      const check = new Client({ connectionString: app.toString(), connectionTimeoutMillis: 10_000 });
+      try {
+        await check.connect();
+        if (stagingLocationOrigin()) {
+          await check.query("BEGIN");
+          await check.query("SET LOCAL lendya.handoff_tests = 'on'");
+          const { rows: [timing] } = await check.query(
+            "SELECT manual_panel.handoff_minutes('PICKUP') AS pickup, manual_panel.handoff_minutes('RETURN') AS handback");
+          await check.query("ROLLBACK");
+          console.log(`Staging handoff minutes pickup=${timing.pickup} return=${timing.handback}`);
+        }
+        const { enabled, audited } = await verifyStagingReviewer(check, reviewerId);
+        console.log(`Staging chat reviewer readback enabled=${enabled} audited=${audited}`);
+      } finally {
+        await check.end();
+      }
+    }
     console.log("Staging database ready.");
   } finally {
     await client.end();

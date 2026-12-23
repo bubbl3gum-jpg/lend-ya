@@ -1,18 +1,23 @@
 type Direction = "left" | "right";
-type Comparison =
-  | "similar"
-  | "uncertain"
-  | "different"
-  | "different-held"
-  | "retake-card"
-  | "retake-selfie"
-  | "retake-held"
-  | "multiple-card"
-  | "multiple-selfie"
-  | "multiple-held";
+const comparisonOutcomes = [
+  "similar",
+  "uncertain",
+  "combined",
+  "different",
+  "different-held",
+  "held-id",
+  "held-selfie",
+  "held-both",
+  "retake-card",
+  "retake-selfie",
+  "retake-held",
+  "multiple-card",
+  "multiple-selfie",
+  "multiple-held",
+] as const;
 type Challenge = "moved" | "retry";
 type Request =
-  | { mode: "document"; images: ImageData[] }
+  | { mode: "document" | "held"; images: ImageData[] }
   | { mode: "compare"; images: ImageData[]; forStorage: boolean }
   | { mode: "challenge"; images: ImageData[]; direction: Direction };
 
@@ -74,6 +79,12 @@ export function checkDocumentPortrait(image: ImageData, signal: AbortSignal) {
   ] as const);
 }
 
+export function checkHeldPortrait(image: ImageData, signal: AbortSignal) {
+  return runWorker({ mode: "held", images: [image] }, signal, [
+    "portrait", "retake-held", "multiple-held", "clipped-held",
+  ] as const);
+}
+
 export function evaluatePracticeChallenge(
   center: ImageData,
   moved: ImageData,
@@ -93,16 +104,5 @@ export function comparePracticePortraits(
   heldPortrait: ImageData,
   forStorage = false,
 ) {
-  return runWorker<Comparison>({ mode: "compare", images: [card, selfie, heldPortrait], forStorage }, signal, [
-    "similar",
-    "uncertain",
-    "different",
-    "different-held",
-    "retake-card",
-    "retake-selfie",
-    "retake-held",
-    "multiple-card",
-    "multiple-selfie",
-    "multiple-held",
-  ]);
+  return runWorker({ mode: "compare", images: [card, selfie, heldPortrait], forStorage }, signal, comparisonOutcomes);
 }

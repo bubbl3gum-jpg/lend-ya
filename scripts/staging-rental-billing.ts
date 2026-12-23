@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { RETURN_GRACE_HOURS, RETURN_LIMIT_HOURS } from "../lib/trust/policy";
+import { RETURN_GRACE_HOURS, RETURN_LIMIT_HOURS, TEST_RECOVERY_MINUTES } from "../lib/trust/policy";
 
 // Installed inside the same isolated provisioning transaction as wallet_grant.
 // The runtime can read projections. Booking transitions own deposit events,
@@ -62,11 +62,12 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
     -- Preview and settlement share the exact same UTC calculation. Only the
     -- mutually accepted replacement is optional. An early receipt costs zero.
     CREATE OR REPLACE FUNCTION manual_panel.late_return_charge(
-      rate numeric, deposit numeric, confirmed timestamp, cutoff timestamp, replacement timestamp
+      rate numeric, deposit numeric, confirmed timestamp, cutoff timestamp, replacement timestamp, fast boolean
     ) RETURNS TABLE(starts_at timestamp, ends_at timestamp, hours integer, fee numeric)
     LANGUAGE sql IMMUTABLE SET search_path=pg_catalog, pg_temp AS $late$
       WITH bounds AS (
-        SELECT confirmed + interval '${RETURN_GRACE_HOURS} hours' AS starts,
+        SELECT confirmed + CASE WHEN fast THEN interval '${TEST_RECOVERY_MINUTES} minutes'
+                                     ELSE interval '${RETURN_GRACE_HOURS} hours' END AS starts,
                least(cutoff, replacement, confirmed + interval '${RETURN_LIMIT_HOURS} hours') AS stops
          WHERE confirmed IS NOT NULL AND cutoff IS NOT NULL AND deposit >= 0
       )
@@ -76,6 +77,15 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
         rate, greatest(stops - starts, interval '0 seconds')
       ) charge
     $late$;
+    REVOKE ALL ON FUNCTION manual_panel.late_return_charge(numeric,numeric,timestamp,timestamp,timestamp,boolean) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION manual_panel.late_return_charge(numeric,numeric,timestamp,timestamp,timestamp,boolean) TO ${runtime};
+    -- Preserve the original call contract for normal and older previews.
+    CREATE OR REPLACE FUNCTION manual_panel.late_return_charge(
+      rate numeric, deposit numeric, confirmed timestamp, cutoff timestamp, replacement timestamp
+    ) RETURNS TABLE(starts_at timestamp, ends_at timestamp, hours integer, fee numeric)
+    LANGUAGE sql IMMUTABLE SET search_path=pg_catalog, pg_temp AS $normal$
+      SELECT * FROM manual_panel.late_return_charge(rate,deposit,confirmed,cutoff,replacement,false)
+    $normal$;
     REVOKE ALL ON FUNCTION manual_panel.late_return_charge(numeric,numeric,timestamp,timestamp,timestamp) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION manual_panel.late_return_charge(numeric,numeric,timestamp,timestamp,timestamp) TO ${runtime};
     ` : ""}
@@ -232,7 +242,9 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
               SELECT charge.starts_at, charge.ends_at, charge.hours, charge.fee
                 INTO STRICT late_start, late_end, late_units, late_cost
                 FROM manual_panel.late_return_charge(
-                  terms.daily_price, terms.deposit, late_confirmed, receipt, replacement
+                  terms.daily_price, terms.deposit, late_confirmed, receipt, replacement,
+                  EXISTS (SELECT FROM manual_panel.attendance_action a WHERE a.booking_id=NEW.id
+                    AND a.stage='RETURN' AND a.action='RENTER' AND a.developer_timing)
                 ) charge;
             END IF;
           END IF;

@@ -1,5 +1,6 @@
 import "server-only";
 import sharp from "sharp";
+import { registrationPhoneEnabled } from "./registration-phone";
 import { photoDocuments } from "./practice-camera-frames";
 import { maxPhotoBytes } from "./signup-photos";
 import { confirmSignupPortraits } from "./signup-photo-match";
@@ -10,6 +11,7 @@ const captureFields = ["consent", "kind", "vertical", "idPhoto", "selfie"];
 // Bound the stream even when the client omits or understates Content-Length.
 export async function photoForm(request: Request, mode: "account" | "registration") {
   const fields = [...captureFields, ...(mode === "registration" ? ["name", "email", "password"] : ["step"])];
+  if (mode === "registration" && registrationPhoneEnabled()) fields.push("phone", "phoneConsent");
   if (!request.body || Number(request.headers.get("content-length")) > maxBody) return null;
   const reader = request.body.getReader();
   const parts: Uint8Array[] = [];

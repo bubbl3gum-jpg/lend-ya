@@ -30,8 +30,22 @@ async function audit(tx: Tx, adminId: number, id: number, action: string, previo
 export async function queue(userId: number, limit: number, before?: number) {
   return prisma.$transaction(async (tx) => {
     await reviewer(tx,userId);
-    const rows = await tx.chatModerationCase.findMany({ where: { status: "OPEN", conversation: { ownerId: { not: userId }, borrowerId: { not: userId } }, ...(before ? { id: { lt: before } } : {}) }, orderBy: { id: "desc" }, take: limit+1, select: { id: true, kind: true, category: true, status: true, assignedTo: true, createdAt: true } });
-    return { cases: rows.slice(0,limit), nextBefore: rows.length > limit ? rows[limit-1].id : null };
+    const rows = await tx.chatModerationCase.findMany({
+      where: {
+        status: "OPEN", conversation: { ownerId: { not: userId }, borrowerId: { not: userId } },
+        ...(before ? { id: { lt: before } } : {}),
+      },
+      orderBy: { id: "desc" }, take: limit + 1,
+      select: {
+        id: true, kind: true, category: true, status: true, assignedTo: true, createdAt: true,
+        parent: { select: { assignedTo: true } },
+      },
+    });
+    // The queue needs the conflict signal, never the earlier reviewer's identity or evidence.
+    const cases = rows.slice(0, limit).map(({ parent, ...entry }) => ({
+      ...entry, needsOtherReviewer: parent?.assignedTo === userId,
+    }));
+    return { cases, nextBefore: rows.length > limit ? rows[limit - 1].id : null };
   });
 }
 export async function claim(userId: number, caseId: number) {
@@ -61,7 +75,7 @@ export async function readCase(userId: number, caseId: number) {
     // Do not reveal a recommendation influenced by text outside this immutable evidence grant.
     const analysis=jobs.filter(j=>j.contextMessageIds.every(id=>messageIds.includes(id))).map(j=>({id:j.id,messageId:j.messageId,status:j.status,recommendation:j.recommendation}));
     await audit(tx,userId,caseId,"CHAT_EVIDENCE_VIEWED",{}, { messageIds, analysisJobIds:analysis.map(j=>j.id) });
-    return { case: { id: c.id, kind: c.kind, status: c.status, category: c.category, version: c.version, targetUserId: c.targetUserId, messageId: c.messageId, reportReason: c.reportReason, decision: c.decision, decisionReason: c.decisionReason, parentId: c.parentId, bookingId: snapshot.bookingId ?? null },
+    return { case: { id: c.id, kind: c.kind, status: c.status, category: c.category, version: c.version, targetUserId: c.targetUserId, messageId: c.messageId, reportReason: c.reportReason, decision: c.decision, decisionReason: c.decisionReason, parentId: c.parentId, canCorrect: c.kind === "APPEAL" && c.parent?.decision === "WARN", bookingId: snapshot.bookingId ?? null },
       messages: messages.map(m => ({ ...m, releaseBlocked: m.ruleCodes.includes("LINK_BLOCKED") || containsChatLink(m.body) })),
       analysis };
   });

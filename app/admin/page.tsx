@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { stagingTimersEnabled } from "@/lib/trust/timing";
 import { pendingTrustCount } from "@/lib/trust/service";
 import { requireAdminPage } from "@/lib/admin/auth";
 import { getAdminOverview } from "@/lib/admin/data";
@@ -53,7 +54,12 @@ export default async function Overview() {
                 {trust.returns} overdue {trust.returns === 1 ? "return needs" : "returns need"} follow-up
               </p>
             )}
-            <h2 className="text-xl font-semibold">Trust reviews · {trust.count} pending</h2>
+            <h2 className="text-xl font-semibold">Trust reviews · {trust.count} attendance {trust.count === 1 ? "decision" : "decisions"} pending</h2>
+            {trust.requested > 0 && (
+              <p className="my-1 font-semibold text-caution">
+                {trust.requested} owner {trust.requested === 1 ? "request needs" : "requests need"} an update
+              </p>
+            )}
             <p className="text-sm text-muted">
               {trust.returns > 0
                 ? "Check who has each item. Overdue returns stay visible even after an attendance decision."
@@ -61,11 +67,11 @@ export default async function Overview() {
             </p>
           </div>
           <Link href="/admin/trust" prefetch={false} className={trust.returns ? "action-primary" : "action-secondary"}>
-            Review attendance
+            {trust.requested > 0 ? "Review owner requests" : "Review attendance"}
           </Link>
         </section>
       )}
-      {mode && <DeveloperLocation initial={mode} staging={!!stagingLocationOrigin()} />}
+      {mode && <DeveloperLocation timing={stagingTimersEnabled()} initial={mode} staging={!!stagingLocationOrigin()} />}
       {pending !== null && pending > 0 && (
         <section className="surface mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>

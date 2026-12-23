@@ -28,3 +28,9 @@ The table stores only a user ID and a nullable completion time. On resume, the i
 The normal camera UI sends a session-bound acknowledgment after comparison succeeds. `POST /api/account/photo-onboarding` accepts only a JSON object containing `step`. The server checks the origin, current ordinary account and active session, and records the first acknowledged time. Repeat submissions leave that time unchanged. No image, document type, score, biometric template or trust flag belongs in this request or table.
 
 The browser can report completion without proving that a match occurred. No authentication, booking, payment or trust decision reads this receipt as evidence. A production verification decision would need independent validation of document authenticity, liveness and face match, bound to the proper account, attempt and approved document policy.
+
+## Private test number on primary staging
+
+This compatibility release runs on the existing primary staging database. New members must enter a fictional Taiwan mobile or international test number and agree to private storage. The server checks the number, consent and origin before account creation. It uses the existing encrypted version 1 storage in the signup transaction. These records grant no investigator access. The phone is unverified and cannot be used for sign-in or password recovery.
+
+Login requires only email and password and rejects phone fields. Members with and without a saved number can sign in. The web process cannot read, edit or delete a saved phone. There are no shared database changes in this build. The existing database remains on the old policies until both sites can move to the coordinated release together. Do not use this build after that upgrade.

@@ -30,14 +30,16 @@ const api = "/api/admin/chat/logs";
 const field = "mt-1 block w-full rounded-lg border border-line bg-surface p-2 text-base";
 const button = "action-secondary justify-center text-sm disabled:opacity-50";
 
-export function ChatLogs({ adminId }: { adminId: number }) {
-  const [query, setQuery] = useState(new URLSearchParams());
+export function ChatLogs({ adminId, lookupOnly = false }: { adminId: number; lookupOnly?: boolean }) {
+  // Opening the moderation page alone should not fetch a directory of members.
+  const [query, setQuery] = useState<URLSearchParams | null>(() => lookupOnly ? null : new URLSearchParams());
   const [directory, setDirectory] = useState<Directory | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const pending = useRef<AbortController | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (!query) return;
     const controller = new AbortController();
     const { signal } = controller;
     chatRequest<Directory>(`${api}?${query}`, undefined, signal, adminId)
@@ -46,7 +48,7 @@ export function ChatLogs({ adminId }: { adminId: number }) {
     return () => controller.abort();
   }, [adminId, query]);
 
-  function search(params: URLSearchParams) {
+  function search(params: URLSearchParams | null) {
     setDirectory(null);
     setError("");
     setQuery(params);
@@ -93,7 +95,10 @@ export function ChatLogs({ adminId }: { adminId: number }) {
 
   return (
     <AdminPanel title="Find a conversation">
-      <form key={query.toString()} className="flex flex-wrap items-end gap-3 text-sm" onSubmit={(e) => {
+      {lookupOnly && (
+        <p className="mb-4 text-sm text-muted">Enter a booking or conversation number. Only opening a chat reveals its messages. Each page you read is logged. Your own conversations are excluded.</p>
+      )}
+      <form key={query?.toString() ?? "idle"} className="flex flex-wrap items-end gap-3 text-sm" onSubmit={(e) => {
         e.preventDefault();
         const form = new FormData(e.currentTarget);
         const params = new URLSearchParams();
@@ -101,20 +106,26 @@ export function ChatLogs({ adminId }: { adminId: number }) {
           const value = form.get(key);
           if (value) params.set(key, String(value));
         }
+        if (lookupOnly && !params.size) {
+          setError("Enter a booking or conversation number.");
+          return;
+        }
         search(params);
       }}>
         <label>Booking number
-          <input name="bookingId" type="number" min="1" max="2147483647" defaultValue={query.get("bookingId") ?? ""} className={field} />
+          <input name="bookingId" type="number" min="1" max="2147483647" defaultValue={query?.get("bookingId") ?? ""} className={field} />
         </label>
         <label>Conversation number
-          <input name="conversationId" type="number" min="1" max="2147483647" defaultValue={query.get("conversationId") ?? ""} className={field} />
+          <input name="conversationId" type="number" min="1" max="2147483647" defaultValue={query?.get("conversationId") ?? ""} className={field} />
         </label>
         <button className="action-primary">Search</button>
-        <button type="reset" className={button} onClick={() => search(new URLSearchParams())}>Show all</button>
+        <button type="reset" className={button} onClick={() => search(lookupOnly ? null : new URLSearchParams())}>
+          {lookupOnly ? "Clear" : "Show all"}
+        </button>
       </form>
       <p className="my-3 text-sm text-muted">Booking search shows the full conversation for that item and both participants. It may cover other bookings.</p>
       {error && <p role="alert" className="text-danger">{error}</p>}
-      {!directory && !error && <p role="status">Finding conversations…</p>}
+      {query && !directory && !error && <p role="status">Finding conversations…</p>}
       {directory && !directory.conversations.length && <p role="status">No matching conversations.</p>}
       <ul className="divide-y divide-line">
         {directory?.conversations.map(c => (
@@ -129,7 +140,7 @@ export function ChatLogs({ adminId }: { adminId: number }) {
         ))}
       </ul>
       {directory?.nextBefore && <button className={button} onClick={() => {
-        const params = new URLSearchParams(query);
+        const params = new URLSearchParams(query ?? undefined);
         params.set("before", String(directory.nextBefore));
         search(params);
       }}>Older conversations</button>}

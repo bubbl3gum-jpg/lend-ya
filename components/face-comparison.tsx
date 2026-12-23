@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useLocale } from "@/components/i18n/locale";
+import { FaceCheckDetails } from "./face-check-details";
 import { LivePracticeCamera } from "./live-practice-camera";
 import { documentInFrame } from "@/lib/identity/document-continuity";
 import { comparisonText } from "@/lib/i18n/face-comparison";
 import {
-  clearFrame, cropFrame, faceRect, guides, photoDocuments,
+  clearFrame, cropFrame, faceRect, guides, heldPortraitRect, jpegPhoto, photoDocuments,
   portraitPixels, type PhotoDocument,
 } from "@/lib/identity/practice-camera-frames";
 
@@ -39,18 +40,6 @@ function inFrame(first: HTMLCanvasElement, held: HTMLCanvasElement | HTMLVideoEl
 function releasePixels(pixels: ImageData) {
   // A worker may already have taken ownership of the underlying buffer.
   if (pixels.data.byteLength) pixels.data.fill(0);
-}
-
-async function jpegPhoto(frame: HTMLCanvasElement, signal: AbortSignal) {
-  // Encode the original camera frame, never the mirrored preview or movement shot.
-  if (frame.width && frame.height && Math.max(frame.width, frame.height) <= 2400) {
-    for (const quality of [0.92, 0.8]) {
-      signal.throwIfAborted();
-      const photo = await new Promise<Blob | null>(resolve => frame.toBlob(resolve, "image/jpeg", quality));
-      if (photo?.type === "image/jpeg" && photo.size && photo.size <= 2 * 1024 * 1024) return photo;
-    }
-  }
-  throw new Error("Could not prepare photo");
 }
 
 export function FaceComparison({ onboardingStep, savePhotosAvailable = false, accountPhotos, registration }: {
@@ -94,7 +83,9 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
   const boxes = guides(kind ?? "national", vertical);
   const [direction, setDirection] = useState<Direction | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [busy, setBusy] = useState<"checking" | "motionBusy" | "comparing" | "uploading" | null>(null);
+  // A server or registration failure must not overwrite what the device actually checked.
+  const [localResult, setLocalResult] = useState<Feedback | null>(null);
+  const [busy, setBusy] = useState<"checking" | "checkingHeld" | "motionBusy" | "comparing" | "uploading" | null>(null);
   const card = useRef<HTMLCanvasElement | null>(null);
   const selfie = useRef<HTMLCanvasElement | null>(null);
   const center = useRef<HTMLCanvasElement | null>(null);
@@ -117,6 +108,7 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
   }, [cancelOperation]);
   const leave = useCallback((next: "idle" | "complete") => {
     clearCaptures();
+    setLocalResult(null);
     setConsent(false);
     setOptIn(false);
     setKind(null);
@@ -159,6 +151,7 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
 
   function beginCapture(next: "card" | "selfie") {
     interrupt();
+    setLocalResult(null);
     setFeedback(null);
     setStage(next);
   }
@@ -202,9 +195,18 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
         return;
       }
       if (!current()) return;
-      const { evaluatePracticeChallenge, randomPracticeDirection } = await import("@/lib/identity/practice-face-comparison");
+      const { checkHeldPortrait, evaluatePracticeChallenge, randomPracticeDirection } =
+        await import("@/lib/identity/practice-face-comparison");
       if (!current()) return;
       if (!direction || !center.current) {
+        // Check the actual selfie before asking for movement, even on a manual shot.
+        setBusy("checkingHeld");
+        const image = portraitPixels(frame, heldPortraitRect(boxes.held));
+        let portrait;
+        try { portrait = await checkHeldPortrait(image, controller.signal); }
+        finally { releasePixels(image); }
+        if (!current()) return;
+        if (portrait !== "portrait") { setFeedback(portrait); return; }
         clearFrame(center.current);
         center.current = frame;
         frame = null;
@@ -241,6 +243,7 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
     const controller = new AbortController();
     operation.current = controller;
     setBusy("comparing");
+    setLocalResult(null);
     setFeedback(null);
     const inputs: ImageData[] = [];
     try {
@@ -248,10 +251,11 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
       if (controller.signal.aborted) return;
       inputs.push(portraitPixels(card.current, boxes.card));
       inputs.push(portraitPixels(selfie.current, faceRect));
-      inputs.push(portraitPixels(selfie.current, boxes.held));
+      inputs.push(portraitPixels(selfie.current, heldPortraitRect(boxes.held)));
       const verdict = await comparePracticePortraits(inputs[0], inputs[1], controller.signal, inputs[2], savePhotos);
       inputs.splice(0).forEach(releasePixels);
       if (controller.signal.aborted) return;
+      setLocalResult(verdict);
       if (verdict !== "similar") { setFeedback(verdict); return; }
       if (savePhotos) {
         const failed = registration ? "registrationFailed" : "photoFailed";
@@ -303,7 +307,12 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
       setProgress(null);
       leave("complete");
       if (onboardingStep) await rememberStep();
-    } catch { if (!controller.signal.aborted) setFeedback("unavailable"); }
+    } catch {
+      if (!controller.signal.aborted) {
+        setFeedback("unavailable");
+        setLocalResult("unavailable");
+      }
+    }
     finally {
       inputs.forEach(releasePixels);
       if (operation.current === controller) { operation.current = null; setBusy(null); }
@@ -342,7 +351,10 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
       {onboardingStep && uploadStep && <p>{t.storageIntro}</p>}
       <p className="text-sm text-[var(--muted-ink)]">{t.limits}</p>
     </>}
-    {stage === "complete" && <p role="status">{progress === "photosSaved" ? t.photosSaved : redo ? t.deviceOnly : t.success}</p>}
+    {stage === "complete" && <>
+      <p role="status">{progress === "photosSaved" ? t.photosSaved : redo ? t.deviceOnly : t.success}</p>
+      <FaceCheckDetails t={t} result="similar" />
+    </>}
     {stage === "complete" && onboardingStep && <>
       {progress === "saving" && <p role="status">{locale === "zh-TW" ? "儲存中…" : "Saving your progress…"}</p>}
       {progress === "retry" && <div role="alert">
@@ -406,7 +418,7 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
         action={stage === "card" ? t.cardTake : direction ? t.move : t.neutral} />
     </div>}
     {stage === "review" && <>
-      <p>{t.review}</p>
+      <p>{feedback && feedback !== "unavailable" && localResult !== "similar" ? t.reviewRetry : t.review}</p>
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <PhotoPreview frame={card} label={t.card} /><PhotoPreview frame={selfie} label={t.selfie} />
       </div>
@@ -420,6 +432,7 @@ export function FaceComparison({ onboardingStep, savePhotosAvailable = false, ac
     </>}
     {!usingCamera && busy && <p role="status">{t[busy]}</p>}
     {!usingCamera && feedback && <p className="font-medium text-danger" role="alert">{t[feedback]}</p>}
+    {stage === "review" && feedback && <FaceCheckDetails t={t} result={localResult ?? feedback} />}
     {stage !== "idle" && stage !== "complete" && <button type="button" className="min-h-10 justify-self-start text-sm underline"
       disabled={busy === "uploading"} onClick={() => { leave("idle"); registration?.back(); }}>
       {registration ? t.backToDetails : t.exit}

@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { GRACE_MINUTES, TEST_PICKUP_MINUTES, TEST_RETURN_MINUTES, TEST_RECOVERY_MINUTES } from "@/lib/trust/policy";
 import type { LocationMode } from "@/lib/professor-workspace";
 
-export function DeveloperLocation({ initial, staging }: { initial: LocationMode; staging?: boolean }) {
+export function DeveloperLocation({ initial, staging, timing }: { initial: LocationMode; staging?: boolean; timing?: boolean }) {
   const [mode, setMode] = useState<LocationMode | null>(initial);
   const [busy, setBusy] = useState(false);
   const changing = useRef(false);
@@ -51,13 +52,20 @@ export function DeveloperLocation({ initial, staging }: { initial: LocationMode;
   return (
     <section aria-label="Developer Mode" className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-line bg-surface p-5 sm:p-6">
       <div className="max-w-xl">
-        <p className="text-xs font-semibold uppercase tracking-widest text-muted">{staging ? "Private staging" : "Professor demo"} · Meetup location</p>
+        <p className="text-xs font-semibold uppercase tracking-widest text-muted">{staging ? "Private staging" : "Professor demo"} · Meetup location{timing && " and timing"}</p>
         <h2 className="my-1 text-xl font-semibold">Developer Mode</h2>
         <p id="developer-location-info" role="status" className="text-sm leading-6">
           {!mode ? "Couldn’t confirm the setting. Refresh before continuing."
             : mode.enabled
               ? "Either participant can set a temporary meeting point at pickup or return. Switching off clears all test locations and requires fresh check-ins at the agreed stations."
               : "Bookings use their agreed MRT stations. Switch on to let participants test handoffs where they are. Both check-ins and the QR scan are still required."}
+          {timing && mode && (
+            <span className="mt-2 block font-medium">{mode.enabled
+              ? `Pickup review opens after ${TEST_PICKUP_MINUTES} minute. Return reports, new return chats and Admin review open after ${TEST_RETURN_MINUTES} minutes. If Admin confirms a renter no-show, the renter has ${TEST_RECOVERY_MINUTES} minutes before simulated late fees start.`
+              : `Pickup and return reviews open after ${GRACE_MINUTES} minutes. Switching on shortens both waits for all open test bookings and shortens late-fee grace on new decisions.`}
+              {" "}Saved decisions keep their original deadlines.
+            </span>
+          )}
         </p>
       </div>
       {mode ? (

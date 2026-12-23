@@ -142,22 +142,24 @@ function similarity(a, b) {
   return Number.isFinite(cosine) ? cosine : -1;
 }
 
-// The two ID views depict the same print. Require them to agree before
-// allowing a softer selfie comparison. Never average away a failed match.
-export function comparePortraits(card, selfie, held, forStorage) {
+// Keep the primary check first. Saving requires stronger evidence than a
+// device-only comparison. No pair can compensate for a failed minimum.
+export function comparePortraits(card, selfie, held, forStorage = false) {
   const direct = similarity(card, selfie);
   if (direct < cosineCutoff) return "different";
+  if (forStorage && direct < 0.45) return "uncertain";
   const copies = similarity(card, held);
   const secondary = similarity(selfie, held);
-  if (copies < cosineCutoff || secondary < cosineCutoff) return "different-held";
-  if (forStorage) {
-    if (copies < 0.5) return "retake-held";
-    // The large, separate ID photo has more detail than the small print
-    // beside the face. Give it twice the weight and its own minimum.
-    if (direct < 0.45 || (2 * direct + secondary) / 3 < 0.45) return "uncertain";
-  }
+  const matchesCard = copies >= (forStorage ? 0.5 : cosineCutoff);
+  const matchesSelfie = secondary >= cosineCutoff;
+  if (!matchesCard && !matchesSelfie) return "held-both";
+  if (!matchesCard) return "held-id";
+  if (!matchesSelfie) return "held-selfie";
+  // Give the larger, more detailed separate ID shot twice the weight.
+  if (forStorage && (2 * direct + secondary) / 3 < 0.45) return "combined";
   return "similar";
 }
+
 // Share the exact same YuNet decoding and evidence bounds with camera hints.
 // A preview never aligns the face or extracts an SFace embedding.
 async function detect(image, detector, ort, printed) {
@@ -190,6 +192,23 @@ async function detect(image, detector, ort, printed) {
     height: face.h / detectorSize,
     center: (face.x + face.w / 2) / detectorSize,
   };
+}
+
+// Run once on the actual shutter frame before asking the user to move.
+// Reject a portrait crossing the image boundary or a landmark in the
+// transparent letterbox around the card. Never run recognition here.
+export async function checkHeldPortrait(image, detector, ort) {
+  if (!(image instanceof ImageData) || image.width !== detectorSize || image.height !== detectorSize)
+    return "unavailable";
+  const { issue, face } = await detect(image, detector, ort, true);
+  if (issue) return issue + "-held";
+  const { x, y, w, h, points } = face;
+  if (
+    ![x, y, w, h].every(Number.isFinite) ||
+    x < 0 || y < 0 || x + w > detectorSize || y + h > detectorSize ||
+    points.some(([px, py]) => !image.data[(Math.floor(py) * detectorSize + Math.floor(px)) * 4 + 3])
+  ) return "clipped-held";
+  return "portrait";
 }
 
 function oversizedPortrait(result) {

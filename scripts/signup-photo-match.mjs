@@ -4,8 +4,8 @@ import { readFile } from "node:fs/promises";
 import { Canvas, ImageData, loadImage } from "@napi-rs/canvas";
 import * as ort from "onnxruntime-web";
 import { documentInFrame } from "../lib/identity/document-continuity.ts";
-import { cropFrame, faceRect, guides, photoDocuments, portraitPixels } from "../lib/identity/practice-camera-frames.ts";
-import { evaluate } from "../public/practice-face/model.mjs";
+import { cropFrame, faceRect, guides, heldPortraitRect, photoDocuments, portraitPixels } from "../lib/identity/practice-camera-frames.ts";
+import { checkHeldPortrait, evaluate } from "../public/practice-face/model.mjs";
 
 const limit = 2 * 1024 * 1024;
 const assets = new URL("../public/practice-face/assets/", import.meta.url);
@@ -45,7 +45,7 @@ async function check() {
   const images = [
     portraitPixels(card, boxes.card),
     portraitPixels(selfie, faceRect),
-    portraitPixels(selfie, boxes.held),
+    portraitPixels(selfie, heldPortraitRect(boxes.held)),
   ];
   delete globalThis.document;
 
@@ -53,6 +53,7 @@ async function check() {
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.proxy = false;
   const detector = await session("detector.onnx");
+  if (await checkHeldPortrait(images[2], detector, ort) !== "portrait") return false;
   const recognizer = await session("recognizer.onnx");
   // Always enforce the retention checks independently of the browser.
   return await evaluate({ mode: "compare", images }, detector, recognizer, ort, true) === "similar";

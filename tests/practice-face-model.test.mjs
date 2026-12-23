@@ -5,19 +5,33 @@ import { once } from "node:events";
 import { extname, resolve } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright";
+import { build } from "esbuild";
 import { comparePortraits } from "../public/practice-face/model.mjs";
+
+test("the three comparison outcomes explain the rejected pair without weakening acceptance", () => {
+  const vector = (deg) => [Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180)];
+  const card = vector(0), selfie = vector(40);
+  assert.equal(comparePortraits(card, selfie, vector(20)), "similar");
+  assert.equal(comparePortraits(card, selfie, vector(80)), "held-id");
+  assert.equal(comparePortraits(card, selfie, vector(-40)), "held-selfie");
+  assert.equal(comparePortraits(card, selfie, vector(160)), "held-both");
+  assert.equal(comparePortraits(card, vector(80), vector(40)), "different");
+  assert.equal(comparePortraits(card, selfie, [NaN, 0]), "held-both");
+});
 
 test("saving can tolerate a changed appearance only with corroborating portraits", () => {
   const selfie = [1, 0];
   const view = similarity => [similarity, Math.sqrt(1 - similarity ** 2)];
+  assert.equal(comparePortraits(view(0.9), selfie, [0.8, -0.6]), "similar");
+  assert.equal(comparePortraits(view(0.9), selfie, [0.8, -0.6], true), "held-id");
   assert.equal(comparePortraits(view(0.47), selfie, view(0.44), true), "similar");
   assert.equal(comparePortraits(view(0.50), selfie, view(0.38), true), "similar");
   assert.equal(comparePortraits(view(0.42), selfie, view(0.68), true), "uncertain");
-  assert.equal(comparePortraits(view(0.46), selfie, view(0.37), true), "uncertain");
+  assert.equal(comparePortraits(view(0.46), selfie, view(0.37), true), "combined");
   assert.equal(comparePortraits(view(0.32), selfie, view(0.75), true), "different");
-  assert.equal(comparePortraits(view(0.85), selfie, view(0.31), true), "different-held");
-  assert.equal(comparePortraits(view(0.9), selfie, [0.7, -0.7], true), "different-held");
-  assert.equal(comparePortraits(view(0.9), selfie, [0, 0], true), "different-held");
+  assert.equal(comparePortraits(view(0.85), selfie, view(0.31), true), "held-selfie");
+  assert.equal(comparePortraits(view(0.9), selfie, [0.7, -0.7], true), "held-id");
+  assert.equal(comparePortraits(view(0.9), selfie, [0, 0], true), "held-both");
 });
 
 test("local WASM models compare original synthetic avatars and evaluate directional movement", async (t) => {
@@ -85,12 +99,35 @@ test("local WASM models compare original synthetic avatars and evaluate directio
     await route.abort();
   });
   await page.goto(origin);
+  const frames = await build({
+    entryPoints: ["lib/identity/practice-camera-frames.ts"], bundle: true, write: false,
+    format: "iife", globalName: "Frames", platform: "browser", logLevel: "silent",
+  });
+  await page.addScriptTag({ content: frames.outputFiles[0].text });
   const run = (mode, names, direction, step, preview, forStorage = false) =>
     page.evaluate(
       async ({ mode, names, direction, step, preview, forStorage }) => {
         const side = preview ? 640 : 320;
         const images = [];
         for (const name of names) {
+          if (name === "edge" || name === "edge-tight") {
+            // One fixed synthetic portrait near the edge of a horizontal student ID.
+            const frames = window.Frames;
+            const { held } = frames.guides("student", false);
+            const source = document.createElement("canvas");
+            source.width = 1600;
+            source.height = 1200;
+            const draw = source.getContext("2d");
+            const img = await createImageBitmap(await (await fetch("/fixtures/a-front")).blob());
+            draw.scale(2, 2);
+            draw.fillStyle = "#e6e9df";
+            draw.fillRect(0, 0, 800, 600);
+            draw.drawImage(img, held.x + 228, 254, 92, 92);
+            img.close();
+            images.push(frames.portraitPixels(source, name === "edge" ? frames.heldPortraitRect(held) : held));
+            frames.clearFrame(source);
+            continue;
+          }
           const ctx = new OffscreenCanvas(side, side).getContext("2d");
           if (name !== "empty") {
             const file = ["two", "close", "cropped", "small-print"].includes(name) ? "a-front" :
@@ -183,6 +220,20 @@ test("local WASM models compare original synthetic avatars and evaluate directio
       assert.equal(await run("guide", images, direction, step, preview), expected);
     });
   }
+  // Shutter validation also uses only YuNet, even with otherwise valid framing.
+  for (const [images, expected] of [
+    [["a-front"], "portrait"],
+    [["small-print"], "portrait"],
+    [["edge-tight"], "clipped-held"],
+    [["edge"], "portrait"],
+    [["empty"], "retake-held"],
+    [["two"], "multiple-held"],
+    [["a-front", "a-front"], "unavailable"],
+  ]) {
+    await t.test("held portrait: " + expected, async () => {
+      assert.equal(await run("held", images, undefined, undefined, preview), expected);
+    });
+  }
   await preview.evaluate((worker) => worker.terminate());
   await preview.dispose();
   assert.deepEqual(modelRequests, ["/practice-face/assets/detector.onnx"]);
@@ -195,7 +246,7 @@ test("local WASM models compare original synthetic avatars and evaluate directio
   ]) {
     await t.test("save: " + name, async () => {
       const result = await run("compare", images, undefined, undefined, undefined, true);
-      if (expected === "reject") assert.ok(["different", "uncertain", "different-held"].includes(result), result);
+      if (expected === "reject") assert.ok(["different", "uncertain", "held-id", "held-selfie", "held-both", "combined"].includes(result), result);
       else assert.equal(result, expected);
     });
   }
@@ -208,13 +259,14 @@ test("local WASM models compare original synthetic avatars and evaluate directio
       undefined,
       "similar",
     ],
+    ["held portrait at the edge of its guide", "compare", ["a-front", "a-selfie", "edge"], undefined, "similar"],
     ["different character", "compare", ["a-front", "b-front", "a-front"], undefined, "different"],
     [
       "different printed portrait on held card",
       "compare",
       ["a-front", "a-selfie", "b-front"],
       undefined,
-      "different-held",
+      "held-both",
     ],
     [
       "missing card portrait",

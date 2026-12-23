@@ -18,6 +18,18 @@ export function guides(kind: PhotoDocument, vertical: boolean) {
   return { card: centered(400, 300, 630, page ? 444 : 396), held: centered(632, 300, 292, page ? 206 : 184) };
 }
 
+// Keep a narrow border for the small ID portrait. A card can extend past
+// the guide while its portrait is still in the camera frame. Even on the
+// widest card, this leaves a gap between the two regions. The layout check
+// and the visible guides still use the original rectangle.
+export function heldPortraitRect(held: FrameRect): FrameRect {
+  const margin = 14;
+  return {
+    x: held.x - margin, y: held.y - margin,
+    w: held.w + 2 * margin, h: held.h + 2 * margin,
+  };
+}
+
 export function clearFrame(frame: HTMLCanvasElement | null) {
   if (frame) frame.width = frame.height = 0;
 }
@@ -27,16 +39,16 @@ function makeCanvas(width: number, height: number) {
   canvas.height = height;
   const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) throw new Error("Camera frame unavailable");
+  context.imageSmoothingQuality = "high";
   return { canvas, context };
 }
 export function captureReferenceFrame(video: HTMLVideoElement) {
-  if (!video.videoWidth || !video.videoHeight) throw new Error("Camera frame unavailable");
-  // Preserve detail on higher resolution cameras, especially the smaller held portrait.
-  const ratio = Math.max(1, Math.min(2, video.videoWidth / 800, video.videoHeight / 600));
-  const { canvas, context } = makeCanvas(Math.round(800 * ratio), Math.round(600 * ratio));
-  const scale = Math.max(canvas.width / video.videoWidth, canvas.height / video.videoHeight);
-  const width = video.videoWidth * scale, height = video.videoHeight * scale;
-  context.drawImage(video, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+  // Keep native detail up to 1920 × 1440. Smaller cameras need only one
+  // enlargement, when the portrait crop is prepared for the model.
+  const unit = Math.floor(Math.min(480, video.videoWidth / 4, video.videoHeight / 3));
+  if (!unit) throw new Error("Camera frame unavailable");
+  const { canvas, context } = makeCanvas(4 * unit, 3 * unit);
+  drawCrop(context, video, { x: 0, y: 0, w: 800, h: 600 }, 0, 0, canvas.width, canvas.height);
   return canvas;
 }
 export function cropFrame(source: HTMLCanvasElement | HTMLVideoElement, rect: FrameRect) {
@@ -74,4 +86,26 @@ export function portraitPixels(source: HTMLCanvasElement | HTMLVideoElement, rec
     drawCrop(context, source, rect, (side - w) / 2, (side - h) / 2, w, h);
     return context.getImageData(0, 0, side, side);
   } finally { clearFrame(canvas); }
+}
+
+// Encode a consented, unmirrored shot for the server's 800 × 600 to 1600 × 1200
+// envelope. Keep the native camera frame for on-device checks and retakes.
+export async function jpegPhoto(frame: HTMLCanvasElement, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (!frame.width || !frame.height || frame.width * 3 !== frame.height * 4)
+    throw new Error("Invalid camera frame");
+  const width = Math.min(1600, Math.max(800, frame.width));
+  const copy = width === frame.width ? null : makeCanvas(width, width * 3 / 4);
+  try {
+    const source = copy?.canvas ?? frame;
+    copy?.context.drawImage(frame, 0, 0, source.width, source.height);
+    for (const quality of [0.92, 0.8]) {
+      const photo = await new Promise<Blob | null>(resolve => source.toBlob(resolve, "image/jpeg", quality));
+      signal.throwIfAborted();
+      if (photo?.type === "image/jpeg" && photo.size && photo.size <= 2 * 1024 * 1024) return photo;
+    }
+    throw new Error("Could not prepare photo");
+  } finally {
+    clearFrame(copy?.canvas ?? null);
+  }
 }

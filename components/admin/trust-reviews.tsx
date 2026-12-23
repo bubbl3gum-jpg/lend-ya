@@ -3,14 +3,17 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition, type FormEvent } from "react";
-import { attendanceReviewAt, GRACE_MINUTES, noShowPoints, type Stage, type TrustRow } from "@/lib/trust/policy";
+import {
+  attendanceReviewAt, GRACE_MINUTES, TEST_RECOVERY_MINUTES, noShowPoints, returnUpdateText,
+  type ReturnUpdateCode, type Stage, type TrustRow,
+} from "@/lib/trust/policy";
 import { AdminRecordLink, adminDate } from "./ui";
 
 function rowId(row: TrustRow) {
   return `${row.bookingId}-${row.stage}-${row.decision}`;
 }
 
-function canReview(row: TrustRow, reviewAt = attendanceReviewAt(row.stage, Date.parse(row.dueAt))) {
+function canReview(row: TrustRow, reviewAt = attendanceReviewAt(row.stage, Date.parse(row.dueAt), row.reviewMinutes)) {
   if (row.decision) return row.decision === "OWNER" || row.decision === "RENTER";
   return row.openDisputeId == null && !!row.asOf && Date.parse(row.asOf) >= reviewAt;
 }
@@ -125,10 +128,10 @@ function useTrustAction({ bookingId, stage }: TrustRow, finish: (message: string
   return { save, busy, error, setError };
 }
 
-function LateFeeRules() {
+function LateFeeRules({ fast }: { fast?: boolean }) {
   return (
     <p>
-      Admin confirmation starts a 24-hour grace period and a 14-day return deadline. After the grace period,
+      Admin confirmation starts a {fast ? `${TEST_RECOVERY_MINUTES}-minute Developer Mode` : "24-hour"} grace period and a 14-day return deadline. After the grace period,
       each hour started adds 1/24 of the daily rate. The late fee cannot exceed the actual deposit. It stops
       at the earliest of the agreed new meetup time, the return receipt or the 14-day deadline.
       An agreed time stops limiting fees only if Admin confirms the renter missed that meetup too.
@@ -137,6 +140,7 @@ function LateFeeRules() {
 }
 
 type FollowUpAction = "CONTACTED" | "INVESTIGATE" | "REPORTED" | "REPEAT_MISS";
+type CaseAction = FollowUpAction | "OWNER_UPDATE";
 const followUpLabels = {
   REPEAT_MISS: { button: "Review replacement meetup", confirm: "Confirm renter missed replacement", success: "replacement meetup decision saved" },
   CONTACTED: { button: "Record private contact", confirm: "Confirm contact", success: "private contact recorded" },
@@ -249,14 +253,76 @@ function FollowUpHistory({ row, historical = false }: { row: TrustRow; historica
   );
 }
 
-function PrivateFollowUp({ row, action, disabled, select, finish }: {
+const updateOptions = Object.entries(returnUpdateText) as [ReturnUpdateCode, string][];
+const updateLabels: Record<ReturnUpdateCode, string> = {
+  REVIEWING: "Reviewing the case",
+  CONTACTING: "Contacting the renter",
+  ARRANGE_RETURN: "Check the proposed return time",
+  SUPPORT: "Contact customer service",
+  OUTSTANDING: "Return still outstanding",
+};
+
+function needsOwnerUpdate({ returnCase: details }: TrustRow) {
+  const { requestedAt, update } = details ?? {};
+  return !!requestedAt && (!update || Date.parse(requestedAt) >= Date.parse(update.at));
+}
+
+function OwnerUpdateForm({ row, cancel, finish }: {
   row: TrustRow;
-  action?: FollowUpAction;
+  cancel: () => void;
+  finish: (message: string) => void;
+}) {
+  const { save, busy, error, setError } = useTrustAction(row, finish);
+  const [code, setCode] = useState("");
+  const preview = updateOptions.find(([key]) => key === code)?.[1];
+  const unchanged = code === row.returnCase?.update?.code && !needsOwnerUpdate(row);
+
+  function publish(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!preview || unchanged || !row.returnCase) return;
+    void save({ decision: "OWNER_UPDATE", update: code, previous: row.returnCase.update?.at ?? "" },
+      "update published to the owner’s booking");
+  }
+
+  return (
+    <form className="mt-3 space-y-3" onSubmit={publish} aria-busy={busy}>
+      <label className="block font-semibold">
+        Choose an update for <bdi>{row.owner}</bdi>
+        <select required value={code} disabled={busy} className="mt-2 block min-h-11 w-full max-w-md rounded-xl border border-line px-3"
+          onChange={event => { setCode(event.target.value); setError(""); }}>
+          <option value="">Select an update</option>
+          {updateOptions.map(([key]) => (
+            <option key={key} value={key}>{updateLabels[key]}</option>
+          ))}
+        </select>
+      </label>
+      <div role="status" className="rounded-lg bg-surface p-3">
+        <p className="font-semibold">Owner preview · Booking #{row.bookingId}</p>
+        <p className="mt-1">{preview ?? "Select an update to preview the exact wording."}</p>
+        {unchanged && <p className="mt-1 font-semibold">This update is already on the booking.</p>}
+      </div>
+      <p>Only the owner sees this update on the booking. The audit log records who published it and when.</p>
+      {error && <p role="alert" className="text-danger">{error}</p>}
+      <div className="flex flex-wrap gap-3">
+        <button type="submit" className="action-primary" disabled={busy || !preview || unchanged}>
+          {busy ? "Publishing…" : "Publish to owner’s booking"}
+        </button>
+        <button type="button" className="action-secondary" onClick={cancel} disabled={busy}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function ReturnCaseActions({ row, action, disabled, select, finish }: {
+  row: TrustRow;
+  action?: CaseAction;
   disabled: boolean;
-  select: (action?: FollowUpAction) => void;
+  select: (action?: CaseAction) => void;
   finish: (message: string) => void;
 }) {
   const { followUp, graceEndsAt, returnLimitAt } = row;
+  const { requestedAt, update } = row.returnCase ?? {};
+  const needsUpdate = needsOwnerUpdate(row);
   const { missedMeetup, limitReached } = followUpPriority(row);
   const choices: FollowUpAction[] = [];
   if (canReviewReplacement(row)) choices.push("REPEAT_MISS");
@@ -265,40 +331,87 @@ function PrivateFollowUp({ row, action, disabled, select, finish }: {
   else if (!followUp.reportedAt) choices.push("REPORTED");
 
   return (
-    <section className="mt-4 rounded-xl border border-line p-4 text-sm">
-      <h4 className="font-semibold">Private Admin follow-up</h4>
-      {!followUp?.contactedAt && row.asOf && graceEndsAt && Date.parse(row.asOf) < Date.parse(graceEndsAt) && (
-        <p className="mt-2 font-medium">
-          Contact the renter privately during the first 24 hours to arrange a safe return. Record the contact afterward.
-          The app sends no automatic message.
-        </p>
+    <div className="mt-4 space-y-4 text-sm">
+      {row.returnCase && (
+        <section className="rounded-xl bg-wash p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-[1_1_20rem] space-y-1">
+              <h4 className="font-semibold">Owner updates</h4>
+              {requestedAt && (
+                <p className={needsUpdate ? "inline-block rounded-lg bg-caution-surface px-3 py-2 font-semibold text-caution" : "text-muted"}>
+                  Owner requested follow-up · <time dateTime={requestedAt}>{adminDate(requestedAt)}</time>
+                  {needsUpdate && " · Update needed"}
+                </p>
+              )}
+              {update ? (
+                <>
+                  <p className="text-muted">Published · <time dateTime={update.at}>{adminDate(update.at)}</time></p>
+                  <p>{returnUpdateText[update.code]}</p>
+                </>
+              ) : <p className="text-muted">No update published yet.</p>}
+            </div>
+            {action !== "OWNER_UPDATE" && (
+              <button type="button" className="action-primary" aria-describedby={rowId(row)}
+                disabled={disabled} onClick={() => select("OWNER_UPDATE")}>
+                Update owner
+              </button>
+            )}
+          </div>
+          {action === "OWNER_UPDATE" && (
+            <OwnerUpdateForm key={update?.at} row={row} cancel={() => select()} finish={finish} />
+          )}
+        </section>
       )}
-      {(missedMeetup || limitReached) && (
-        <p className="mt-2 rounded-lg bg-caution-surface p-3 font-medium text-caution">
-          {missedMeetup && "The agreed meetup passed without a return receipt. "}
-          {limitReached && "The 14-day return limit has passed. "}
-          Check the item’s whereabouts with both participants now.
-        </p>
-      )}
-      <div className="mt-2 space-y-1 text-muted">
-        {graceEndsAt && <p>Grace period ends · <time dateTime={graceEndsAt}>{adminDate(graceEndsAt)}</time></p>}
-        {returnLimitAt && <p>Return limit · <time dateTime={returnLimitAt}>{adminDate(returnLimitAt)}</time></p>}
-        <LateFeeRules />
-      </div>
-      <FollowUpHistory row={row} />
-      {action ? (
-        <FollowUpForm key={action === "REPEAT_MISS" ? row.reschedule?.version : action} row={row} action={action} cancel={() => select()} finish={finish} />
-      ) : (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {choices.map(choice => (
-            <button type="button" className="action-secondary" key={choice} disabled={disabled}
-              aria-describedby={rowId(row)} onClick={() => select(choice)}>
-              {followUpLabels[choice].button}
-            </button>
-          ))}
+      <section className="rounded-xl border border-line p-4">
+        <h4 className="font-semibold">Private Admin follow-up</h4>
+        {row.returnCase && (
+          <p className="mt-1">
+            The owner sees the status and time of contact, investigation and police report entries.
+            Private notes and report references stay with Admin.
+          </p>
+        )}
+        {!followUp?.contactedAt && row.asOf && graceEndsAt && Date.parse(row.asOf) < Date.parse(graceEndsAt) && (
+          <p className="mt-2 font-medium">
+            Contact the renter privately before the grace period ends to arrange a safe return. Record the contact afterward.
+            Recording contact does not send a message to the renter.
+          </p>
+        )}
+        {row.fastRecovery && !row.reschedule && graceEndsAt && row.asOf && Date.parse(row.asOf) >= Date.parse(graceEndsAt) && (
+          <p className="mt-2 font-medium text-caution">The grace period ended. No new return time is recorded. Check for replies and contact both people before investigating.</p>
+        )}
+        {(missedMeetup || limitReached) && (
+          <p className="mt-2 rounded-lg bg-caution-surface p-3 font-medium text-caution">
+            {missedMeetup && "The agreed meetup passed without a return receipt. "}
+            {limitReached && "The 14-day return limit has passed. "}
+            Check the item’s whereabouts with both participants now.
+          </p>
+        )}
+        <FollowUpHistory row={row} />
+        {action && action !== "OWNER_UPDATE" ? (
+          <FollowUpForm key={action === "REPEAT_MISS" ? row.reschedule?.version : action} row={row} action={action} cancel={() => select()} finish={finish} />
+        ) : (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {choices.map(choice => (
+              <button type="button" className="action-secondary" key={choice} disabled={disabled}
+                aria-describedby={rowId(row)} onClick={() => select(choice)}>
+                {followUpLabels[choice].button}
+              </button>
+            ))}
+          </div>
+        )}
+        {!followUp?.investigatedAt && (
+          <p className="mt-2 text-muted">After opening an investigation, you can record a report already filed with police.</p>
+        )}
+        <div className="mt-3 space-y-1 text-muted">
+          {graceEndsAt && <p>Grace period ends · <time dateTime={graceEndsAt}>{adminDate(graceEndsAt)}</time></p>}
+          {returnLimitAt && <p>Return limit · <time dateTime={returnLimitAt}>{adminDate(returnLimitAt)}</time></p>}
+          <details className="disclosure">
+            <summary>How late fees work</summary>
+            <LateFeeRules fast={row.fastRecovery} />
+          </details>
         </div>
-      )}
-    </section>
+      </section>
+    </div>
   );
 }
 
@@ -321,7 +434,7 @@ function ReviewForm({ row, cancel, finish }: {
     event.preventDefault();
     if (!ready || !decision) return;
     const data: Record<string, string> = { decision, reason: reason.trim() };
-    if (confirming && checked) data.review = `both:${row.ownerNote ? 1 : 0}${row.renterNote ? 1 : 0}`;
+    if (confirming && checked) data.review = `both:${row.ownerNote ? 1 : 0}${row.renterNote ? 1 : 0}${(row.reviewMinutes ?? GRACE_MINUTES) < GRACE_MINUTES ? ":test" : ""}`;
     void save(data, `${stage.toLowerCase()} ${reversing ? "decision reversed" : "decision saved"}`);
   }
 
@@ -364,7 +477,7 @@ function ReviewForm({ row, cancel, finish }: {
               {decision === "OWNER" && (
                 <p>Confirming an owner no-show caps hourly billing at the scheduled return time.</p>
               )}
-              {decision === "RENTER" && <LateFeeRules />}
+              {decision === "RENTER" && <LateFeeRules fast={(row.reviewMinutes ?? GRACE_MINUTES) < GRACE_MINUTES} />}
               {row.returnOutstanding && (
                 <p>The {decision === "OWNER" ? "owner" : "renter"} will need to propose a new return time for the {decision === "OWNER" ? "renter" : "owner"} to approve.</p>
               )}
@@ -401,27 +514,66 @@ function ReviewForm({ row, cancel, finish }: {
   );
 }
 
+function useReviewRefresh(clearEditing: () => void) {
+  const router = useRouter();
+  const [refreshing, startTransition] = useTransition();
+  const [message, setMessage] = useState("");
+  const status = useRef<HTMLParagraphElement>(null);
+
+  function refresh(message: string) {
+    clearEditing();
+    setMessage(message);
+    if (message) status.current?.focus();
+    startTransition(() => router.refresh());
+  }
+
+  return { refresh, refreshing, message, setMessage, status };
+}
+
+export function BookingReturnCase({ row }: { row: TrustRow }) {
+  const [action, setAction] = useState<CaseAction>();
+  const { refresh, refreshing, message, setMessage, status } = useReviewRefresh(() => setAction(undefined));
+  if (!row.returnCase || !row.returnOutstanding || row.stage !== "RETURN" || row.decision !== "RENTER") return null;
+  return (
+    <section className="surface mb-6 min-w-0 [overflow-wrap:anywhere]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="section-title">Overdue return</h2>
+        <button type="button" className="action-secondary" disabled={!!action || refreshing} onClick={() => refresh("")}>
+          {refreshing ? "Refreshing…" : "Refresh case"}
+        </button>
+      </div>
+      <p ref={status} role="status" tabIndex={-1} className="text-brand">{message}</p>
+      <h3 id={rowId(row)} className="mt-3 font-semibold">
+        Renter missed return · Confirmed <time dateTime={row.returnCase.confirmedAt}>{adminDate(row.returnCase.confirmedAt)}</time>
+      </h3>
+      <p className="mt-1 text-sm">Owner · <bdi>{row.owner}</bdi> &nbsp; Renter · <bdi>{row.renter}</bdi></p>
+      <div className="mt-2 flex flex-wrap gap-3 text-sm font-medium text-brand">
+        <Link className="underline" href="/admin/trust" prefetch={false}>Trust reviews</Link>
+        {row.openDisputeId != null && (
+          <Link className="underline" href={`/admin/disputes/${row.openDisputeId}`} prefetch={false}>
+            Open dispute #{row.openDisputeId}
+          </Link>
+        )}
+      </div>
+      <ReturnPlan row={row} />
+      <ReturnCaseActions row={row} action={action} disabled={!!action || refreshing}
+        select={choice => { setAction(choice); setMessage(""); }} finish={refresh} />
+    </section>
+  );
+}
+
 export function TrustReviews({ outstanding = [], pending, reviewed }: {
   outstanding?: TrustRow[];
   pending: TrustRow[];
   reviewed: TrustRow[];
 }) {
-  const router = useRouter();
-  const [refreshing, startTransition] = useTransition();
-  const [editing, setEditing] = useState<{ id: string; action?: FollowUpAction } | null>(null);
-  const [message, setMessage] = useState("");
-  const status = useRef<HTMLParagraphElement>(null);
+  const [editing, setEditing] = useState<{ id: string; action?: CaseAction } | null>(null);
+  const { refresh, refreshing, message, setMessage, status } = useReviewRefresh(() => setEditing(null));
   const reviewing = !!editing && [...outstanding, ...pending, ...reviewed]
     .some(row => canReview(row) && rowId(row) === editing.id &&
+      (editing.action !== "OWNER_UPDATE" || row.returnCase) &&
       (editing.action !== "REPEAT_MISS" || canReviewReplacement(row)) &&
       (!editing.action || row.returnOutstanding));
-
-  function refresh(message: string) {
-    setEditing(null);
-    setMessage(message);
-    if (message) status.current?.focus();
-    startTransition(() => router.refresh());
-  }
 
   return (
     <div className="task-stack [overflow-wrap:anywhere]">
@@ -448,9 +600,9 @@ export function TrustReviews({ outstanding = [], pending, reviewed }: {
           <ol className="divide-y divide-line">
             {group.rows.map(row => {
               const id = rowId(row);
-              const reviewAt = attendanceReviewAt(row.stage, Date.parse(row.dueAt));
+              const reviewAt = attendanceReviewAt(row.stage, Date.parse(row.dueAt), row.reviewMinutes);
               const actionable = canReview(row, reviewAt);
-              const privateReview = row.stage === "RETURN" && row.decision === "RENTER" && row.returnOutstanding;
+              const returnReview = row.stage === "RETURN" && row.decision === "RENTER" && row.returnOutstanding;
               const { missedMeetup, limitReached } = followUpPriority(row);
               const deciding = editing?.id === id && !editing.action;
               return (
@@ -459,7 +611,7 @@ export function TrustReviews({ outstanding = [], pending, reviewed }: {
                     <div className="min-w-0 flex-[1_1_20rem]">
                       {row.returnOutstanding && (
                         <p className="mb-1 text-sm font-semibold text-caution">
-                          {privateReview && (missedMeetup || limitReached) && "Priority follow-up · "}
+                          {returnReview && (missedMeetup || limitReached || needsOwnerUpdate(row)) && "Priority follow-up · "}
                           Return overdue · Awaiting return receipt
                         </p>
                       )}
@@ -471,6 +623,9 @@ export function TrustReviews({ outstanding = [], pending, reviewed }: {
                         {" · "}Due <time dateTime={row.dueAt}>{adminDate(row.dueAt)}</time>
                       </p>
                       <p className="mt-1 text-sm">Owner · <bdi>{row.owner}</bdi> &nbsp; Renter · <bdi>{row.renter}</bdi></p>
+                      {!row.decision && (row.reviewMinutes ?? GRACE_MINUTES) < GRACE_MINUTES && (
+                        <p className="mt-1 text-sm font-medium text-caution">Developer Mode · Review opened after {row.reviewMinutes} {row.reviewMinutes === 1 ? "minute" : "minutes"}.</p>
+                      )}
                       {row.openDisputeId != null && (
                         <p className="mt-2 text-sm">
                           <Link className="font-medium text-brand underline" href={`/admin/disputes/${row.openDisputeId}`} prefetch={false}>
@@ -487,7 +642,14 @@ export function TrustReviews({ outstanding = [], pending, reviewed }: {
                         </p>
                       )}
                       {row.returnOutstanding && actionable && !row.decision && (
-                        <p className="mt-2 text-sm font-medium">Awaiting attendance review</p>
+                        <p className="mt-2 text-sm font-medium">
+                          {row.checkOn === "BOTH"
+                            ? "Check on both participants. Neither has a verified return arrival or recent booking-linked message."
+                            : row.checkOn
+                              ? `Check on the ${row.checkOn === "OWNER" ? "owner" : "renter"}. No verified return arrival or recent booking-linked message.`
+                              : "Awaiting attendance review"}
+                          {row.checkOn && " Check for other replies and location issues before deciding. Simulated check-ins do not verify attendance."}
+                        </p>
                       )}
                       {row.decision && (
                         <div className="mt-3 text-sm">
@@ -510,8 +672,8 @@ export function TrustReviews({ outstanding = [], pending, reviewed }: {
                       </button>
                     )}
                   </div>
-                  {privateReview ? (
-                    <PrivateFollowUp
+                  {returnReview ? (
+                    <ReturnCaseActions
                       row={row} disabled={reviewing || refreshing}
                       action={reviewing && editing?.id === id ? editing.action : undefined}
                       select={action => { setEditing(action ? { id, action } : null); setMessage(""); }}

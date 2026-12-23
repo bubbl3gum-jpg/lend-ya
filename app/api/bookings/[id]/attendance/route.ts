@@ -2,7 +2,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { AdminInputError } from "@/lib/admin/auth";
 import { apiError, internalServerError, readJsonObject } from "@/lib/api-response";
 import { parsePathId } from "@/lib/api-validation";
-import { checkAttendanceRequest, recordAttendance, setReturnPlan } from "@/lib/trust/attendance";
+import { checkAttendanceRequest, recordAttendance, recordReturnCase, setReturnPlan } from "@/lib/trust/attendance";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -15,7 +15,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const body = await readJsonObject(request);
     if (!id || !body) return apiError("Choose a booking and an action.", 400);
     if (Object.hasOwn(body, "action")) {
-      return Response.json(await setReturnPlan(user.id, id, body),
+      const result = body.action === "REQUEST_HELP"
+        ? await recordReturnCase(user.id, id, body, "owner")
+        : await setReturnPlan(user.id, id, body);
+      return Response.json(result,
         { headers: { "Cache-Control": "private, no-store" } });
     }
     if (Object.keys(body).some(key => key !== "stage" && key !== "note"))
