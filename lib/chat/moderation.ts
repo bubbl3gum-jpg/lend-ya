@@ -1,4 +1,5 @@
 import "server-only";
+import { containsChatLink } from "./links";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ANALYSIS_VERSION } from "./analysis/provider";
@@ -29,8 +30,22 @@ async function audit(tx: Tx, adminId: number, id: number, action: string, previo
 export async function queue(userId: number, limit: number, before?: number) {
   return prisma.$transaction(async (tx) => {
     await reviewer(tx,userId);
-    const rows = await tx.chatModerationCase.findMany({ where: { status: "OPEN", conversation: { ownerId: { not: userId }, borrowerId: { not: userId } }, ...(before ? { id: { lt: before } } : {}) }, orderBy: { id: "desc" }, take: limit+1, select: { id: true, kind: true, category: true, status: true, assignedTo: true, createdAt: true } });
-    return { cases: rows.slice(0,limit), nextBefore: rows.length > limit ? rows[limit-1].id : null };
+    const rows = await tx.chatModerationCase.findMany({
+      where: {
+        status: "OPEN", conversation: { ownerId: { not: userId }, borrowerId: { not: userId } },
+        ...(before ? { id: { lt: before } } : {}),
+      },
+      orderBy: { id: "desc" }, take: limit + 1,
+      select: {
+        id: true, kind: true, category: true, status: true, assignedTo: true, createdAt: true,
+        parent: { select: { assignedTo: true } },
+      },
+    });
+    // The queue needs the conflict signal, never the earlier reviewer's identity or evidence.
+    const cases = rows.slice(0, limit).map(({ parent, ...entry }) => ({
+      ...entry, needsOtherReviewer: parent?.assignedTo === userId,
+    }));
+    return { cases, nextBefore: rows.length > limit ? rows[limit - 1].id : null };
   });
 }
 export async function claim(userId: number, caseId: number) {
@@ -49,20 +64,27 @@ export async function readCase(userId: number, caseId: number) {
     await reviewer(tx,userId); const c = await caseRecord(tx,userId,caseId);
     const snapshot = c.evidence as { messages?: { id: number; contentHash: string }[]; bookingId?: number };
     if (!Array.isArray(snapshot.messages) || snapshot.messages.length > 5) fail(500,"EVIDENCE_INVALID","Evidence snapshot is invalid.");
-    const messages = await tx.chatMessage.findMany({ where: { conversationId: c.conversationId, id: { in: snapshot.messages.map((m) => m.id) } }, orderBy: { sequence: "asc" }, select: { id: true, senderId: true, body: true, contentHash: true, status: true, sequence: true, categories: true, ruleCodes: true, policyVersion: true, createdAt: true, bookingId: true } });
+    if (c.kind === "COORDINATION" && !snapshot.bookingId) fail(500,"EVIDENCE_INVALID","Missing booking reference.");
+    const messages = await tx.chatMessage.findMany({ where: {
+      conversationId: c.conversationId, id: { in: snapshot.messages.map((m) => m.id) },
+      ...(snapshot.bookingId ? { bookingId: snapshot.bookingId, deliverySequence: { not: null } } : {}),
+    }, orderBy: { sequence: "asc" }, select: { id: true, senderId: true, body: true, contentHash: true, status: true, sequence: true, categories: true, ruleCodes: true, policyVersion: true, createdAt: true, bookingId: true } });
     if (messages.length !== snapshot.messages.length || messages.some((m) => hash(m.body) !== snapshot.messages!.find((ref) => ref.id === m.id)?.contentHash)) fail(500,"EVIDENCE_INVALID","Evidence integrity check failed.");
     const messageIds=messages.map(m=>m.id);
     const jobs=await tx.chatAnalysisJob.findMany({where:{messageId:{in:messageIds},analysisVersion:ANALYSIS_VERSION},orderBy:{id:"asc"},take:5});
     // Do not reveal a recommendation influenced by text outside this immutable evidence grant.
     const analysis=jobs.filter(j=>j.contextMessageIds.every(id=>messageIds.includes(id))).map(j=>({id:j.id,messageId:j.messageId,status:j.status,recommendation:j.recommendation}));
     await audit(tx,userId,caseId,"CHAT_EVIDENCE_VIEWED",{}, { messageIds, analysisJobIds:analysis.map(j=>j.id) });
-    return { case: { id: c.id, kind: c.kind, status: c.status, category: c.category, version: c.version, targetUserId: c.targetUserId, messageId: c.messageId, reportReason: c.reportReason, decision: c.decision, decisionReason: c.decisionReason, parentId: c.parentId, bookingId: snapshot.bookingId ?? null }, messages, analysis };
+    return { case: { id: c.id, kind: c.kind, status: c.status, category: c.category, version: c.version, targetUserId: c.targetUserId, messageId: c.messageId, reportReason: c.reportReason, decision: c.decision, decisionReason: c.decisionReason, parentId: c.parentId, canCorrect: c.kind === "APPEAL" && c.parent?.decision === "WARN", bookingId: snapshot.bookingId ?? null },
+      messages: messages.map(m => ({ ...m, releaseBlocked: m.ruleCodes.includes("LINK_BLOCKED") || containsChatLink(m.body) })),
+      analysis };
   });
 }
 const classifications = ["NO_VIOLATION","ILLEGAL_GOODS","PROHIBITED_SOLICITATION","SCAMS","THREATS","HARASSMENT","SPAM","OTHER"];
 export async function decide(userId: number, caseId: number, body: Record<string, unknown>) {
   fields(body,["action","reason","classification","expectedVersion"]);
   const action = text(body.action,24), reason = explanation(body.reason,2000), classification = text(body.classification,40), version = integer(body.expectedVersion,0);
+  if (containsChatLink(reason)) fail(400, "LINK_BLOCKED", "Remove web addresses from the public decision explanation.");
   if (!["RELEASE","REJECT","WARN","DISMISS","CORRECT"].includes(action) || !classifications.includes(classification)) fail(400,"INVALID_INPUT","Choose a supported decision and classification.");
   return prisma.$transaction(async (tx) => {
     await reviewer(tx,userId,false);
@@ -74,7 +96,11 @@ export async function decide(userId: number, caseId: number, body: Record<string
     const m = c.messageId ? await tx.chatMessage.findUniqueOrThrow({ where: { id: c.messageId } }) : null;
     if (action === "RELEASE" || action === "REJECT") {
       if (!m || (m.status !== "HELD" && !(action === "RELEASE" && c.kind === "APPEAL" && m.status === "REJECTED"))) fail(409,"MESSAGE_STATE","This decision requires a held message, or an appeal of a rejected message.");
-      if (action === "RELEASE") await permitted(tx,conversation);
+      if (action === "RELEASE") {
+        if (m.ruleCodes.includes("LINK_BLOCKED") || containsChatLink(m.body))
+          fail(409, "LINK_BLOCKED", "Messages containing links cannot be delivered. Ask the sender to rewrite the message.");
+        await permitted(tx,conversation);
+      }
       const sequence = conversation.version+1;
       await tx.conversation.update({ where: { id: conversation.id }, data: { version: sequence, ...(action === "RELEASE" ? {lastActivityAt: new Date()} : {}) } });
       await tx.chatMessage.update({ where: { id: m.id }, data: { status: action === "RELEASE" ? "ALLOWED" : "REJECTED", updatedSequence: sequence, deliverySequence: action === "RELEASE" ? sequence : null } });

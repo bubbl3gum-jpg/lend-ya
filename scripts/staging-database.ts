@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
 import { stagingDatabase, stagingDatabaseBinding, stagingRole } from "../lib/staging-workspace";
+import { grantExistingStagingReviewer, reviewerReleaseTarget, verifyStagingReviewer } from "./staging-chat-reviewer";
 import { provisionStagingAdmin } from "./staging-admin";
 import { installLocationEvents } from "./staging-location-schema";
 import { installStagingDisputes } from "./staging-dispute";
@@ -105,6 +106,7 @@ export async function installStagingAccess(client: Client) {
       FROM pg_database d, pg_roles r WHERE d.datname=current_database() AND r.rolname=$1
         AND shobj_description(d.oid, 'pg_database')=$2 AND shobj_description(r.oid, 'pg_authid')=$3`, [stagingRole, marker.databaseMarker, marker.marker]);
   if (!lock?.held) throw new Error("Missing staging provisioning lock.");
+  let reviewerId: number | undefined;
   await atomic(client, async () => {
     await client.query(`
       CREATE SCHEMA IF NOT EXISTS manual_panel;
@@ -197,8 +199,12 @@ export async function installStagingAccess(client: Client) {
     await installSimulatedWallet(client, stagingRole);
     await installStagingDisputes(client);
     await installStagingTrust(client);
+    if (reviewerReleaseTarget(process.env)) {
+      reviewerId = await grantExistingStagingReviewer(client, process.env.STAGING_ADMIN_EMAIL);
+    }
     await provisionStagingAdmin(client);
   });
+  return reviewerId;
 }
 
 async function deploy() {
@@ -219,7 +225,17 @@ async function deploy() {
       if (run.status !== 0) throw new Error("Database setup failed.");
       console.log(`Staging ${script} complete.`);
     }
-    await installStagingAccess(client);
+    const reviewerId = await installStagingAccess(client);
+    if (reviewerId !== undefined) {
+      const check = new Client({ connectionString: app.toString(), connectionTimeoutMillis: 10_000 });
+      try {
+        await check.connect();
+        const { enabled, audited } = await verifyStagingReviewer(check, reviewerId);
+        console.log(`Staging chat reviewer readback enabled=${enabled} audited=${audited}`);
+      } finally {
+        await check.end();
+      }
+    }
     console.log("Staging database ready.");
   } finally {
     await client.end();

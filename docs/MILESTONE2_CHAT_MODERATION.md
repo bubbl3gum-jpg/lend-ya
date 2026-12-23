@@ -25,6 +25,18 @@ Chat is disabled by default. This branch adds persistent listing-scoped conversa
 | Privacy | No ordinary-log message bodies, request parameters or Prisma error objects. General audit stores references/classification rather than chat text or private decision explanations. |
 | Restart | Database messages, cursors, reports, reviewer grants, warnings, cases and outbox survive application restart. |
 
+### Admin chat logs and case reviews
+
+Open **Admin → Chat moderation** (`/admin/chat`). Use **Find a conversation** to search by booking or conversation number. No directory request runs on this screen until you search. **Browse chat logs** (`/admin/chat/logs`) opens the full directory. An active `ADMIN` can use this read-only view without a `ChatReviewer` grant, a report or a case assignment. The server checks the current role and account status and excludes conversations in which the admin is the owner or renter. The participant inbox and chat explain retention and admin access. A notice stays visible beside the message composer.
+
+1. Find the conversation by booking or conversation number, or browse the directory. This step shows participant names and IDs, listing details and last activity without message text. A booking lookup matches the listing, owner and renter. The conversation may span several bookings and include untagged messages or discussions before a rental.
+2. Select **Review chat** to open the latest messages immediately. Review the sender, timestamp, booking reference and delivery status alongside the original text. Held and rejected messages, were withheld from the recipient.
+3. Use **Older messages** to review earlier pages. Each page shows messages in original send order. Opening a page leaves participant read receipts, delivery, case decisions, rental status and fees unchanged.
+
+Each transcript read writes a `CHAT_LOG_VIEWED` entry to `AdminAuditLog` for the `CONVERSATION` target. The record contains the admin, timestamp, conversation ID, automatic label `CHAT_REVIEW` and IDs of the messages on that page. Message bodies stay out of the audit trail and operational logs. The server inserts the audit entry before retrieving bodies and returns content only after the transaction commits. If auditing fails, the caller receives no messages. Responses use `private, no-store`.
+
+**Review queue restricted** describes the current account’s permissions. It gives no indication of how many cases are open. The separate **Open cases** queue requires an enabled reviewer grant. It lists member reports, safety flags, rental coordination requests and appeals. Use **Refresh queue** to check for new cases. Claim an available case or reopen one already assigned to you. An appeal requires someone other than the original reviewer. Held messages require an explicit release or rejection, and blocked links cannot be released. Only a warning appeal can correct a warning. Reading a case requires assignment and exposes its fixed snapshot of up to five messages. That access creates a `CHAT_EVIDENCE_VIEWED` audit entry. Viewing a transcript grants no moderation powers and never expands a case snapshot.
+
 ### Deterministic moderation contract
 
 `ALLOWED` is delivered. `FLAGGED` is delivered and queued. `HELD` is stored for its sender and authorized assigned reviewer, withheld from the recipient. Empty or overlong input fails input validation (400); otherwise text rejected by technical moderation returns `REJECTED` with HTTP 422 and is not stored; human rejection retains a held message as REJECTED for evidence and sender visibility.

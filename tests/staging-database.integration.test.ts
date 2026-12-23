@@ -19,6 +19,7 @@ import { exerciseStagingWallet } from "./support/staging-wallet";
 import { recordPhotoAcknowledgement } from "../lib/identity/portrait-workspace";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { grantExistingStagingReviewer, verifyStagingReviewer } from "../scripts/staging-chat-reviewer";
 import { claimStagingDatabase, installStagingAccess } from "../scripts/staging-database";
 import { stagingRole, verifiedStagingWorkspace } from "../lib/staging-workspace";
 import { activeMemberPublications, appendAnnouncementEvent, insertDraft, publishToMembers } from "../lib/announcements/draft";
@@ -58,10 +59,10 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
   };
   // Isolate from local .env files and unrelated test/hosted configuration.
   const original = process.env;
-  process.env = { PATH: original.PATH, HOME: original.HOME, ...env };
+  process.env = { PATH: original.PATH, HOME: original.HOME, TMPDIR: root, ...env };
   const command = (program: string, ...args: string[]) => {
     const result = spawnSync(program, args, {
-      env: { PATH: original.PATH, HOME: original.HOME, LANG: "C", NODE_ENV: "production", DATABASE_URL: adminUrl },
+      env: { PATH: original.PATH, HOME: original.HOME, TMPDIR: root, LANG: "C", NODE_ENV: "production", DATABASE_URL: adminUrl },
       stdio: "pipe", timeout: 90_000,
     });
     assert.equal(result.status, 0, `${program} ${args[0]} failed (details withheld)`);
@@ -109,6 +110,36 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
       if (!run) await runtime.user.create({ data: { name: "Synthetic", email: "person@example.test", passwordHash: secret() } });
     }
     assert.equal(await runtime.user.count(), 2);
+    assert.equal(await runtime.chatReviewer.count(), 0);
+    const checkRole = new Client({ connectionString: appUrl, connectionTimeoutMillis: 5000 });
+    await checkRole.connect();
+    try {
+      const grant = () => grantExistingStagingReviewer(owner, env.STAGING_ADMIN_EMAIL);
+      await assert.rejects(grantExistingStagingReviewer(owner, "person@example.test"), /existing active/);
+      await assert.rejects(grantExistingStagingReviewer(owner, "missing@example.test"), /existing active/);
+      await owner.query("BEGIN");
+      await owner.query(`CREATE FUNCTION fail_grant_audit() RETURNS trigger LANGUAGE plpgsql AS
+        $$ BEGIN RAISE EXCEPTION 'fixture audit failure'; END $$;
+        CREATE TRIGGER fail_grant_audit BEFORE INSERT ON "AdminAuditLog"
+        FOR EACH ROW EXECUTE FUNCTION fail_grant_audit()`);
+      await assert.rejects(grant(), /fixture audit failure/);
+      await owner.query("ROLLBACK");
+      assert.equal(await runtime.chatReviewer.count(), 0);
+      await owner.query("BEGIN");
+      const id = await grant();
+      assert.equal(await grant(), id);
+      await owner.query("COMMIT");
+      assert.deepEqual(await verifyStagingReviewer(checkRole, id), { enabled: true, audited: true });
+      assert.equal(await runtime.adminAuditLog.count({where: {action:"CHAT_REVIEWER_GRANT",targetId:id}}), 1);
+      await owner.query("BEGIN");
+      await owner.query('UPDATE "ChatReviewer" SET enabled=false WHERE "userId"=$1', [id]);
+      await grant();
+      assert.equal((await verifyStagingReviewer(owner, id)).enabled, false);
+      await owner.query('DELETE FROM "ChatReviewer" WHERE "userId"=$1', [id]);
+      await grant();
+      assert.equal((await verifyStagingReviewer(owner, id)).enabled, false);
+      await owner.query("ROLLBACK");
+    } finally { await checkRole.end(); }
     assert.equal(await verifiedStagingWorkspace(runtime), false);
     delete process.env.STAGING_OWNER_DATABASE_URL;
     assert.equal(await verifiedStagingWorkspace(runtime), true);
@@ -326,7 +357,7 @@ async function exerciseMarketplaceGrants(db: PrismaClient, appUrl: string) {
     "--import", "tsx", "--conditions=react-server", "tests/support/staging-chat.ts", String(booking.id),
   ], {
     env: {
-      PATH: process.env.PATH, NODE_ENV: "production", CHAT_ENABLED: "true", DATABASE_URL: appUrl,
+      PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, NODE_ENV: "production", CHAT_ENABLED: "true", DATABASE_URL: appUrl,
       NODE_PATH: join(process.cwd(), "node_modules/next/dist/compiled"),
     },
     encoding: "utf8", timeout: 30_000,
@@ -342,5 +373,5 @@ async function exerciseMarketplaceGrants(db: PrismaClient, appUrl: string) {
       reason: "Synthetic grant check", previousState: { restricted: false }, newState: { restricted: true },
     } });
   });
-  assert.equal(await db.adminAuditLog.count({ where: { targetId: listing.id, adminId } }), 1);
+  assert.equal(await db.adminAuditLog.count({ where: { targetType: "LISTING", targetId: listing.id, adminId } }), 1);
 }

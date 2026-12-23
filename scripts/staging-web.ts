@@ -58,6 +58,9 @@ async function start() {
   await probe(port, "/api/auth/me", true, 401);
   if (globalChatEnabled()) {
     await probe(port, "/api/conversations/unread", true, 401);
+    await probe(port, "/api/admin/chat/cases", true, 401);
+    await probe(port, "/api/admin/chat/logs", true, 401);
+    console.log("Staging moderation queue and chat logs deny unauthenticated access.");
     console.log("Staging listing chat enabled. Database permissions confirmed. Unauthenticated inbox denied.");
   }
   await probe(port, "/", true, 200);

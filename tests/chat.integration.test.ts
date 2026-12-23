@@ -18,7 +18,7 @@ import { claimAnalysis, finishAnalysis, processAnalysis } from "../lib/chat/anal
 import { MockProvider, type AnalysisProvider } from "../lib/chat/analysis/provider";
 import { checklistItems } from "../lib/rental-checklist";
 type Actor = {id:number;email:string;cookie:string};
-type Message = {id:number;body:string;status:string;sequence:number;updatedSequence:number;deliverySequence:number|null;senderId:number};
+type Message = {id:number;body:string;status:string;sequence:number;updatedSequence:number;bookingId:number|null;deliverySequence:number|null;senderId:number};
 type Case = {id:number;messageId:number|null;version:number;status:string;kind:string;targetUserId:number};
 type Payload = {unreadCount:number;analysis:{id:number;messageId:number;status:string;recommendation:{suggestedOutcome:string;requiresHumanReview:boolean;providerVersion:string}|null}[];user:{id:number};listing:{id:number};conversationId:number;message:Message;messages:Message[];cursor:number;hasMore:boolean;nextBefore:number|null;conversation:{unreadCount:number;lastReadSequence:number};cases:Case[];case:Case;caseId:number;booking:{id:number;status:string};notices:{corrected:boolean}[];quote:{dailyPrice:string;totalPrice:string;deposit:string};code:string;outcome:string;replayed:boolean;conversations:{id:number;lastActivityAt:string}[]};
 test("Milestone 2: isolated chat, multilingual safety, scoped review, browser delivery and restart persistence",{timeout:300000},async(t)=>{
@@ -58,6 +58,7 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       assert.equal((await api("/api/conversations",borrower.cookie,"GET",undefined,{"X-Chat-Enabled":"true"})).status,503);
       assert.equal((await db.query('SELECT count(*)::int n FROM "Conversation"')).rows[0].n,0);
       assert.equal((await api("/api/admin/chat/cases",plainAdmin.cookie)).status,403);
+      assert.deepEqual((await api("/api/admin/chat/cases",admin.cookie)).json.cases, []);
       const page=await fetch(base+"/messages",{headers:{Cookie:borrower.cookie}});assert.match(await page.text(),/Private chat is disabled/);
       assert.equal((await api("/api/conversations/unread", borrower.cookie)).status, 503);
       await stop();
@@ -137,7 +138,17 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
     await t.test("human warnings, rejection, independent appeals/corrections and audit failure fail closed",async()=>{
       const before=(await db.query('SELECT "accountStatus","trustScore" FROM "User" WHERE id=$1',[owner.id])).rows[0];
       const warning=await send(owner,`Kamu bodoh warning ${tag}`),caseId=await caseFor(warning.json.message.id);await claim(admin,caseId);assert.equal((await decide(admin,caseId,"WARN","Please avoid personal insults","HARASSMENT")).status,200);
-      const appeal=await api(`/api/chat/cases/${caseId}/appeal`,owner.cookie,"POST",{reason:"Please correct this warning"});assert.equal(appeal.status,200);assert.equal((await claim(admin,appeal.json.caseId)).status,403);await claim(admin2,appeal.json.caseId);assert.equal((await decide(admin2,appeal.json.caseId,"CORRECT","Warning corrected after independent review")).status,200);assert.ok((await api("/api/conversations",owner.cookie)).json.notices.some(n=>n.corrected));
+      const appeal=await api(`/api/chat/cases/${caseId}/appeal`,owner.cookie,"POST",{reason:"Please correct this warning"});assert.equal(appeal.status,200);assert.equal((await claim(admin,appeal.json.caseId)).status,403);
+      for (const reviewer of [admin, admin2]) {
+        const result = await api("/api/admin/chat/cases", reviewer.cookie);
+        const entry = result.json.cases.find(c => c.id === appeal.json.caseId);
+        assert.ok(entry);
+        assert.equal(Reflect.get(entry, "needsOtherReviewer"), reviewer === admin);
+        assert.equal("parent" in entry || "reportReason" in entry || "evidence" in entry, false);
+      }
+      await claim(admin2,appeal.json.caseId);
+      assert.equal(Reflect.get((await read(admin2, appeal.json.caseId)).json.case, "canCorrect"), true);
+      assert.equal((await decide(admin2,appeal.json.caseId,"CORRECT","Warning corrected after independent review")).status,200);assert.ok((await api("/api/conversations",owner.cookie)).json.notices.some(n=>n.corrected));
       const reject=await send(owner,`I sell cocaine ${tag}`),rejectCase=await caseFor(reject.json.message.id);await claim(admin,rejectCase);assert.equal((await decide(admin,rejectCase,"REJECT","Offer not permitted","ILLEGAL_GOODS")).status,200);assert.ok(!(await api(`/api/conversations/${cid}/messages`,borrower.cookie)).json.messages.some(m=>m.id===reject.json.message.id));
       const correction=await api(`/api/chat/cases/${rejectCase}/appeal`,owner.cookie,"POST",{reason:"Context was misunderstood"});await claim(admin2,correction.json.caseId);assert.equal((await decide(admin2,correction.json.caseId,"RELEASE","Corrected disposition after context review")).status,200);
       assert.deepEqual((await db.query('SELECT "accountStatus","trustScore" FROM "User" WHERE id=$1',[owner.id])).rows[0],before);
@@ -241,6 +252,101 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       const older=await api(`/api/conversations/${other}/messages?limit=50&before=${latest.json.nextBefore}`,outsider.cookie);assert.ok(older.json.messages.some(m=>m.id===held.json.message.id));
       await db.query('DELETE FROM "ChatRateLimit"');
     });
+    await t.test("full transcripts open directly for independent active admins and require a successful audit for each page", async () => {
+      // Use a real reviewer rejection. The earlier rejection was overturned on appeal.
+      const withheld = await send(owner, `I sell cocaine, transcript fixture ${tag}`);
+      assert.equal(withheld.json.message.status, "HELD");
+      const withheldCase = await caseFor(withheld.json.message.id);
+      assert.equal((await claim(admin, withheldCase)).status, 200);
+      assert.equal((await decide(admin, withheldCase, "REJECT", "Prohibited offer", "ILLEGAL_GOODS")).status, 200);
+      const logs = "/api/admin/chat/logs";
+      const transcript = (cookie: string, options: object = {}) =>
+        api(logs, cookie, "POST", { conversationId: cid, ...options });
+      const lookup = `${logs}?conversationId=${cid}`;
+      const participants = { id: { in: [owner.id, borrower.id] } };
+      for (const [cookie, status] of [["", 401], [outsider.cookie, 403], [owner.cookie, 403]] as const) {
+        assert.equal((await api(lookup, cookie)).status, status);
+        const denied = await transcript(cookie);
+        assert.equal(denied.status, status);
+        assert.ok(!denied.bytes.toString().includes(tag));
+      }
+      // The server controls the audit label. A caller cannot claim a specific investigation reason.
+      assert.equal((await transcript(plainAdmin.cookie, { purpose: "LATE_RETURN" })).status, 400);
+      assert.equal((await transcript(plainAdmin.cookie, { limit: 51 })).status, 400);
+      try {
+        await prisma.user.updateMany({ where: participants, data: { role: "ADMIN" } });
+        for (const actor of [owner, borrower]) {
+          assert.deepEqual((await api(lookup, actor.cookie)).json.conversations, []);
+          assert.equal((await transcript(actor.cookie)).status, 404);
+        }
+      } finally {
+        await prisma.user.updateMany({ where: participants, data: { role: "USER" } });
+      }
+      try {
+        await prisma.user.update({ where: { id: plainAdmin.id }, data: { accountStatus: "SUSPENDED" } });
+        assert.equal((await transcript(plainAdmin.cookie)).status, 403);
+      } finally {
+        await prisma.user.update({ where: { id: plainAdmin.id }, data: { accountStatus: "ACTIVE" } });
+      }
+
+      const stored = await prisma.chatMessage.findMany({
+        where: { conversationId: cid }, orderBy: { sequence: "asc" },
+        select: { id: true, sequence: true, senderId: true, body: true, bookingId: true, status: true },
+      });
+      assert.ok(stored.some(m => m.status === "HELD") && stored.some(m => m.status === "REJECTED"));
+      const bookingId = stored.find(m => m.bookingId !== null)?.bookingId;
+      assert.ok(bookingId);
+      const lookupByBooking = await api(`${logs}?bookingId=${bookingId}`, plainAdmin.cookie);
+      assert.equal(lookupByBooking.status, 200);
+      assert.deepEqual(lookupByBooking.json.conversations.map(c => c.id), [cid]);
+      assert.ok(stored.every(m => !lookupByBooking.bytes.toString().includes(m.body)));
+
+      // Reading a transcript does not grant access to moderation decisions.
+      assert.equal((await read(plainAdmin, heldCase)).status, 403);
+      const pageIds: number[][] = [];
+      const received: Message[] = [];
+      let before: number | null = null;
+      do {
+        const result = await transcript(plainAdmin.cookie, { limit: 7, ...(before === null ? {} : { before }) });
+        assert.equal(result.status, 200);
+        const { messages, nextBefore } = result.json;
+        assert.equal(messages.length, Math.min(7, stored.length - received.length));
+        pageIds.push(messages.map(m => m.id));
+        received.unshift(...messages);
+        if (nextBefore !== null) {
+          assert.ok(received.length < stored.length);
+          assert.equal(nextBefore, messages[0].sequence);
+        }
+        before = nextBefore;
+      } while (before !== null);
+      assert.ok(pageIds.length > 1);
+      assert.deepEqual(received.map(({ id, sequence, senderId, body, bookingId, status }) =>
+        ({ id, sequence, senderId, body, bookingId, status })), stored);
+      const audits = (await db.query(`
+        SELECT "adminId", reason, "newState" FROM "AdminAuditLog"
+        WHERE action='CHAT_LOG_VIEWED' AND "targetType"='CONVERSATION' AND "targetId"=$1 ORDER BY id`, [cid])).rows;
+      assert.deepEqual(audits.map(row => row.newState.messageIds), pageIds);
+      assert.ok(audits.every(row => row.adminId === plainAdmin.id && row.reason === "CHAT_REVIEW"));
+      assert.ok(!JSON.stringify(audits).includes(tag));
+
+      await db.query(`
+        CREATE FUNCTION chat_fail_log_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.action='CHAT_LOG_VIEWED' THEN RAISE EXCEPTION 'Injected transcript audit failure'; END IF;
+          RETURN NEW;
+        END $$;
+        CREATE TRIGGER chat_fail_log_audit BEFORE INSERT ON "AdminAuditLog"
+        FOR EACH ROW EXECUTE FUNCTION chat_fail_log_audit()`);
+      try {
+        const denied = await transcript(admin.cookie);
+        assert.equal(denied.status, 500);
+        assert.ok(!denied.bytes.toString().includes(tag));
+        assert.equal(denied.json.messages, undefined);
+      } finally {
+        await db.query('DROP TRIGGER chat_fail_log_audit ON "AdminAuditLog"; DROP FUNCTION chat_fail_log_audit()');
+      }
+      assert.equal((await transcript(admin.cookie)).status, 200);
+    });
     await t.test("real two-user browser polling, read indicators, report/block controls and admin case UI",async(browserTest)=>{
       // Close active tabs even on assertion failure so they cannot poll the restart fixture.
       browserTest.after(async () => {
@@ -329,8 +435,10 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       for(let n=0;n<100;n++){if(!(await processAnalysis(prisma)).processed)break;}
       // Compile the authenticated dev page before testing its client transition.
       // This does not claim the case or read its protected evidence.
-      // Webpack can reload a mounted queue while compiling its first mutation,
-      // discarding a successful claim response. Warm the endpoints with no session.
+      // A cold Webpack compilation of the queue read or a mutation can reload
+      // the page during a successful claim. Warm all queue routes before clicking.
+      assert.equal((await api("/api/admin/chat/cases?limit=20")).status, 401);
+      assert.equal((await pages[2].request.get(base + "/admin/chat")).status(), 200);
       const reviewPath = `/api/admin/chat/cases/${caseId}`;
       assert.equal((await api(`${reviewPath}/claim`, "", "POST", {})).status, 401);
       assert.equal((await api(`${reviewPath}/decision`, "", "POST", {})).status, 401);
@@ -341,7 +449,63 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       await pages[2].getByRole("button",{name:`Claim case #${caseId}`,exact:true}).click();
       assert.equal((await claimed).status(),200);
       await expect(pages[2]).toHaveURL(`${base}/admin/chat/${caseId}`,{timeout:30000});
-      await expect(pages[2].getByText(review.json.message.body,{exact:true})).toBeVisible({timeout:30000});await expect(pages[2].getByText(`Unverified shadow analysis · message #${review.json.message.id}`,{exact:true})).toBeVisible();await pages[2].getByLabel("Decision",{exact:true}).selectOption("DISMISS");await pages[2].getByLabel("Decision explanation").fill("Harmless external link reviewed in context");await pages[2].getByRole("button",{name:"Save moderation decision"}).click();await expect(pages[2].getByText(/Decision: DISMISS/)).toBeVisible();
+      await expect(pages[2].getByText(review.json.message.body,{exact:true})).toBeVisible({timeout:30000});
+      await expect(pages[2].getByLabel("Decision", { exact: true }).locator('option[value="RELEASE"]')).toHaveCount(0);
+      await expect(pages[2].getByText(`Unverified shadow analysis · message #${review.json.message.id}`,{exact:true})).toBeVisible();await pages[2].getByLabel("Decision",{exact:true}).selectOption("DISMISS");await pages[2].getByLabel("Decision explanation").fill("Harmless external link reviewed in context");await pages[2].getByRole("button",{name:"Save moderation decision"}).click();await expect(pages[2].getByText(/Decision: DISMISS/)).toBeVisible();
+      await browserTest.test("Admin without a reviewer grant can find a chat without opening case evidence", async () => {
+        const context = await pages[2].context().browser()!.newContext({ viewport: { width: 375, height: 812 } });
+        try {
+          const [name, value] = plainAdmin.cookie.split("=");
+          await context.addCookies([{ url: base, name, value }]);
+          const page = await context.newPage();
+          const requests: string[] = [];
+          page.on("request", r => {
+            const path = new URL(r.url()).pathname;
+            if (path.startsWith("/api/admin/chat/")) requests.push(r.method() + " " + path);
+          });
+          await page.goto(base + "/admin/chat");
+          await expect(page.getByText(/needs separate chat reviewer access/)).toBeVisible();
+          await expect(page.getByRole("heading", { name: "Open cases" })).toHaveCount(0);
+          await expect(page.getByRole("link", { name: "Browse chat logs" })).toHaveAttribute("href", "/admin/chat/logs");
+          await page.getByRole("button", { name: "Search", exact: true }).click();
+          await expect(page.getByText("Enter a booking or conversation number.", { exact: true })).toBeVisible();
+          assert.deepEqual(requests, []);
+          await page.getByLabel("Conversation number").fill(String(cid));
+          await page.getByRole("button", { name: "Search", exact: true }).click();
+          const review = page.getByRole("button", { name: `Review chat #${cid}`, exact: true });
+          await expect(review).toBeVisible();
+          assert.deepEqual(requests, ["GET /api/admin/chat/logs"]);
+          await expect(page.getByText(hello, { exact: true })).toHaveCount(0);
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+          await page.getByRole("button", { name: "Clear", exact: true }).click();
+          await expect(review).toHaveCount(0);
+          await page.screenshot({ path: path.join(process.env.MRT_TEST_ARTIFACT_DIR!, "moderation-mobile.png"), fullPage: true });
+          await page.setViewportSize({ width: 1440, height: 900 });
+          await page.screenshot({ path: path.join(process.env.MRT_TEST_ARTIFACT_DIR!, "moderation-desktop.png"), fullPage: true });
+        } finally {
+          await context.close();
+        }
+      });
+      await browserTest.test("Review chat opens the transcript in one click with a single audited read", async () => {
+        const logPage = pages[2];
+        const reads = () => prisma.adminAuditLog.count({
+          where: { adminId: admin.id, action: "CHAT_LOG_VIEWED", targetType: "CONVERSATION", targetId: cid },
+        });
+        const before = await reads();
+        await logPage.goto(base + "/admin/chat/logs");
+        const open = logPage.getByRole("button", { name: `Review chat #${cid}`, exact: true });
+        await expect(open).toBeVisible({ timeout: 15000 });
+        await expect(logPage.getByText(hello, { exact: true })).toHaveCount(0);
+        assert.equal(await reads(), before);
+        await open.click();
+        await expect(logPage.getByText(hello, { exact: true })).toBeVisible({ timeout: 15000 });
+        await expect(logPage.getByLabel("Review reason")).toHaveCount(0);
+        await expect(logPage.getByRole("button", { name: "View messages" })).toHaveCount(0);
+        assert.equal(await reads(), before + 1);
+        await logPage.getByRole("button", { name: "Close chat log" }).click();
+        await expect(open).toBeVisible();
+        await expect(logPage.getByText(hello, { exact: true })).toHaveCount(0);
+      });
       await browserTest.test("a renter checks the owner profile and gets a private reply before booking", async () => {
         const [ownerPage, renterPage] = pages;
         // The earlier listing already has bookings. Give this inquiry its own listing.
@@ -490,6 +654,7 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
       assert.equal(queue.status,200);
       assert.match(queue.bytes.toString(),/needs separate chat reviewer access/);
       assert.equal((await api("/api/admin/chat/cases",plainAdmin.cookie)).status,403);
+      assert.ok(queue.bytes.toString().includes("/admin/chat/logs"));
       const audit=await api("/admin/audit-logs?targetType=CHAT_CASE",plainAdmin.cookie);
       assert.equal(audit.status,200);
       const page=audit.bytes.toString();

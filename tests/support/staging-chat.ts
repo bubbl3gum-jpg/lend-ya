@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { blockContact, createConversation, history, inbox, markRead, reportContact, sendMessage } from "../../lib/chat/service";
+import { listChatLogs, readChatLog } from "../../lib/chat/logs";
+import { queue, claim, readCase, decide } from "../../lib/chat/moderation";
 import { prisma } from "../../lib/prisma";
 import { stagingDatabase, stagingRole } from "../../lib/staging-workspace";
 
@@ -39,6 +41,19 @@ async function exerciseChat() {
   const filed = await reportContact(ownerId, id, report);
   assert.equal(filed.replayed, false);
   assert.deepEqual(await reportContact(ownerId, id, report), { ...filed, replayed: true });
+  const entry = (await queue(outsider, 20)).cases.find(item => item.id === filed.caseId);
+  assert.ok(entry && !entry.assignedTo && !entry.needsOtherReviewer);
+  await assert.rejects(readCase(outsider, entry.id), {code:"CASE_SCOPE_REQUIRED"});
+  await claim(outsider, entry.id);
+  const detail = await readCase(outsider, entry.id);
+  assert.equal(detail.messages[0].body, request.body);
+  await decide(outsider, entry.id, {
+    action: "DISMISS", classification: "NO_VIOLATION", reason: "Synthetic staging review", expectedVersion: detail.case.version,
+  });
+  assert.equal((await queue(outsider, 20)).cases.length, 0);
+  assert.equal((await listChatLogs(outsider, 10, undefined, bookingId)).conversations[0].id, id);
+  assert.equal((await readChatLog(outsider, id, 10)).messages[0].body, request.body);
+  assert.equal(await prisma.adminAuditLog.count({where:{action:"CHAT_LOG_VIEWED",targetId:id}}), 1);
   await blockContact(ownerId, id, { blocked: false });
   await sendMessage(renterId, id, followUp);
   const delta = await history(ownerId, id, 10, first.cursor);

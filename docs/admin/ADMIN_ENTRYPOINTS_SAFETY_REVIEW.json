@@ -1,0 +1,9 @@
+{
+  "adminApiRoutes": [
+    {
+      "file": "app/api/admin/chat/logs/route.ts",
+      "sha256": "bb533ed87c109977b0bae85c0791607c6638474b64e7f068293eb02e23123f99"
+    }
+  ],
+  "chat": "Active admins may search metadata for other users\u2019 conversations. Reading any page of messages requires a successful audit write. The server records CHAT_REVIEW automatically."
+}
