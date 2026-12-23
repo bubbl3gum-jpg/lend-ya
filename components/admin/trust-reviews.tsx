@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition, type FormEvent } from "react";
-import { GRACE_MINUTES, noShowPoints, type Stage, type TrustRow } from "@/lib/trust/policy";
+import { GRACE_MINUTES, TEST_RECOVERY_MINUTES, noShowPoints, type Stage, type TrustRow } from "@/lib/trust/policy";
 import { AdminRecordLink, adminDate } from "./ui";
 
 function rowId(row: TrustRow) {
@@ -125,10 +125,10 @@ function useTrustAction({ bookingId, stage }: TrustRow, finish: (message: string
   return { save, busy, error, setError };
 }
 
-function LateFeeRules() {
+function LateFeeRules({ fast }: { fast?: boolean }) {
   return (
     <p>
-      Admin confirmation starts a 24-hour grace period and a 14-day return deadline. After the grace period,
+      Admin confirmation starts a {fast ? `${TEST_RECOVERY_MINUTES}-minute Developer Mode` : "24-hour"} grace period and a 14-day return deadline. After the grace period,
       each hour started adds 1/24 of the daily rate. The late fee cannot exceed the actual deposit. It stops
       at the earliest of the agreed new meetup time, the return receipt or the 14-day deadline.
       An agreed time stops limiting fees only if Admin confirms the renter missed that meetup too.
@@ -269,9 +269,12 @@ function PrivateFollowUp({ row, action, disabled, select, finish }: {
       <h4 className="font-semibold">Private Admin follow-up</h4>
       {!followUp?.contactedAt && row.asOf && graceEndsAt && Date.parse(row.asOf) < Date.parse(graceEndsAt) && (
         <p className="mt-2 font-medium">
-          Contact the renter privately during the first 24 hours to arrange a safe return. Record the contact afterward.
+          Contact the renter privately before the grace period ends to arrange a safe return. Record the contact afterward.
           The app sends no automatic message.
         </p>
+      )}
+      {row.fastRecovery && !row.reschedule && graceEndsAt && row.asOf && Date.parse(row.asOf) >= Date.parse(graceEndsAt) && (
+        <p className="mt-2 font-medium text-caution">Response period ended without a new return plan. Check for replies and contact both people before investigating.</p>
       )}
       {(missedMeetup || limitReached) && (
         <p className="mt-2 rounded-lg bg-caution-surface p-3 font-medium text-caution">
@@ -283,7 +286,7 @@ function PrivateFollowUp({ row, action, disabled, select, finish }: {
       <div className="mt-2 space-y-1 text-muted">
         {graceEndsAt && <p>Grace period ends · <time dateTime={graceEndsAt}>{adminDate(graceEndsAt)}</time></p>}
         {returnLimitAt && <p>Return limit · <time dateTime={returnLimitAt}>{adminDate(returnLimitAt)}</time></p>}
-        <LateFeeRules />
+        <LateFeeRules fast={row.fastRecovery} />
       </div>
       <FollowUpHistory row={row} />
       {action ? (
@@ -321,7 +324,7 @@ function ReviewForm({ row, cancel, finish }: {
     event.preventDefault();
     if (!ready || !decision) return;
     const data: Record<string, string> = { decision, reason: reason.trim() };
-    if (confirming && checked) data.review = `both:${row.ownerNote ? 1 : 0}${row.renterNote ? 1 : 0}`;
+    if (confirming && checked) data.review = `both:${row.ownerNote ? 1 : 0}${row.renterNote ? 1 : 0}${(row.reviewMinutes ?? GRACE_MINUTES) < GRACE_MINUTES ? ":test" : ""}`;
     void save(data, `${stage.toLowerCase()} ${reversing ? "decision reversed" : "decision saved"}`);
   }
 
@@ -364,7 +367,7 @@ function ReviewForm({ row, cancel, finish }: {
               {decision === "OWNER" && (
                 <p>Confirming an owner no-show caps hourly billing at the scheduled return time.</p>
               )}
-              {decision === "RENTER" && <LateFeeRules />}
+              {decision === "RENTER" && <LateFeeRules fast={(row.reviewMinutes ?? GRACE_MINUTES) < GRACE_MINUTES} />}
               {row.returnOutstanding && (
                 <p>The {decision === "OWNER" ? "owner" : "renter"} will need to propose a new return time for the {decision === "OWNER" ? "renter" : "owner"} to approve.</p>
               )}
@@ -470,6 +473,9 @@ export function TrustReviews({ outstanding = [], pending, reviewed }: {
                         {" · "}Due <time dateTime={row.dueAt}>{adminDate(row.dueAt)}</time>
                       </p>
                       <p className="mt-1 text-sm">Owner · <bdi>{row.owner}</bdi> &nbsp; Renter · <bdi>{row.renter}</bdi></p>
+                      {!row.decision && (row.reviewMinutes ?? GRACE_MINUTES) < GRACE_MINUTES && (
+                        <p className="mt-1 text-sm font-medium text-caution">Developer Mode · Review opened after {row.reviewMinutes} {row.reviewMinutes === 1 ? "minute" : "minutes"}.</p>
+                      )}
                       {row.openDisputeId != null && (
                         <p className="mt-2 text-sm">
                           <Link className="font-medium text-brand underline" href={`/admin/disputes/${row.openDisputeId}`} prefetch={false}>
@@ -479,7 +485,14 @@ export function TrustReviews({ outstanding = [], pending, reviewed }: {
                         </p>
                       )}
                       {row.returnOutstanding && actionable && !row.decision && (
-                        <p className="mt-2 text-sm font-medium">Awaiting attendance review</p>
+                        <p className="mt-2 text-sm font-medium">
+                          {row.checkOn === "BOTH"
+                            ? "Check on both participants. Neither has a verified return arrival or recent booking-linked message."
+                            : row.checkOn
+                              ? `Check on the ${row.checkOn === "OWNER" ? "owner" : "renter"}. No verified return arrival or recent booking-linked message.`
+                              : "Awaiting attendance review"}
+                          {row.checkOn && " Check for other replies and location issues before deciding. Simulated check-ins do not verify attendance."}
+                        </p>
                       )}
                       {row.decision && (
                         <div className="mt-3 text-sm">

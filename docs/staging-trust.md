@@ -1,5 +1,21 @@
 # Trust and overdue handoffs on Railway staging
 
+## Testing on the primary Railway site
+
+Open **Admin → Overview → Developer Mode**. The switch applies to outstanding handoffs across the primary staging site, including existing bookings. Use synthetic rentals. Refresh an open booking and **Admin → Trust reviews** after changing modes. The meeting-point agreement is separate. Both people still need to agree to use a simulated meeting point and complete normal check-in, QR and receipt steps.
+
+| Action | Developer Mode on | Off | Clock starts at |
+| --- | --- | --- | --- |
+| Pickup statement and attendance review | 1 minute | 30 minutes | Scheduled pickup |
+| Return statement, new booking chat and attendance review | 5 minutes | 30 minutes | Scheduled return |
+| Renter response and late-fee grace for a new renter no-show | 5 minutes | 24 hours | Admin confirmation |
+
+A return due at 12:32 appears in **Trust reviews → Overdue returns** at 12:37 in Developer Mode. The queue uses the database clock on load. Choose **Refresh reviews** to see new entries. The **Check on** prompt flags a side without a verified arrival or a visible booking-linked message in the last five minutes. A new linked message temporarily clears that side’s prompt. Other chat, private statements and simulated locations do not establish verified attendance. Check with both people. The prompt never assigns fault, starts an investigation or sends a message.
+
+If Admin reviews both sides and confirms the renter missed the return at 12:40, the simulated late-fee grace ends at 12:45. Refresh the estimate after 12:45. The bill still requires a receipt, inspection and approval. No finding means no separate no-show fee. The regular hourly rental rules still apply. An agreed replacement retains the normal 30-minute repeat review and the original 14-day limit.
+
+Switch off to restore the normal waits described below. The saved decision records the mode used and keeps its deadlines. Existing decisions, submitted statements and issued bills stay intact. The preview site uses its own regular timing. Review test cases on the primary site because older clients can display the legacy deadlines. The primary service opts in only for the current database transaction. The switch and the staging environment checks are both required. When rolling back code, preserve the decision timing column and calculator for any outstanding Developer Mode decisions.
+
 ## If a return is overdue
 
 1. Open **My rentals** and choose the booking. The owner and renter see a warning at the agreed return time. Keep the item safe and confirm receipt only once it has changed hands.

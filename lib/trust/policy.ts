@@ -1,5 +1,8 @@
 // Staging policy shared by the database installer, server projection and user interface.
 export const GRACE_MINUTES = 30;
+export const TEST_PICKUP_MINUTES = 1;
+export const TEST_RETURN_MINUTES = 5;
+export const TEST_RECOVERY_MINUTES = 5;
 export const STARTING_SCORE = 80;
 export const REWARD_POINTS = 2;
 export const NO_SHOW_POINTS = 10;
@@ -13,15 +16,19 @@ type Reschedule = { at: string; accepted: boolean; declined: boolean; missed?: b
 export type Stage = "PICKUP" | "RETURN";
 export type Decision = "OWNER" | "RENTER" | "DISMISS" | "REVERSE";
 export type TrustSummary = { score: number; base: number; rewarded: number; misses: number; ownerReturnMisses: number; disputePoints?: number };
-// The 30-minute threshold makes a handoff reviewable. Only an Admin finding
+// The attendance threshold makes a handoff reviewable. Only an Admin finding
 // starts the separate clock for return recovery and additional fees.
 export const RETURN_GRACE_HOURS = 24;
 export const RETURN_LIMIT_HOURS = 14 * 24;
-type RecoveryWindow = { graceEndsAt?: string; returnLimitAt?: string };
-export function recoveryWindow(confirmedAt: Date | null): RecoveryWindow {
+type RecoveryWindow = { reviewMinutes?: number; fastRecovery?: boolean; graceEndsAt?: string; returnLimitAt?: string };
+export function recoveryWindow(confirmedAt: Date | null, fast = false): RecoveryWindow {
   if (!confirmedAt) return {};
   const after = (hours: number) => new Date(confirmedAt.getTime() + hours * 3_600_000).toISOString();
-  return { graceEndsAt: after(RETURN_GRACE_HOURS), returnLimitAt: after(RETURN_LIMIT_HOURS) };
+  return {
+    ...(fast ? { fastRecovery: true } : {}),
+    graceEndsAt: fast ? new Date(confirmedAt.getTime() + TEST_RECOVERY_MINUTES * 60_000).toISOString() : after(RETURN_GRACE_HOURS),
+    returnLimitAt: after(RETURN_LIMIT_HOURS),
+  };
 }
 
 export type MemberHandoff = RecoveryWindow & {
@@ -38,6 +45,7 @@ export type MemberHandoff = RecoveryWindow & {
   note: string | null;
 };
 export type TrustRow = RecoveryWindow & {
+  checkOn?: "OWNER" | "RENTER" | "BOTH" | null;
   asOf?: string;
   followUp?: {
     contactedAt: string | null;

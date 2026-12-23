@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
+import { stagingLocationOrigin } from "../lib/meetup/managed-location";
 import { stagingDatabase, stagingDatabaseBinding, stagingRole } from "../lib/staging-workspace";
 import { grantExistingStagingReviewer, reviewerReleaseTarget, verifyStagingReviewer } from "./staging-chat-reviewer";
 import { provisionStagingAdmin } from "./staging-admin";
@@ -230,6 +231,14 @@ async function deploy() {
       const check = new Client({ connectionString: app.toString(), connectionTimeoutMillis: 10_000 });
       try {
         await check.connect();
+        if (stagingLocationOrigin()) {
+          await check.query("BEGIN");
+          await check.query("SET LOCAL lendya.handoff_tests = 'on'");
+          const { rows: [timing] } = await check.query(
+            "SELECT manual_panel.handoff_minutes('PICKUP') AS pickup, manual_panel.handoff_minutes('RETURN') AS handback");
+          await check.query("ROLLBACK");
+          console.log(`Staging handoff minutes pickup=${timing.pickup} return=${timing.handback}`);
+        }
         const { enabled, audited } = await verifyStagingReviewer(check, reviewerId);
         console.log(`Staging chat reviewer readback enabled=${enabled} audited=${audited}`);
       } finally {

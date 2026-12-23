@@ -1,15 +1,10 @@
 import type { Client } from "pg";
 import { parseEmail } from "../lib/api-validation";
-import { stagingOrigin } from "../lib/staging-config";
+import { primaryStagingService } from "../lib/staging-config";
 
 // One operator request for the existing bootstrap Admin on the primary staging
 // service. The other web service shares the database but must never provision.
-export function reviewerReleaseTarget(env: NodeJS.ProcessEnv) {
-  return stagingOrigin(env) === "https://lendya-staging.up.railway.app" &&
-    env.RAILWAY_PROJECT_ID === "a8c3d67d-3862-4a45-b0b7-19af6c7d498f" &&
-    env.RAILWAY_ENVIRONMENT_ID === "40222e7d-7bc5-45a7-80f1-4652ded1149b" &&
-    env.RAILWAY_SERVICE_ID === "3da417ce-89cb-4b21-b004-366c65c5adba";
-}
+export const reviewerReleaseTarget = primaryStagingService;
 
 const reason = "Founder-requested staging chat moderation test (primary service, release 1)";
 

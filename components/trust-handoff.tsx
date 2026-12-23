@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { formatRentalTime, taipeiInputInstant } from "@/lib/booking-time";
-import { GRACE_MINUTES, RETURN_GRACE_HOURS, RETURN_LIMIT_HOURS, noShowPoints, type MemberHandoff } from "@/lib/trust/policy";
+import { GRACE_MINUTES, RETURN_GRACE_HOURS, TEST_RECOVERY_MINUTES, RETURN_LIMIT_HOURS, noShowPoints, type MemberHandoff } from "@/lib/trust/policy";
 import { formatCredits } from "@/lib/wallet/types";
 import { Disclosure } from "./contextual-ui";
 
@@ -14,9 +14,9 @@ const returnLimitDays = RETURN_LIMIT_HOURS / 24;
 // Wake only at display boundaries. The server independently checks
 // eligibility on submission. A timer can never decide attendance.
 function useAttendance({ dueAt, asOf, decision, stage, disputeOpen, returnOutstanding,
-  returnMissedBy, graceEndsAt, returnLimitAt }: Timing) {
+  returnMissedBy, graceEndsAt, returnLimitAt, reviewMinutes = GRACE_MINUTES }: Timing) {
   const due = Date.parse(dueAt);
-  const review = due + GRACE_MINUTES * 60_000;
+  const review = due + reviewMinutes * 60_000;
   const snapshot = Date.parse(asOf);
   const timedReturn = stage === "RETURN" && returnOutstanding && returnMissedBy === "RENTER";
   const graceEnd = timedReturn && graceEndsAt ? Date.parse(graceEndsAt) : Infinity;
@@ -215,7 +215,7 @@ function LateEstimate({ handoff }: { handoff: MemberHandoff }) {
 function LateReturnFees({ handoff, deposit }: { handoff: MemberHandoff; deposit?: string }) {
   return (
     <Disclosure title="How late fees work">
-      <p>The first {RETURN_GRACE_HOURS} hours after Admin confirms the missed return are free of late fees. Each started hour after that costs the daily rate divided by 24.</p>
+      <p>The first {handoff.fastRecovery ? `${TEST_RECOVERY_MINUTES} minutes` : `${RETURN_GRACE_HOURS} hours`} after Admin confirms the missed return are free of late fees. Each started hour after that costs the daily rate divided by 24.</p>
       <p>Late fees stop at whichever comes first — the confirmed new return time, the verified return receipt or {returnLimitDays} days after Admin confirmation. A proposal alone doesn’t stop the clock. If Admin confirms the renter also missed the new time, late fees keep counting from the original grace deadline.</p>
       {handoff.returnLimitAt && <p>{returnLimitDays}-day limit · <time dateTime={handoff.returnLimitAt}>{formatRentalTime(handoff.returnLimitAt)}</time></p>}
       <p>Late fees can’t exceed this rental’s refundable deposit{deposit ? ` (${deposit} credits)` : ""}.</p>
@@ -323,18 +323,25 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
   const points = noShowPoints(handoff.stage, missedBy ?? (returnOptions?.owner ? "OWNER" : "RENTER"));
   const disputeOpen = handoff.disputeOpen || returnOptions?.dispute === "open";
   const awaitingPlan = !handoff.reschedule || handoff.reschedule.declined || handoff.reschedule.missed;
+  const responseWindow = handoff.fastRecovery ? `${TEST_RECOVERY_MINUTES} minutes` : `${RETURN_GRACE_HOURS} hours`;
+  const reviewMinutes = handoff.reviewMinutes ?? GRACE_MINUTES;
   const responsePrompt = returnOptions?.owner
     ? gracePassed
-      ? `The renter’s ${RETURN_GRACE_HOURS}-hour response period has passed. Use the dispute options if you need help.`
-      : `The renter has ${RETURN_GRACE_HOURS} hours from Admin confirmation to respond with a new return plan.`
+      ? `The renter’s response period of ${responseWindow} has passed. Use the dispute options if you need help.`
+      : `The renter has ${responseWindow} from Admin confirmation to respond with a new return plan.`
     : gracePassed
-      ? `The ${RETURN_GRACE_HOURS}-hour response period has passed. Send the owner a new return plan now.`
-      : `Respond to the owner with a new return plan within ${RETURN_GRACE_HOURS} hours of Admin confirmation.`;
+      ? `The response period of ${responseWindow} has passed. Send the owner a new return plan now.`
+      : `Respond to the owner with a new return plan within ${responseWindow} of Admin confirmation.`;
   return (
     <section id={`handoff-${handoff.stage}`} aria-label="Handoff attendance"
       className="min-w-0 scroll-mt-6 space-y-3 text-sm [overflow-wrap:anywhere]">
       <div role="status" className={`space-y-1 rounded-xl p-4 ${caution ? "bg-caution-surface text-caution" : "bg-wash text-ink"}`}>
         <h3 className="text-base font-semibold">{title}</h3>
+        {(!decision && reviewMinutes < GRACE_MINUTES || handoff.fastRecovery) && (
+          <p className="font-medium">Developer Mode · {handoff.fastRecovery
+            ? `${responseWindow} to respond after Admin confirmation`
+            : `${reviewMinutes}-minute wait for ${label.toLowerCase()} review`}</p>
+        )}
         <p>{label} {missedBy ? "originally scheduled" : "scheduled"} for <time dateTime={handoff.dueAt}>{formatRentalTime(handoff.dueAt)}</time></p>
         {decision === "MISSED" ? (
           <p>An Admin recorded a missed handoff. A {points}-point trust penalty applies.</p>
@@ -350,7 +357,7 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
             {canSubmit ? (
               <p>An Admin can now review attendance. If they confirm you missed this handoff, a {points}-point trust penalty applies.</p>
             ) : (
-              <p>The {GRACE_MINUTES}-minute grace period ends at <time dateTime={new Date(review).toISOString()}>{formatRentalTime(new Date(review))}</time>. An Admin can review attendance after that.</p>
+              <p>The {reviewMinutes}-minute grace period ends at <time dateTime={new Date(review).toISOString()}>{formatRentalTime(new Date(review))}</time>. You can then send a private statement and Admin can review attendance.</p>
             )}
           </>
         )}

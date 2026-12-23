@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { stagingTimersEnabled } from "@/lib/trust/timing";
 import { pendingTrustCount } from "@/lib/trust/service";
 import { requireAdminPage } from "@/lib/admin/auth";
 import { getAdminOverview } from "@/lib/admin/data";
@@ -65,7 +66,7 @@ export default async function Overview() {
           </Link>
         </section>
       )}
-      {mode && <DeveloperLocation initial={mode} staging={!!stagingLocationOrigin()} />}
+      {mode && <DeveloperLocation timing={stagingTimersEnabled()} initial={mode} staging={!!stagingLocationOrigin()} />}
       {pending !== null && pending > 0 && (
         <section className="surface mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>

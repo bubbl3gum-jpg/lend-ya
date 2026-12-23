@@ -40,7 +40,7 @@ export function LateReturnBreakdown({ bill, detailed }: {
       {detailed && (
         <>
           <p>Original return due · {time(late.dueAt)}</p>
-          <p>Admin confirmed the missed return · {time(late.confirmedAt)}. The next 24 hours were free.</p>
+          <p>Admin confirmed the missed return · {time(late.confirmedAt)}. Late-fee grace ended at {time(late.startsAt)}.</p>
           {late.hours > 0 ? (
             <>
               <p>Late period · {time(late.startsAt)} to {time(late.endsAt)}</p>

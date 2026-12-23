@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { bindHandoffTiming, stagingTimersEnabled } from "@/lib/trust/timing";
 import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
 import { fail, fields, integer, text, explanation } from "./http";
 import { moderateText, normalizeMessage, CHAT_POLICY_VERSION } from "./policy";
@@ -57,6 +58,7 @@ export async function createConversation(userId: number, body: Record<string, un
       // Only a participant with an outstanding return can open a thread this way.
       // Neither the recipient nor any message text is supplied by the caller.
       if (!await verifiedStagingWorkspace(tx)) fail(404, "NOT_FOUND", "Return unavailable.");
+      if (stagingTimersEnabled()) await bindHandoffTiming(tx);
       const [pair] = await tx.$queryRaw<{ renterId: number; ownerId: number }[]>`
         SELECT b."renterId",b."ownerId" FROM "Booking" b
         JOIN manual_panel.attendance_schedule s ON s.booking_id=b.id
