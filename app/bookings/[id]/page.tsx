@@ -29,6 +29,8 @@ import { REWARD_POINTS } from "@/lib/trust/policy";
 import { bookingTrust, bookingHandoffs } from "@/lib/trust/service";
 import { TrustHandoff } from "@/components/trust-handoff";
 import { ReturnCase } from "@/components/return-case";
+import { knownStagingService } from "@/lib/staging-config";
+import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
 import { chatAvailable } from "@/lib/chat/config";
 import { StartConversation } from "@/components/chat/participant";
 
@@ -39,7 +41,7 @@ async function returnChat(booking: {
   owner: { accountStatus: string };
   renter: { accountStatus: string };
   listing: { id: number; ownerId: number; status: string; adminRestricted: boolean };
-}, userId: number) {
+}, userId: number, upcoming = false) {
   const { ownerId, renterId, listing } = booking;
   if (!chatAvailable(ownerId) || !chatAvailable(renterId) ||
       booking.owner.accountStatus !== "ACTIVE" || booking.renter.accountStatus !== "ACTIVE") return null;
@@ -58,13 +60,13 @@ async function returnChat(booking: {
     if (![ownerId, renterId].every(id => thread.participants.some(p => p.userId === id))) return null;
     return {
       newThread: false,
-      action: <Link href={`/messages/${thread.id}`} prefetch={false} className="action-primary">Arrange return in chat</Link>,
+      action: <Link href={`/messages/${thread.id}${upcoming ? `#handoff-${booking.id}` : ""}`} prefetch={false} className="action-primary">{upcoming ? "Change handoff time in chat" : "Arrange return in chat"}</Link>,
     };
   }
   if (listing.ownerId !== ownerId || listing.status !== "ACTIVE" || listing.adminRestricted) return null;
   return {
     newThread: true,
-    action: <StartConversation listingId={listing.id} userId={userId} returnBookingId={booking.id} />,
+    action: <StartConversation listingId={listing.id} userId={userId} {...(upcoming ? { handoffBookingId: booking.id } : { returnBookingId: booking.id })} />,
   };
 }
 
@@ -234,6 +236,11 @@ export default async function BookingPage({
       (custody.receivedAt ? "RECEIVED" : "UNAVAILABLE"));
   const ownerView = booking.ownerId === currentUser.id;
   const openDispute = booking.disputes.findIndex(dispute => dispute.status === "OPEN");
+  const upcoming = openDispute < 0 && ["CONFIRMED","IN_USE"].includes(booking.status) &&
+    knownStagingService() && await verifiedStagingWorkspace(prisma) &&
+    (await prisma.$queryRaw<{ booking_id:number }[]>`
+      SELECT booking_id FROM manual_panel.handoff_slot WHERE booking_id=${booking.id}`).length > 0;
+  const changeChat = upcoming ? await returnChat(booking, currentUser.id, true) : null;
   const chat = openDispute < 0 && attendance.some(h => h.stage === "RETURN" && h.returnOutstanding)
     ? await returnChat(booking, currentUser.id)
     : null;
@@ -332,6 +339,7 @@ export default async function BookingPage({
                   <Link href="/account/verification" prefetch={false} className="text-brand underline">View my trust score</Link>
                 </div>
               )}
+              {changeChat?.action}
               {attendance.map(handoff => (
                 <TrustHandoff
                   key={`${currentUser.id}-${booking.id}-${handoff.stage}`}

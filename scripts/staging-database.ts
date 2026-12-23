@@ -1,3 +1,5 @@
+import { checkSharedKeys } from "./staging-key-check";
+import { installHandoffRequests } from "./staging-handoff";
 import { installReturnIdentity } from "./staging-return-identity";
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -201,10 +203,12 @@ export async function installStagingAccess(client: Client) {
     for (const { name } of sequences.rows) await client.query(`GRANT USAGE ON SEQUENCE ${name} TO ${stagingRole}`);
     await installLocationEvents(client, stagingRole);
     await installRegistrationPhone(client);
+    if (knownStagingService()) await checkSharedKeys(client,process.env);
     await installMemberPublishing(client, stagingRole);
     await installSimulatedWallet(client, stagingRole);
     await installStagingDisputes(client);
     await installStagingTrust(client);
+    await installHandoffRequests(client);
     await installReturnIdentity(client);
     if (reviewerReleaseTarget(process.env)) {
       reviewerId = await grantExistingStagingReviewer(client, process.env.STAGING_ADMIN_EMAIL);

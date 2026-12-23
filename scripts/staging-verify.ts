@@ -1,3 +1,4 @@
+import { serviceProof } from "./staging-key-check";
 import { registrationPhoneEnabled } from "../lib/identity/registration-phone";
 import { globalChatEnabled } from "../lib/chat/config";
 import { secret, ttlSeconds, checkInTtlSeconds, confirmationTtlSeconds } from "../lib/meetup/config";
@@ -34,7 +35,10 @@ export async function verificationReady() {
       throw new Error("Staging setup incomplete.");
     }
     const [features] = await prisma.$queryRaw<{ ready: boolean }[]>`
-      SELECT has_function_privilege('manual_panel.return_case_status(text,int,int)', 'EXECUTE')
+      SELECT has_function_privilege('manual_panel.request_handoff(text,int,int,text,int,int,text,text,timestamp,timestamp)','EXECUTE')
+        AND has_table_privilege('manual_panel.handoff_history','SELECT')
+        AND NOT has_table_privilege('manual_panel.handoff_answer','INSERT,UPDATE,DELETE')
+        AND has_function_privilege('manual_panel.return_case_status(text,int,int)', 'EXECUTE')
         AND has_function_privilege('manual_panel.record_return_case(text,int,int,text,text)', 'EXECUTE')
         AND NOT has_any_column_privilege('manual_panel.return_case_event', 'SELECT,INSERT,UPDATE')
         AND has_column_privilege('manual_panel.registration_phone','encrypted_phone','INSERT')
@@ -52,6 +56,10 @@ export async function verificationReady() {
         AND row_security_active('manual_panel.registration_phone') AS ready`;
     if (!features?.ready) throw new Error("Staging private contact and case permissions incomplete.");
     if (!registrationPhoneEnabled()) throw new Error("Staging private contact key unavailable.");
+    const [shared] = await prisma.$queryRaw<{ matches: boolean }[]>`
+      SELECT proof=${serviceProof(process.env)}::bytea AS matches FROM manual_panel.staging_service_proof`;
+    if (!shared?.matches) throw new Error("Staging keys differ between services.");
+    console.log("Staging shared keys verified.");
     console.log("Staging return case permissions and optional phone configuration verified.");
     if (process.env.SIGNUP_PHOTO_KEY !== undefined) {
       const key = process.env.SIGNUP_PHOTO_KEY;

@@ -1,8 +1,10 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { bindHandoffTiming, stagingTimersEnabled } from "@/lib/trust/timing";
+import { knownStagingService } from "../staging-config";
+import { handoffPanel, recordHandoff } from "./handoffs";
 import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
 import { fail, fields, integer, text, explanation } from "./http";
 import { moderateText, normalizeMessage, CHAT_POLICY_VERSION } from "./policy";
@@ -48,12 +50,25 @@ async function permitted(tx: Tx, c: ContactPair) {
   if (block) fail(403, "CONTACT_BLOCKED", "Contact is blocked. Existing rental obligations remain available.");
 }
 export async function createConversation(userId: number, body: Record<string, unknown>) {
-  fields(body, ["listingId", "returnBookingId"]);
+  fields(body, ["listingId", "returnBookingId", "handoffBookingId"]);
+  const upcoming = Object.hasOwn(body, "handoffBookingId") ? integer(body.handoffBookingId) : null;
+  if (upcoming && Object.hasOwn(body,"returnBookingId")) fail(400,"INVALID_INPUT","Choose one handoff.");
   const listingId = integer(body.listingId);
   const returning = Object.hasOwn(body, "returnBookingId") ? integer(body.returnBookingId) : null;
   return prisma.$transaction(async (tx) => {
     let borrowerId = userId;
     let bookingOwner: number | undefined;
+    if (upcoming) {
+      if (!knownStagingService() || !await verifiedStagingWorkspace(tx)) fail(404,"NOT_FOUND","Handoff unavailable.");
+      const [pair] = await tx.$queryRaw<{ renterId: number; ownerId: number }[]>`
+        SELECT s."renterId",s."ownerId" FROM manual_panel.handoff_slot s
+        JOIN public."Booking" b ON b.id=s.booking_id
+        WHERE s.booking_id=${upcoming} AND s."listingId"=${listingId}
+          AND ${userId} IN (s."ownerId", s."renterId") FOR NO KEY UPDATE OF b`;
+      if (!pair) fail(404,"NOT_FOUND","Handoff unavailable.");
+      borrowerId = pair.renterId;
+      bookingOwner = pair.ownerId;
+    }
     if (returning !== null) {
       // Only a participant with an outstanding return can open a thread this way.
       // Neither the recipient nor any message text is supplied by the caller.
@@ -75,7 +90,10 @@ export async function createConversation(userId: number, body: Record<string, un
     if (listing.ownerId === borrowerId) fail(400, "SELF_CONTACT", "You cannot message yourself.");
     const key = { listingId_ownerId_borrowerId: { listingId, ownerId: listing.ownerId, borrowerId } };
     const existing = await tx.conversation.findUnique({ where: key });
-    if (existing) return { conversationId: existing.id };
+    if (existing) {
+      if (upcoming) await permitted(tx, await member(tx, existing.id, userId));
+      return { conversationId: existing.id };
+    }
     for (const id of [borrowerId, listing.ownerId].sort((a,b) => a-b)) await tx.$queryRaw`SELECT id FROM "User" WHERE id=${id} FOR UPDATE`;
     const [borrower, owner] = await Promise.all([tx.user.findUniqueOrThrow({ where: { id: borrowerId }, select: person }), tx.user.findUniqueOrThrow({ where: { id: listing.ownerId }, select: person })]);
     await permitted(tx, { ownerId: listing.ownerId, borrowerId, owner, borrower });
@@ -125,6 +143,12 @@ export async function sendMessage(userId: number, conversationId: number, body: 
     await rate(tx, userId, "send", 20, 60);
     const duplicate = await tx.chatMessage.findFirst({ where: { senderId: userId, normalizedHash, createdAt: { gt: new Date(Date.now()-60000) } } });
     if (duplicate) fail(429, "DUPLICATE_CONTENT", "Repeated message content is temporarily limited. Retry the original message key after connection failure.");
+    return deliver(tx,c,userId,key,content,bookingId,requestHash,normalizedHash,decision);
+  });
+}
+
+async function deliver(tx: Tx, c: Awaited<ReturnType<typeof member>>, userId: number, key: string,
+  content: string, bookingId: number | null, requestHash: string, normalizedHash: string, decision: ReturnType<typeof moderateText>) {
     // Keep a private receipt and immutable evidence even when delivery is denied.
     const sequence = c.version + 1;
     const delivered = decision.outcome === "ALLOWED" || decision.outcome === "FLAGGED";
@@ -136,9 +160,30 @@ export async function sendMessage(userId: number, conversationId: number, body: 
     await enqueueAnalysis(tx, m.id, c.id, sequence, c.listing.title);
     if (delivered) await event(tx, "MESSAGE_VISIBLE", `message:${m.id}:visible`, { conversationId: c.id, messageId: m.id, deliverySequence: sequence });
     return { message: messageDto(m), replayed: false };
+}
+
+// One transaction for the booking, immutable answer and normal unread chat receipt.
+export async function changeHandoff(userId: number, token: string, id: number, body: Record<string, unknown>) {
+  return prisma.$transaction(async tx => {
+    if (!knownStagingService() || !await verifiedStagingWorkspace(tx)) fail(404,"NOT_FOUND","Handoff unavailable.");
+    const c = await member(tx,id,userId);
+    await permitted(tx,c);
+    const receipt = await recordHandoff(tx,token,userId,c,body);
+    if (receipt) {
+      // The database writer now holds the booking, user and conversation locks.
+      const fresh = await member(tx,id,userId);
+      await permitted(tx,fresh);
+      await rate(tx,userId,"handoff",12,60);
+      const { content, bookingId } = receipt;
+      const decision = moderateText(content);
+      if (decision.outcome !== "ALLOWED") fail(409,"HANDOFF_RECEIPT","Unable to send the handoff notice.");
+      await deliver(tx,fresh,userId,randomUUID(),content,bookingId,
+        hash(JSON.stringify({conversationId:id,content,bookingId})),hash(normalizeMessage(content)),decision);
+    }
+    return { ok:true };
   });
 }
-export async function history(userId: number, conversationId: number, limit: number, after?: number, before?: number) {
+export async function history(userId: number, conversationId: number, limit: number, after?: number, before?: number, includeHandoffs = false) {
   return prisma.$transaction(async (tx) => {
     const c = await member(tx, conversationId, userId);
     if (after !== undefined && after > c.version) fail(400, "INVALID_CURSOR", "Cursor is ahead of this conversation.");
@@ -147,7 +192,9 @@ export async function history(userId: number, conversationId: number, limit: num
     const own = c.participants.find((p) => p.userId === userId)!, other = c.participants.find((p) => p.userId !== userId)!;
     const unreadCount = await tx.chatMessage.count({ where: { conversationId, senderId: { not: userId }, status: { in: ["ALLOWED", "FLAGGED"] }, deliverySequence: { gt: own.lastReadSequence } } });
     const blocks = await tx.userBlock.findMany({ where: { OR: [{ blockerId: c.ownerId, blockedId: c.borrowerId }, { blockerId: c.borrowerId, blockedId: c.ownerId }] }, select: { blockerId: true } });
-    return { conversation: { id: c.id, lastActivityAt: c.lastActivityAt.toISOString(), listing: c.listing, owner: { id: c.ownerId, name: c.owner.name }, borrower: { id: c.borrowerId, name: c.borrower.name }, lastReadSequence: own.lastReadSequence, otherReadSequence: other.lastReadSequence, unreadCount, blockedByMe: blocks.some((b) => b.blockerId === userId), contactRestricted: blocks.length > 0 || !contactEnabled(c) }, messages: (after === undefined ? items.reverse() : items).map(messageDto), cursor: after !== undefined && more ? items[items.length-1].updatedSequence : c.version, nextBefore: after === undefined && more ? Math.min(...items.map((m) => m.sequence)) : null, hasMore: more };
+    const handoffs = includeHandoffs && !blocks.length && contactEnabled(c) && knownStagingService() &&
+      await verifiedStagingWorkspace(tx) ? await handoffPanel(tx,c) : undefined;
+    return { conversation: { id: c.id, handoffs, lastActivityAt: c.lastActivityAt.toISOString(), listing: c.listing, owner: { id: c.ownerId, name: c.owner.name }, borrower: { id: c.borrowerId, name: c.borrower.name }, lastReadSequence: own.lastReadSequence, otherReadSequence: other.lastReadSequence, unreadCount, blockedByMe: blocks.some((b) => b.blockerId === userId), contactRestricted: blocks.length > 0 || !contactEnabled(c) }, messages: (after === undefined ? items.reverse() : items).map(messageDto), cursor: after !== undefined && more ? items[items.length-1].updatedSequence : c.version, nextBefore: after === undefined && more ? Math.min(...items.map((m) => m.sequence)) : null, hasMore: more };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 export async function inbox(userId: number, limit: number, before?: string) {

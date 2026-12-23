@@ -25,3 +25,23 @@ For a missing return, enable Developer Mode on both services and check pickup re
 ## Rollback
 
 Before rollout the candidate is isolated. Either parent remains independently recoverable. After a future cutover, close writes and private access on both services first. Preserve all records, consent receipts, keys, case history, deadlines and audit logs. Keep expired records inaccessible. Do not roll back by running an old installer over the upgraded database or by re-enabling either old photo viewer. Use a reviewed compatibility build with the new access and timing guards or a coordinated, verified restoration on an isolated copy with new writes reconciled. Reopen traffic only after founder review.
+
+## Upcoming handoffs in chat
+
+In an accepted booking, use **Change handoff time in chat**. In the listing conversation, an owner chooses **Change time** and a renter chooses **Extend**. The form selects the upcoming pickup on a confirmed booking or the upcoming return on an in-use rental. Multiple bookings in the same thread have separate requests. Times use Taipei time.
+
+- Either person can extend the selected handoff to a later time. An owner can also reschedule to a different future time. A pickup must remain before the unchanged return.
+- Sending a request confirms only the sender's agreement. The other participant reviews the exact times and agrees or declines. The requester can withdraw. A message, an Admin or silence cannot accept.
+- Both appointments must still be in the future when the answer is saved. Preparation, verified check-in, QR evidence, an open dispute or a changed appointment can close the request. Existing missed-return coordination stays separate. Documented bookings with immutable terms cannot be rewritten.
+- Approval moves the appointment and attendance deadline together. Existing rate, original quote, deposit, receipt-based billing and missed-return fee rules remain in place. Neither the request nor the acceptance transfers custody.
+- A chat receipt and a separate record of who requested and answered are saved together. Read the request status in the handoff panel to confirm the current agreement. The panel keeps pending requests and the latest 12 past requests.
+
+For a rehearsal, use two unrelated synthetic member accounts on one listing. Check that the booking still shows the original pickup while the owner's proposal is pending. Decline it and verify the time is unchanged. Let the renter request a later pickup and the owner agree. Reload both bookings and complete the normal pickup. Try a return change before either person checks in. Verify the updated date on both sides and complete the usual return and inspection.
+
+## One-time private staging cutover
+
+The maintenance commit uses the two existing web volumes. Stop the preview writer first. The primary maintenance process checks deployment and database ownership, refuses pre-existing v2 phone data, then streams a PostgreSQL 17 custom archive into an authenticated, encrypted, root-only file. It verifies the entire archive with pg_restore in discard mode. No credentials or plaintext dumps belong in Git or logs. A successful archive check does not test restoring a running database.
+
+Keep STAGING_ROLLOUT_BACKUP_KEY private to the primary. The normal startup removes this variable from the web environment. The encrypted file is under /app/storage/.rollout-8774751, outside all served listings. A timer removes it after 24 hours, or on the next startup if asleep. Never overwrite or reuse this cutover directory for another release. Preserve the key while the archive is needed. An authorized recovery must authenticate the whole file before restoring to a separate private target. Reconcile subsequent writes and access rules before any switch.
+
+The primary installer binds both private keys to a one-time proof. Both web processes check that proof before readiness. An existing proof cannot be replaced by a redeploy. The preview must never be given database owner or email credentials. Deploy the exact web commit to primary first and then preview. Keep an older site closed if the shared procedures have been upgraded. Check both deployment IDs and startup checks before resuming testing.

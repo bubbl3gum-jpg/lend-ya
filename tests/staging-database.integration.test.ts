@@ -1,3 +1,4 @@
+import { checkSharedKeys, serviceProof } from "../scripts/staging-key-check";
 import { exerciseTrustBilling } from "./support/trust-billing";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -15,6 +16,7 @@ import { exerciseStagingMail } from "./support/staging-mail";
 import { exerciseRentalBilling } from "./support/staging-rental";
 import { exerciseTrust } from "./support/staging-trust";
 import { exerciseDisputes } from "./support/staging-dispute";
+import { exerciseHandoffRequests } from "./support/staging-handoffs";
 import { exerciseTrustDeposit } from "./support/staging-deposit";
 import { exerciseStagingWallet } from "./support/staging-wallet";
 import { recordPhotoAcknowledgement } from "../lib/identity/portrait-workspace";
@@ -195,6 +197,18 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
       await exerciseDisputes(runtime, app);
       await exerciseTrustBilling(runtime, app);
       await exerciseTrustDeposit(runtime);
+      const keys = { ...env, REGISTRATION_PHONE_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+        SIGNUP_PHOTO_KEY: randomBytes(32).toString("base64url") };
+      // Existing v2 fixtures must never silently switch to a newly generated key.
+      await owner.query("BEGIN");
+      try {
+        await owner.query("DELETE FROM manual_panel.registration_phone WHERE version=2");
+        await checkSharedKeys(owner,keys);
+        await checkSharedKeys(owner,keys);
+        assert.throws(() => serviceProof({ ...keys, SIGNUP_PHOTO_KEY: "" }));
+        await assert.rejects(checkSharedKeys(owner,{ ...keys, SIGNUP_PHOTO_KEY: randomBytes(32).toString("base64url") }));
+      } finally { await owner.query("ROLLBACK"); }
+      await exerciseHandoffRequests(runtime, app);
       const history = () => app.query(`SELECT booking_id, held, days, extra_hours, fee, completed_at, approved_at
         FROM manual_panel.rental_state ORDER BY booking_id`);
       const saved = (await history()).rows;
