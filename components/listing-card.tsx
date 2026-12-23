@@ -3,7 +3,7 @@ import { useLocale } from "@/components/i18n/locale";
 import { formatMoney } from "@/lib/i18n/core";
 import { categoryLabel } from "@/lib/i18n/listings";
 import { DiscoveryPending } from "@/components/i18n/discovery";
-import Image from "next/image";
+import { CardPhoto } from "./marketplace/card-photo";
 import Link from "next/link";
 import { ListingReportButton } from "@/components/listing-report-button";
 import { ListingStatusBadge } from "@/components/listing-status-badge";
@@ -44,20 +44,18 @@ export function ListingCard({
           className={`relative overflow-hidden bg-wash ${compact ? "aspect-[16/9]" : "aspect-[4/3]"}`}
         >
           {listing.photoUrl ? (
-            <Image
-              data-listing-cover="card"
+            <CardPhoto
+              key={listing.photoUrl}
               src={listing.photoUrl}
               alt={listing.title}
-              fill
               sizes={
                 compact
                   ? "(max-width: 768px) 100vw, 40vw"
                   : "(max-width: 768px) 100vw, 33vw"
               }
-              className="object-cover"
             />
           ) : (
-            <div className="flex h-full items-center justify-center bg-[linear-gradient(135deg,#e7f3ee_0%,#f0f4f1_50%,#e8eef0_100%)] text-sm font-medium text-muted">
+            <div className="flex h-full items-center justify-center bg-wash text-sm font-medium text-muted">
               {t("listing.photo")}
             </div>
           )}

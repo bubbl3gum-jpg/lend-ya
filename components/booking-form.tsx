@@ -146,17 +146,17 @@ export function BookingForm({ listing, policy, walletBilling = false, documentat
   return (
     <form
       onSubmit={handleSubmit}
-      className="rental-request rounded-2xl border border-line bg-surface p-6 shadow-sm"
+      className="rental-request rounded-2xl border border-line bg-surface"
     >
-      <h3 className="mb-4 text-xl font-semibold text-ink">
+      <h3 className="section-title mb-3 text-ink">
         Request this rental
       </h3>
 
-      <p className="mb-4 text-sm">
+      <p className="mb-5 text-sm text-muted">
         All rental times are Asia/Taipei (UTC+08:00). Maximum {policy.maxDurationDays} days.{" "}
         {walletBilling ? "Each started hour costs 1/24 of the daily price." : "Partial days round up."}
       </p>
-      <div className="space-y-4">
+      <div className="rental-fields space-y-4">
         <label onClick={openDatePicker} className="block cursor-pointer text-sm font-medium text-ink">
           Start date
           <input
@@ -257,7 +257,7 @@ export function BookingForm({ listing, policy, walletBilling = false, documentat
         type="submit"
         data-motion={loading ? "progress" : undefined}
         disabled={loading||(reviewed===selection&&!!documentation&&ack!==selection+documentation.contextId)}
-        className="mt-4 w-full rounded-xl bg-action px-4 py-3 font-medium text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
+        className="action-primary mt-5 w-full disabled:cursor-not-allowed disabled:opacity-60"
       >
         {loading
           ? "Loading..."

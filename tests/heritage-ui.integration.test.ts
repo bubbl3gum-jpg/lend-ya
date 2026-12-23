@@ -73,9 +73,10 @@ test(
       );
       const page = await context.newPage();
       await page.goto(base + "/account");
-      await expect(page.getByLabel("Appearance", { exact: true })).toHaveValue(
-        "system",
-      );
+      const appearance = page.getByLabel("Appearance", { exact: true });
+      await expect(appearance).toHaveValue("dark");
+      await appearance.selectOption("system");
+      await expect(appearance).toHaveValue("system");
       const root = page.locator(".heritage");
       const color = () =>
         page.locator("body").evaluate((e) => getComputedStyle(e).backgroundColor);
@@ -88,7 +89,7 @@ test(
       await page.getByLabel("Appearance", { exact: true }).selectOption("dark");
       const html = await context.request.get(base + "/account");
       assert.ok((await html.text()).includes('data-theme="dark"'));
-      // No custom inline bootstrap or CSP changes: the real server emits the saved preference.
+      // The real server emits the saved preference.
       await page.reload();
       await expect(root).toHaveAttribute("data-theme", "dark");
       await page
@@ -306,3 +307,67 @@ test(
     }
   },
 );
+
+test("Dusk, explicit choices and local-only migration before hydration", async (t) => {
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const base = process.env.TEST_BASE_URL!;
+  const errors: string[] = [];
+  // Device, cookie, legacy localStorage value, expected choice. A valid cookie
+  // must beat stale localStorage, including when the saved choice is System.
+  for (const [device, cookie, legacy, choice] of [
+    ["light", null, null, "dark"],
+    ["dark", null, null, "dark"],
+    ["light", "dark", "light", "dark"],
+    ["dark", "light", null, "light"],
+    ["light", "system", "dark", "system"],
+    ["dark", null, "light", "light"],
+    ["light", null, "system", "system"],
+    ["light", null, "dark", "dark"],
+    ["light", "invalid", "invalid", "dark"],
+  ] as const) {
+    const context = await browser.newContext({ colorScheme: device, baseURL: base });
+    collectBrowserErrors(context, errors);
+    if (cookie) await context.addCookies([{ name: "hustlen_appearance", value: cookie, url: base }]);
+    if (legacy) await context.addInitScript(value => localStorage.setItem("hustlen:catalogue-theme", value), legacy);
+    const page = await context.newPage();
+    const root = page.locator("html");
+    const select = page.getByLabel("Appearance", { exact: true });
+    const expected = choice === "system" ? device : choice;
+
+    // Observe the actual styled frames from first paint until hydration.
+    // Checking a settled root alone would miss an early flash of Light.
+    await page.addInitScript({ content: `
+      window.appearanceFrames = [];
+      requestAnimationFrame(function sample() {
+        if (document.body) {
+          const css = getComputedStyle(document.documentElement);
+          if (css.getPropertyValue("--paper")) window.appearanceFrames.push(css.colorScheme);
+        }
+        if (!document.querySelector(".header-appearance select:enabled")) requestAnimationFrame(sample);
+      });
+    ` });
+    await page.goto("/");
+    await expect(select).toBeEnabled();
+    await page.waitForFunction("window.appearanceFrames.length > 0");
+    const frames = await page.evaluate<string[]>("window.appearanceFrames");
+    assert.deepEqual([...new Set(frames)], [expected], [device, cookie, legacy].join("/"));
+    await expect(select).toHaveValue(choice);
+    await expect(root).toHaveAttribute("data-theme", choice);
+    await expect(root).toHaveCSS("color-scheme", expected);
+    await expect(page.locator("#hustlen-legacy-appearance")).toHaveCount(0);
+    if (legacy && legacy !== "invalid") {
+      assert.equal((await context.cookies()).find(c => c.name === "hustlen_appearance")?.value, choice);
+    }
+    const other = device === "dark" ? "light" : "dark";
+    await page.emulateMedia({ colorScheme: other });
+    const changed = choice === "system" ? other : choice;
+    await expect(root).toHaveCSS("color-scheme", changed);
+    await page.reload();
+    await expect(select).toBeEnabled();
+    await expect(select).toHaveValue(choice);
+    await expect(root).toHaveCSS("color-scheme", changed);
+    await context.close();
+  }
+  assert.deepEqual(errors, []);
+});

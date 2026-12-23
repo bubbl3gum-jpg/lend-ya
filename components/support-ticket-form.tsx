@@ -9,7 +9,7 @@ export function SupportTicketForm() {
     [error, setError] = useState("");
   return (
     <form
-      className="space-y-4"
+      className="support-request space-y-4"
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy) return;

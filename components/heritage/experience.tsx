@@ -14,6 +14,7 @@ import {
 } from "@/components/i18n/locale";
 import type { Locale } from "@/lib/i18n/core";
 import type { Appearance } from "@/lib/heritage/appearance";
+import { chooseAppearance } from "@/lib/heritage/appearance-client";
 
 const memory = new Map<string, string>();
 function subscribe(callback: () => void) {
@@ -55,7 +56,7 @@ const Experience = createContext<{
   theme: string;
   setTheme: (next: string) => void;
   effects: boolean;
-}>({ theme: "system", setTheme: () => {}, effects: true });
+}>({ theme: "dark", setTheme: () => {}, effects: true });
 export function HeritageSurface({
   initialLocale = "en",
   ...props
@@ -81,35 +82,18 @@ function HeritageSurfaceContents({
   chromeOnly?: boolean;
 }) {
   const { locale } = useLocale();
-  const [theme, setTheme] = usePreference(
-    "hustlen:catalogue-theme",
-    initialTheme,
-    ["light", "dark", "system"],
+  const theme = useSyncExternalStore(
+    subscribe,
+    () => document.documentElement.dataset.theme ?? initialTheme,
+    () => initialTheme,
   );
   const [effects] = usePreference("hustlen:effects", "on", [
     "on",
     "off",
   ]);
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    // Migrate the old local-only preference once; subsequent document responses know the theme.
-    try {
-      document.cookie = `hustlen_appearance=${theme}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
-    } catch {
-      /* Optional preference persistence may be unavailable. */
-    }
-  }, [theme]);
-  function appearance(value: string) {
-    setTheme(value);
-    try {
-      document.cookie = `hustlen_appearance=${value}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
-    } catch {
-      /* Optional preference persistence may be unavailable. */
-    }
-  }
   return (
     <Experience.Provider
-      value={{ theme, setTheme: appearance, effects: effects === "on" }}
+      value={{ theme, setTheme: chooseAppearance, effects: effects === "on" }}
     >
       <div
         className={

@@ -1,6 +1,6 @@
 /* Shared composition and interaction primitives. Palette and type are defined in globals.css. */
 .frame {
-  width: min(100% - clamp(2rem, 8vw, 7rem), 78rem);
+  width: calc(100% - 2 * var(--gutter));
   margin-inline: auto;
   padding-block: clamp(1.75rem, 4vw, 3.75rem);
 }
@@ -19,7 +19,7 @@
 .task-panel {
   background: var(--sheet);
   border: 1px solid var(--rule);
-  border-radius: 1.25rem;
+  border-radius: 1rem;
   padding: clamp(1.1rem, 2.8vw, 2.2rem);
 }
 .context-panel {
@@ -30,7 +30,7 @@
   gap: 1.3rem;
 }
 .page-title {
-  font: normal clamp(2.25rem, 5vw, 4.3rem) / 1.05 var(--display);
+  font: normal clamp(2.15rem, 4vw, 3.6rem) / 1.05 var(--display);
   letter-spacing: -0.045em;
   overflow-wrap: anywhere;
 }
@@ -61,8 +61,8 @@
   justify-content: center;
   min-height: 44px;
   padding: 0.65rem 1.15rem;
-  background: var(--action);
-  color: white;
+  background: var(--accent);
+  color: var(--on-accent);
   border: 1px solid transparent;
   border-radius: 999px;
   font-weight: 600;
@@ -242,77 +242,6 @@
   overflow: hidden;
   clip-path: inset(100%);
 }
-.catalogue-masthead {
-  border-bottom: 1px solid var(--rule);
-  background: var(--sheet);
-}
-.catalogue-masthead > nav {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  max-width: 90rem;
-  align-items: center;
-}
-.heritage-home-brand {
-  font: 600 2rem/1 var(--display);
-  letter-spacing: -0.065em;
-}
-.heritage-primary-navigation,
-.heritage-navigation-controls {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.heritage-primary-navigation a,
-.heritage-account-trigger,
-.heritage-auth-link {
-  padding: 0.5rem 0.8rem;
-  border-radius: 999px;
-  min-height: 42px;
-  align-content: center;
-}
-.catalogue-masthead .heritage-navigation-controls {
-  justify-content: flex-end;
-}
-.heritage-primary-navigation a {
-  padding-inline: 0.55rem;
-}
-/* Keep the full desktop row. Only long account names should truncate. */
-.heritage-navigation-controls:has(.heritage-inbox) {
-  flex-wrap: nowrap;
-}
-.heritage-primary-navigation,
-.heritage-header-logout {
-  flex: none;
-  white-space: nowrap;
-}
-.heritage-navigation-controls > .heritage-account-trigger {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-@media (min-width: 1101px) and (max-width: 1330px) {
-  .heritage-primary-navigation {
-    gap: clamp(0px, 4vw - 45px, 0.5rem);
-  }
-  .heritage-primary-navigation a {
-    padding-inline: clamp(0.25rem, 2vw - 18px, 0.55rem);
-  }
-}
-@media (min-width: 1101px) and (max-width: 1199px) {
-  .catalogue-masthead > nav {
-    gap: 0.5rem;
-    padding-inline: 0.875rem;
-  }
-}
-.heritage-primary-navigation a:hover,
-.heritage-primary-navigation [aria-current],
-.heritage-account-trigger {
-  background: var(--wash);
-}
-.heritage-mobile-navigation {
-  display: none;
-}
 .heritage-account-sheet {
   margin: 0 0 0 auto;
   height: 100dvh;
@@ -384,49 +313,6 @@ html[data-theme="dark"] .header-moon {
   html[data-theme="system"] .header-sun { display: none; }
   html[data-theme="system"] .header-moon { display: inline; }
 }
-.market-feature {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  overflow: hidden;
-  border: 1px solid var(--rule);
-  border-radius: 1.6rem;
-  background: var(--wash);
-}
-.market-feature-copy {
-  padding: clamp(2rem, 5vw, 4rem);
-  display: grid;
-  gap: 1.5rem;
-  justify-items: start;
-  align-content: center;
-}
-.market-feature-photo {
-  display: block;
-  position: relative;
-  min-height: 18rem;
-  background: var(--sheet);
-}
-.market-feature-photo img,
-.listing-image img {
-  object-fit: cover;
-}
-.market-grid {
-  display: grid;
-  gap: 1rem;
-  grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
-}
-.market-grid article {
-  border: 1px solid var(--rule);
-  border-radius: 1rem;
-  background: var(--sheet);
-  overflow: hidden;
-}
-.listing-image {
-  position: relative;
-  aspect-ratio: 16/10;
-}
-.market-grid article section {
-  padding: 1rem;
-}
 .auth-shell {
   min-height: 100vh;
   min-height: 100dvh;
@@ -457,33 +343,13 @@ html[data-theme="dark"] .header-moon {
 @media (max-width: 760px) {
   .context-grid,
   .catalogue-layout,
-  .account-grid,
-  .market-feature {
+  .account-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .heritage-header-logout {
-    display: none;
-  }
-  .catalogue-masthead > nav {
-    grid-template-columns: 1fr auto;
-    padding: 0.75rem 1rem;
-    gap: 0.3rem;
-  }
-  .catalogue-masthead .heritage-navigation-controls {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    justify-content: flex-start;
-    gap: 0.2rem;
-  }
-  .market-feature-photo {
-    min-height: 13rem;
   }
   .context-tabs a {
     padding: 0.48rem 0.75rem;
   }
-  .frame {
-    width: calc(100% - 2rem);
-  }
+
 }
 
 .browse-layout {
@@ -562,16 +428,6 @@ html[data-theme="dark"] .header-moon {
     transform: translateY(1px);
   }
 }
-@media (max-width: 1100px) {
-  .heritage-primary-navigation:not(:has(.heritage-inbox)),
-  .heritage-primary-navigation > a:not(.heritage-inbox) {
-    display: none;
-  }
-  .heritage-mobile-navigation {
-    display: block;
-  }
-}
-
 .install-entry {
   display: inline-flex;
   align-items: center;

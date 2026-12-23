@@ -95,7 +95,7 @@ export default async function DashboardPage() {
   return (
     <main className="min-h-screen bg-canvas text-ink">
       <SiteHeader />
-      <div className="frame">
+      <div className="frame rental-dashboard">
         {reports.length ? (
           <section className="mb-6 rounded-xl border bg-surface p-5">
             <h2 className="font-semibold">Listing reports · latest 50</h2>

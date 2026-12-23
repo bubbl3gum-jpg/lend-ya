@@ -9,10 +9,10 @@ const badgeStyle: Record<
 > = {
   AVAILABLE: {
     label: "listing.available",
-    className: "bg-emerald-100 text-brand",
+    className: "bg-wash text-brand",
   },
-  RENTED: { label: "listing.rented", className: "bg-amber-100 text-caution" },
-  FLAGGED: { label: "listing.flagged", className: "bg-rose-100 text-danger" },
+  RENTED: { label: "listing.rented", className: "bg-caution-surface text-caution" },
+  FLAGGED: { label: "listing.flagged", className: "bg-danger-surface text-danger" },
 };
 
 export function ListingStatusBadge({

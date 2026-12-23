@@ -36,9 +36,15 @@ export function HeritageAccountMenu({
         ref={trigger}
         className="heritage-account-trigger"
         aria-haspopup="dialog"
+        aria-label={triggerLabel ? undefined : t("nav.account", { name })}
         onClick={() => dialog.current?.showModal()}
       >
-        {triggerLabel ? t(triggerLabel) : t("nav.account", { name })}
+        {triggerLabel ? t(triggerLabel) : (
+          <>
+            <span className="sr-only">{t("nav.account", { name: "" })}</span>
+            <bdi>{name}</bdi>
+          </>
+        )}
       </button>
       <dialog
         ref={dialog}

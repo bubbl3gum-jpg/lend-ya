@@ -49,7 +49,7 @@ export function AdminNavigation({
     <nav aria-label="Administration" className="space-y-6">
       {adminNavigationGroups.map((group) => (
         <div key={group.label}>
-          <p className="mb-2 px-3 text-xs font-semibold uppercase tracking-widest text-slate-400">
+          <p className="mb-2 px-3 text-xs font-semibold uppercase tracking-widest text-muted">
             {group.label}
           </p>
           <ul className="space-y-1">
@@ -73,7 +73,7 @@ export function AdminNavigation({
                   <Link
                     href={link.href}
                     aria-current={active ? "page" : undefined}
-                    className={`block rounded-lg px-3 py-2.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300 ${active ? "bg-emerald-400 text-slate-950" : "text-slate-200 hover:bg-slate-800"}`}
+                    className={`block rounded-lg px-3 py-2.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300 ${active ? "bg-brand text-[var(--on-accent)]" : "text-ink hover:bg-wash"}`}
                   >
                     {link.label}
                   </Link>

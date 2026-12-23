@@ -547,7 +547,7 @@ export function MeetupVerification({
       }
     });
   }
-  const button = "rounded-xl border px-4 py-2 text-sm disabled:opacity-50";
+  const button = "action-secondary justify-center text-sm disabled:opacity-50";
   if (!data)
     return error ? (
       <p role="alert">
@@ -607,83 +607,142 @@ export function MeetupVerification({
   }
   return (
     <section
-      className="meetup-journey space-y-3 border p-4 sm:p-6"
+      className="meetup-journey"
       aria-label="MRT meetup verification"
     >
-      <h2 className="text-lg font-semibold">
-        {data.automatic
-          ? label + " meetup"
-          : "MRT pickup and return verification · isolated preview"}
-      </h2>
-      {data.enabled && (
-        <p role="status" data-motion={proof ? "confirm" : "replace"} className="text-muted">
-          {guidance()}
-        </p>
-      )}
-      {data.blockedReason && <p className="text-sm">{data.blockedReason}</p>}
-      {!data.enabled ? (
-        <>
-          <p>
-            Opting in makes arrival checks and separate receipt verification
-            mandatory for this booking. Existing bookings are not enrolled
-            automatically.
+      <div className="meetup-arrival">
+        <div className="meetup-heading">
+          <h2 className="font-semibold">
+            {data.automatic
+              ? label + " meetup"
+              : "MRT pickup and return verification · isolated preview"}
+          </h2>
+          {data.enabled && (
+            <p className="meetup-station">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" />
+                <circle cx="12" cy="10" r="2.7" />
+              </svg>
+              <span>{label} · {data.temporaryLocation?.active && "Original station · "}{data.station?.name}</span>
+            </p>
+          )}
+        </div>
+        {data.blockedReason && <p className="text-sm text-caution">{data.blockedReason}</p>}
+        {data.enabled && data.checks && (
+          <div className="meetup-checks">
+            {[data.checks.owner, data.checks.borrower].map((c, n) => {
+              const verified = c?.outcome === "VERIFIED" && !c.retired && Date.parse(c.expiresAt) > clock;
+              return (
+                <p
+                  key={n}
+                  className={!c ? "text-muted" : verified ? "text-brand" : "text-caution"}
+                  data-motion={verified ? "confirm" : undefined}
+                >
+                  <span className="block font-semibold text-ink">{n === 0 ? "Owner" : "Borrower"}:</span>{" "}
+                  {c?.retired ? "Previous test location ended. Check in again." : c
+                    ? `${c.outcome === "TEST_LOCATION" ? "TEST_LOCATION — simulated meetup, not real station arrival" : c.outcome === "VERIFIED" ? "Location verified" : c.outcome === "INACCURATE" ? "Location inaccurate" : c.outcome === "OUTSIDE" ? "Location outside accepted area" : "Location unavailable"} · ${Date.parse(c.expiresAt) <= clock ? "check-in validity elapsed; an existing valid scan keeps its separate confirmation window" : `valid until ${formatRentalTime(c.expiresAt, "en-US", "second")}`}`
+                    : "Not checked in"}
+                </p>
+              );
+            })}
+          </div>
+        )}
+        {data.enabled && (
+          <p role="status" data-motion={proof ? "confirm" : "replace"} className="text-muted">
+            {guidance()}
           </p>
-          <button
-            className={button}
-            disabled={busy}
-            onClick={() =>
-              void perform(async () => {
-                await api("enroll", {});
-                router.refresh();
-              })
-            }
-          >
-            Enable isolated meetup preview
-          </button>
-        </>
-      ) : (
-        <>
-          <p className="text-sm">
-            {label} · {data.temporaryLocation?.active && "Original station · "}{data.station?.name}
-          </p>
-          {active && data.temporaryLocation?.revision ? (
-            <section aria-label="Test meeting point" className="my-3 grid gap-3 rounded-2xl border border-line bg-wash p-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-caution-surface px-3 py-1 text-xs font-semibold text-caution">Developer Mode</span>
-                <strong>{label} · {data.temporaryLocation.active ? "Simulated meeting point" : "Test near you"}</strong>
-              </div>
-              {!data.temporaryLocation.active ? (
-                <>
-                  <p className="text-sm">Use your device location for this {label.toLowerCase()} only. The other person must agree, then you both check in nearby. Your MRT station stays the same.</p>
+        )}
+        {data.enabled && active && data.temporaryLocation?.revision && (
+          <section aria-label="Test meeting point" className="grid gap-3 rounded-2xl border border-line bg-wash p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-caution-surface px-3 py-1 text-xs font-semibold text-caution">Developer Mode</span>
+              <strong>{label} · {data.temporaryLocation.active ? "Simulated meeting point" : "Test near you"}</strong>
+            </div>
+            {!data.temporaryLocation.active ? (
+              <>
+                <p className="text-sm">Use your device location for this {label.toLowerCase()} only. The other person must agree, then you both check in nearby. Your MRT station stays the same.</p>
+                <button type="button" className="action-primary justify-self-start" disabled={busy}
+                  onClick={() => void setTemporaryLocation()}>Use current location for testing</button>
+              </>
+            ) : (
+              <>
+                <p className="text-sm">
+                  {data.temporaryLocation.active.bothAcknowledged
+                    ? "You both agreed. Each person can now check in here."
+                    : data.temporaryLocation.active.acknowledged
+                      ? "Waiting for the other person to agree before either of you checks in."
+                      : "Your partner chose a nearby test location. Agree to use it for this handoff, then both check in."}
+                  {" "}Ends at {formatRentalTime(data.temporaryLocation.active.expiresAt, "en-US", "second")}.
+                </p>
+                {!data.temporaryLocation.active.acknowledged && (
                   <button type="button" className="action-primary justify-self-start" disabled={busy}
-                    onClick={() => void setTemporaryLocation()}>Use current location for testing</button>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm">
-                    {data.temporaryLocation.active.bothAcknowledged
-                      ? "You both agreed. Each person can now check in here."
-                      : data.temporaryLocation.active.acknowledged
-                        ? "Waiting for the other person to agree before either of you checks in."
-                        : "Your partner chose a nearby test location. Agree to use it for this handoff, then both check in."}
-                    {" "}Ends at {formatRentalTime(data.temporaryLocation.active.expiresAt, "en-US", "second")}.
-                  </p>
-                  {!data.temporaryLocation.active.acknowledged && (
-                    <button type="button" className="action-primary justify-self-start" disabled={busy}
-                      onClick={() => void perform(async () => {
-                        await api("test-location", { action: "acknowledge", acknowledged: true, purpose: p,
-                          revision: data.temporaryLocation!.revision, generation: data.temporaryLocation!.active!.generation });
-                      })}>Agree to this test location</button>
-                  )}
-                  <button type="button" className="justify-self-start text-sm underline underline-offset-4" disabled={busy}
                     onClick={() => void perform(async () => {
-                      await api("test-location", { action: "revoke", purpose: p,
+                      await api("test-location", { action: "acknowledge", acknowledged: true, purpose: p,
                         revision: data.temporaryLocation!.revision, generation: data.temporaryLocation!.active!.generation });
-                    })}>Clear test location</button>
-                </>
-              )}
-            </section>
-          ) : active && data.temporaryLocation?.allowed && (
+                    })}>Agree to this test location</button>
+                )}
+                <button type="button" className="justify-self-start text-sm underline underline-offset-4" disabled={busy}
+                  onClick={() => void perform(async () => {
+                    await api("test-location", { action: "revoke", purpose: p,
+                      revision: data.temporaryLocation!.revision, generation: data.temporaryLocation!.active!.generation });
+                  })}>Clear test location</button>
+              </>
+            )}
+          </section>
+        )}
+        {data.enabled && active && (
+          <div className="meetup-actions">
+            <button
+              className="action-primary disabled:opacity-50"
+              disabled={busy || Boolean(data.temporaryLocation?.active && !data.temporaryLocation.active.bothAcknowledged)}
+              onClick={() => void arrive()}
+            >
+              I&apos;ve Arrived
+            </button>
+            {!data.temporaryLocation?.active && (
+              <button
+                className="text-start underline underline-offset-4 disabled:opacity-50"
+                disabled={busy}
+                onClick={() =>
+                  void perform(async () => {
+                    await submitArrival({
+                      mode: "unavailable",
+                      reason: "UNAVAILABLE",
+                    });
+                  })
+                }
+              >
+                Location unavailable — record this honestly
+              </button>
+            )}
+          </div>
+        )}
+        {!data.enabled && (
+          <>
+            <p>
+              Opting in makes arrival checks and separate receipt verification
+              mandatory for this booking. Existing bookings are not enrolled
+              automatically.
+            </p>
+            <button
+              className={button}
+              disabled={busy}
+              onClick={() =>
+                void perform(async () => {
+                  await api("enroll", {});
+                  router.refresh();
+                })
+              }
+            >
+              Enable isolated meetup preview
+            </button>
+          </>
+        )}
+      </div>
+
+      {data.enabled && (
+        <>
+          {active && !data.temporaryLocation?.revision && data.temporaryLocation?.allowed && (
             <details className="disclosure">
               <summary>Development location options</summary>
               <fieldset className="space-y-2 rounded border border-amber-500 p-3">
@@ -765,112 +824,78 @@ export function MeetupVerification({
               </fieldset>
             </details>
           )}
-          {data.checks &&
-            [data.checks.owner, data.checks.borrower].map((c, n) => (
-              <p
-                key={n}
-                data-motion={c?.outcome === "VERIFIED" && !c.retired && Date.parse(c.expiresAt) > clock
-                  ? "confirm" : undefined}
-              >
-                {n === 0 ? "Owner" : "Borrower"}:{" "}
-                {c?.retired ? "Previous test location ended. Check in again." : c
-                  ? `${c.outcome === "TEST_LOCATION" ? "TEST_LOCATION — simulated meetup, not real station arrival" : c.outcome === "VERIFIED" ? "Location verified" : c.outcome === "INACCURATE" ? "Location inaccurate" : c.outcome === "OUTSIDE" ? "Location outside accepted area" : "Location unavailable"} · ${Date.parse(c.expiresAt) <= clock ? "check-in validity elapsed; an existing valid scan keeps its separate confirmation window" : `valid until ${formatRentalTime(c.expiresAt, "en-US", "second")}`}`
-                  : "Not checked in"}
-              </p>
-            ))}
           {active && (
             <>
-              <button
-                className={button}
-                disabled={busy || Boolean(data.temporaryLocation?.active && !data.temporaryLocation.active.bothAcknowledged)}
-                onClick={() => void arrive()}
-              >
-                I&apos;ve Arrived
-              </button>
-              {!data.temporaryLocation?.active && <>
-              <button
-                className={button}
-                disabled={busy}
-                onClick={() =>
-                  void perform(async () => {
-                    await submitArrival({
-                      mode: "unavailable",
-                      reason: "UNAVAILABLE",
-                    });
-                  })
-                }
-              >
-                Location unavailable — record this honestly
-              </button>
-              <details
-                className="disclosure"
-                open={Boolean(
-                  data.checks?.owner &&
-                    data.checks?.borrower &&
-                    [
-                      data.checks.owner.outcome,
-                      data.checks.borrower.outcome,
-                    ].some((outcome) =>
-                      ["UNAVAILABLE", "INACCURATE"].includes(outcome),
-                    ),
-                )}
-              >
-                <summary>Reduced-assurance options</summary>
-                <fieldset className="space-y-2 rounded border p-3">
-                  <legend>
-                    Reduced-assurance fallback · location NOT verified
-                  </legend>
-                  <p>
-                    Available only after both participants have fresh checks and
-                    at least one location is unavailable/inaccurate. Both must
-                    acknowledge independently; an outside-area result needs a
-                    new check or assistance.
-                  </p>
-                  <label className="block">
-                    Fallback reason
-                    <textarea
-                      className="block w-full rounded border p-2"
-                      maxLength={500}
-                      value={reason}
-                      onChange={(e) => setReason(e.target.value)}
-                    />
-                  </label>
-                  <label className="flex gap-2">
-                    <input
-                      type="checkbox"
-                      checked={fallbackAck}
-                      onChange={(e) => setFallbackAck(e.target.checked)}
-                    />
-                    I acknowledge that location is not verified and want to
-                    proceed at reduced assurance.
-                  </label>
-                  <button
-                    className={button}
-                    disabled={busy || !fallbackAck || reason.trim().length < 5}
-                    onClick={() =>
-                      void perform(async () => {
-                        await api("fallback", {
-                          purpose: p,
-                          reason,
-                          acknowledged: true,
-                        });
-                        setFeedback(
-                          "Your reduced-assurance acknowledgement is recorded. Both participants must acknowledge.",
-                        );
-                      })
-                    }
-                  >
-                    Record my reduced-assurance acknowledgement
-                  </button>
-                  <p>
-                    Owner acknowledgement:{" "}
-                    {data.fallback?.ownerAckAt ? "recorded" : "pending"};
-                    Borrower acknowledgement:{" "}
-                    {data.fallback?.borrowerAckAt ? "recorded" : "pending"}.
-                  </p>
-                </fieldset>
-              </details>
-              </>}
+              {!data.temporaryLocation?.active && (
+                <details
+                  className="disclosure"
+                  open={Boolean(
+                    data.checks?.owner &&
+                      data.checks?.borrower &&
+                      [
+                        data.checks.owner.outcome,
+                        data.checks.borrower.outcome,
+                      ].some((outcome) =>
+                        ["UNAVAILABLE", "INACCURATE"].includes(outcome),
+                      ),
+                  )}
+                >
+                  <summary>Reduced-assurance options</summary>
+                  <fieldset className="space-y-2 rounded border p-3">
+                    <legend>
+                      Reduced-assurance fallback · location NOT verified
+                    </legend>
+                    <p>
+                      Available only after both participants have fresh checks and
+                      at least one location is unavailable/inaccurate. Both must
+                      acknowledge independently; an outside-area result needs a
+                      new check or assistance.
+                    </p>
+                    <label className="block">
+                      Fallback reason
+                      <textarea
+                        className="block w-full rounded border p-2"
+                        maxLength={500}
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                      />
+                    </label>
+                    <label className="flex gap-2">
+                      <input
+                        type="checkbox"
+                        checked={fallbackAck}
+                        onChange={(e) => setFallbackAck(e.target.checked)}
+                      />
+                      I acknowledge that location is not verified and want to
+                      proceed at reduced assurance.
+                    </label>
+                    <button
+                      className={button}
+                      disabled={busy || !fallbackAck || reason.trim().length < 5}
+                      onClick={() =>
+                        void perform(async () => {
+                          await api("fallback", {
+                            purpose: p,
+                            reason,
+                            acknowledged: true,
+                          });
+                          setFeedback(
+                            "Your reduced-assurance acknowledgement is recorded. Both participants must acknowledge.",
+                          );
+                        })
+                      }
+                    >
+                      Record my reduced-assurance acknowledgement
+                    </button>
+                    <p>
+                      Owner acknowledgement:{" "}
+                      {data.fallback?.ownerAckAt ? "recorded" : "pending"};
+                      Borrower acknowledgement:{" "}
+                      {data.fallback?.borrowerAckAt ? "recorded" : "pending"}.
+                    </p>
+                  </fieldset>
+                </details>
+              )}
               <details
                 className="disclosure"
                 open={Boolean(

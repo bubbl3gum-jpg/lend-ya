@@ -4,7 +4,7 @@ import { duration as readDuration } from "./timing";
 // container, canvas, camera, private attachment or an authenticated form.
 type Photo = {
   src: string;
-  rect: DOMRect;
+  area: ReturnType<typeof paintedArea>;
   kind: string;
   path: string;
   time: number;
@@ -16,12 +16,30 @@ function visible(image: HTMLImageElement) {
     rect.bottom > 0 && rect.top < innerHeight && rect.left < innerWidth && rect.right > 0;
 }
 
+// Contained covers may have empty space on either side. Match the painted
+// bitmap at both ends, including the off-centre crop on narrow screens.
+function paintedArea(image: HTMLImageElement) {
+  const box = image.getBoundingClientRect();
+  const style = getComputedStyle(image);
+  if (style.objectFit !== "contain") {
+    const [position] = style.objectPosition.split(" ");
+    return { box, anchor: position.endsWith("%") ? parseFloat(position) / 100 : 0.5 };
+  }
+  const fit = Math.min(box.width / image.naturalWidth, box.height / image.naturalHeight);
+  const width = image.naturalWidth * fit;
+  const height = image.naturalHeight * fit;
+  return {
+    box: new DOMRect(box.left + (box.width - width) / 2, box.top + (box.height - height) / 2, width, height),
+    anchor: 0.5,
+  };
+}
+
 export function photoAt(link: Element | null, path: string): Photo | undefined {
   const image = link?.querySelector<HTMLImageElement>("img[data-listing-cover]");
   if (!image || !visible(image)) return;
   const url = new URL(image.currentSrc);
   if (url.origin !== location.origin || !/^\/(api\/listing-media|heritage)\//.test(url.pathname)) return;
-  return { src: image.currentSrc, rect: image.getBoundingClientRect(),
+  return { src: image.currentSrc, area: paintedArea(image),
     kind: image.dataset.listingCover!, path, time: performance.now() };
 }
 
@@ -43,24 +61,25 @@ export async function flyPhoto(photo: Photo, returningTo: string, signal: AbortS
   }
   if (signal.aborted || !dest.isConnected || dest.currentSrc !== photo.src ||
       performance.now() - photo.time > 1600 || !visible(dest)) return;
-  const end = dest.getBoundingClientRect();
+  const end = paintedArea(dest);
   const ratio = dest.naturalWidth / dest.naturalHeight;
-  const width = Math.max(end.width, end.height * ratio);
+  const width = Math.max(end.box.width, end.box.height * ratio);
   const height = width / ratio;
-  function frame(box: DOMRect) {
+  function frame({ box, anchor }: Photo["area"]) {
     const scale = Math.max(box.width / width, box.height / height);
-    const x = (width * scale - box.width) / 2;
+    const crop = width * scale - box.width;
+    const x = crop * anchor;
     const y = (height * scale - box.height) / 2;
     return {
       transform: "translate(" + (box.left - x) + "px," + (box.top - y) + "px) scale(" + scale + ")",
-      clipPath: "inset(" + y / scale + "px " + x / scale + "px round " + 16 / scale + "px)",
+      clipPath: `inset(${y / scale}px ${(crop - x) / scale}px ${y / scale}px ${x / scale}px round ${16 / scale}px)`,
     };
   }
   Object.assign(image.style, { width: width + "px", height: height + "px" });
   document.body.append(image);
   const style = getComputedStyle(image);
   const duration = readDuration(style, "--motion-photo");
-  const movement = image.animate([frame(photo.rect), frame(end)], {
+  const movement = image.animate([frame(photo.area), frame(end)], {
     duration, easing: style.getPropertyValue("--ease-transition").trim(),
   });
   image.animate([{ opacity: 1, offset: 0.68 }, { opacity: 0 }], { duration });

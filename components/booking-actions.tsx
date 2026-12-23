@@ -117,8 +117,7 @@ export function BookingActions({
       setBusy(false);
     }
   }
-  const buttonClass =
-    "rounded-xl border border-line px-4 py-2 text-sm disabled:opacity-50";
+  const buttonClass = "action-secondary justify-center text-sm disabled:opacity-50";
   return (
     <div
       className="space-y-4"
@@ -245,7 +244,7 @@ export function BookingActions({
           <button
             disabled={busy}
             onClick={() => send("inspect")}
-            className={buttonClass}
+            className="action-primary"
           >
             Begin return inspection
           </button>
@@ -282,7 +281,7 @@ export function BookingActions({
               data-motion="enter"
               id="booking-dispute"
               tabIndex={-1}
-              className="space-y-3 rounded-xl border border-rose-200 p-4"
+              className="space-y-3 rounded-2xl border border-line p-4"
               onSubmit={async (event) => {
                 event.preventDefault();
                 if (
@@ -317,16 +316,18 @@ export function BookingActions({
                   className="rounded-xl border p-2"
                 />
               </label>
-              <button disabled={busy} className={buttonClass}>
-                Submit dispute
-              </button>
-              <button
-                type="button"
-                onClick={() => setDisputeOpen(false)}
-                className={buttonClass}
-              >
-                Close form
-              </button>
+              <div className="flex flex-wrap gap-3">
+                <button disabled={busy} className={buttonClass}>
+                  Submit dispute
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDisputeOpen(false)}
+                  className={buttonClass}
+                >
+                  Close form
+                </button>
+              </div>
             </form>
           ) : (
             <button

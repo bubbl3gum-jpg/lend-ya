@@ -1,0 +1,11 @@
+/* A legacy localStorage preference can arrive before React without a cookie.
+   The root already renders dark. Bridge light until the corresponding choice
+   is applied in the root layout effect. */
+html:has(#hustlen-legacy-appearance[content="light"]) { color-scheme: light; }
+html:has(#hustlen-legacy-appearance[content="light"]) .header-sun { display: inline; }
+html:has(#hustlen-legacy-appearance[content="light"]) .header-moon { display: none; }
+@media (prefers-color-scheme: light) {
+  html:has(#hustlen-legacy-appearance[content="system"]) { color-scheme: light; }
+  html:has(#hustlen-legacy-appearance[content="system"]) .header-sun { display: inline; }
+  html:has(#hustlen-legacy-appearance[content="system"]) .header-moon { display: none; }
+}

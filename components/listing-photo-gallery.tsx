@@ -20,7 +20,7 @@ export function ListingPhotoGallery({
 
   if (!photos.length) {
     return (
-      <div className="flex aspect-[4/3] items-center justify-center rounded-xl bg-wash text-sm text-muted">
+      <div className="listing-cover flex items-center justify-center bg-wash text-sm text-muted">
         {t("listing.noPhoto")}
       </div>
     );
@@ -39,7 +39,7 @@ export function ListingPhotoGallery({
               total: photos.length,
               title,
             })}
-            className={`relative cursor-zoom-in overflow-hidden bg-wash focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)] ${index === 0 ? "col-span-4 aspect-[4/3] rounded-xl" : "aspect-square rounded-lg"}`}
+            className={`relative cursor-zoom-in overflow-hidden bg-wash focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)] ${index === 0 ? "listing-cover col-span-4" : "aspect-square rounded-xl"}`}
             onClick={(event) => {
               opener.current = event.currentTarget;
               setSelected(index);
@@ -52,12 +52,19 @@ export function ListingPhotoGallery({
                 src={photo.url}
                 alt={title}
                 fill
-                sizes="(max-width: 1024px) 100vw, 60vw"
-                className="object-cover"
+                sizes="(max-width: 760px) 100vw, 56vw"
+                className="object-contain"
                 priority
               />
             ) : (
               <AdditionalPhoto src={photo.url} title={title} />
+            )}
+            {index === 0 && (
+              <span className="listing-expand" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                  <path d="M1 6V1h5m4 0h5v5m0 4v5h-5m-4 0H1v-5" stroke="currentColor" />
+                </svg>
+              </span>
             )}
           </button>
         ))}
@@ -97,7 +104,7 @@ export function ListingPhotoGallery({
           </button>
         </div>
         {enlarged && (
-          <div key={enlarged.id} data-motion="replace" className="relative h-[76dvh]">
+          <div key={enlarged.id} data-motion="replace" className="relative h-[76dvh] max-h-[calc(100dvh-7rem)]">
             <Image
               src={enlarged.url}
               alt={title}

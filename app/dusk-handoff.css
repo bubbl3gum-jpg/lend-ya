@@ -1,0 +1,198 @@
+/* Keep the handoff in focus, with the agreement alongside on wide screens. */
+.rental-sheet > .frame {
+  padding-block-start: 0.5rem;
+}
+.rental-references {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  min-height: 44px;
+  margin-bottom: 0.35rem;
+}
+.rental-references > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.rental-references > p:last-child {
+  margin-inline-start: auto;
+}
+.rental-sheet .page-title {
+  font: normal clamp(2rem, 3.8vw, 3.35rem) / 1.1 var(--font-display, var(--display));
+}
+.rental-sheet .task-progress {
+  margin-block: 1.4rem clamp(1.6rem, 3vw, 2.6rem);
+}
+.rental-sheet .context-grid {
+  gap: clamp(2rem, 5vw, 5rem);
+}
+.rental-sheet :is(.task-panel, .context-panel) {
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.rental-sheet .task-panel > .section-title {
+  font: normal clamp(1.85rem, 3.25vw, 3rem) / 1.12 var(--font-display, var(--display));
+}
+.rental-sheet [data-custody-phase] {
+  color: var(--muted-ink);
+}
+.rental-sheet .section-title + [data-custody-phase] {
+  margin-top: -0.55rem;
+}
+.rental-sheet .context-panel {
+  padding-block-start: 1.5rem;
+  border-block-start: 1px solid var(--rule);
+  font-size: 0.9375rem;
+}
+.rental-sheet .context-panel > .section-title {
+  font: normal clamp(1.55rem, 2.2vw, 2rem) / 1.15 var(--font-display, var(--display));
+}
+.rental-sheet .context-panel > a {
+  justify-self: start;
+}
+.rental-sheet .booking-facts {
+  gap: 0;
+}
+.rental-fact-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 1.5rem;
+}
+.rental-sheet .rental-fact-group > div {
+  padding-block: 0.85rem;
+  border-top: 1px solid var(--rule);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.rental-fact-wide {
+  grid-column: 1 / -1;
+}
+.rental-fact-group :is(.font-medium, .text-xs) {
+  color: var(--muted-ink);
+  font-size: 0.8125rem;
+  margin-bottom: 0.25rem;
+}
+@media (min-width: 761px) {
+  .rental-sheet .context-panel {
+    padding: 0 0 0 clamp(1.2rem, 2.7vw, 2.75rem);
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--rule);
+  }
+}
+
+/* Only the arrival task is raised. Leave receipt, QR and camera surfaces native. */
+.rental-sheet .meetup-journey {
+  border: 0;
+  background: none;
+  overflow-wrap: anywhere;
+}
+.meetup-arrival {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.15rem;
+  padding: clamp(1rem, 2vw, 1.75rem);
+  margin-bottom: 0.75rem;
+  border-radius: 1rem;
+  background: var(--sheet);
+  font-size: 0.9375rem;
+}
+.meetup-heading,
+.meetup-station,
+.meetup-checks,
+.meetup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+}
+.meetup-heading {
+  justify-content: space-between;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--rule);
+}
+.meetup-heading h2 {
+  font-size: 1.05rem;
+}
+.meetup-station {
+  gap: 0.5rem;
+  flex-wrap: nowrap;
+  color: var(--muted-ink);
+}
+.meetup-station svg {
+  flex: none;
+  color: var(--ink);
+}
+.meetup-checks {
+  align-items: start;
+}
+.meetup-checks > p {
+  flex: 2.5 1 13rem;
+}
+.meetup-checks > p.text-muted {
+  flex: 1 1 8rem;
+}
+.meetup-checks > p > span {
+  margin-bottom: 0.25rem;
+}
+.meetup-actions .action-primary {
+  padding-inline: 1.45rem;
+}
+.meetup-journey > .disclosure {
+  border-top: 0;
+  border-bottom: 1px solid var(--rule);
+  padding-block: 0;
+}
+.meetup-journey > .disclosure[open] {
+  padding-bottom: 1rem;
+}
+.meetup-journey > .disclosure > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 3.25rem;
+  color: var(--ink);
+  font-weight: 500;
+  font-size: 0.9375rem;
+  list-style: none;
+}
+.meetup-journey > .disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.meetup-journey > .disclosure > summary::after {
+  content: "";
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-end: 0.35rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.meetup-journey > .disclosure[open] > summary::after {
+  transform: rotate(225deg);
+}
+.meetup-journey > :is([role], button, p) {
+  margin-top: 1rem;
+}
+.meetup-journey > [role="alert"] {
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-control);
+  color: var(--danger-fg);
+  background: var(--danger-bg);
+}
+.rental-actions .action-secondary,
+.rental-actions form > button.bg-action {
+  min-height: 44px;
+}
+.rental-actions form > button.bg-action {
+  background-color: var(--accent);
+  color: var(--on-accent);
+  border-radius: 999px;
+  font-weight: 600;
+}

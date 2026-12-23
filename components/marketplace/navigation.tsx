@@ -4,7 +4,6 @@ import { InstallEntry } from "./install-entry";
 import { useLocale } from "@/components/i18n/locale";
 import { usePathname } from "next/navigation";
 import { marketplaceLinks } from "@/lib/marketplace/navigation";
-import { HeaderPreferences } from "@/components/heritage/experience";
 import { HeritageAccountMenu } from "@/components/heritage/account-menu";
 import { MessagesLink } from "@/components/chat/messages-link";
 
@@ -72,12 +71,9 @@ export function MarketplaceHeaderFrame({
           aria-label={t("nav.homeName")}
         >
 
-          <span>
-            Hustlen’
-          </span>
+          <span>Hustlen<span className="brand-mark">’</span></span>
         </Link>
         {children}
-        <HeaderPreferences />
       </nav>
       {suspended ? (
         <p

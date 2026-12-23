@@ -7,7 +7,7 @@
   color: var(--ink);
   background: var(--sheet);
   border: 1px solid var(--rule);
-  border-radius: 1.2rem;
+  border-radius: 1rem;
   overflow: hidden;
 }
 
@@ -92,7 +92,8 @@
 }
 
 .empty h2 {
-  font: 1.6rem/1.15 var(--display);
+  font: 1.55rem/1.15 var(--display);
+  letter-spacing: -.025em;
   color: var(--ink);
 }
 
@@ -267,9 +268,9 @@
 }
 
 .thread, .swatch {
-  --chat-sent: light-dark(#d7edcf, #28543f);
+  --chat-sent: light-dark(#dcebd8, #254f3c);
   --chat-received: var(--sheet);
-  --chat-paper: color-mix(in srgb, var(--paper) 72%, var(--wash));
+  --chat-paper: color-mix(in srgb, var(--paper) 82%, var(--wash));
 }
 
 .thread[data-palette="pastel"], .swatch[data-palette="pastel"] {

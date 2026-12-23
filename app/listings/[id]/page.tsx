@@ -132,57 +132,47 @@ export default async function ListingDetailPage({
     chatAvailable(listing.owner.id);
   const canEdit =
     isOwner && currentUser.accountStatus === "ACTIVE" && !listing.adminRestricted;
+
   const listingDetails = (
     <>
-      <p className="mt-5 whitespace-pre-line text-ink">
+      <p className="listing-description whitespace-pre-line">
         {listing.description}
       </p>
-
-      <dl className="mt-6 grid gap-x-8 gap-y-4 border-y border-line py-5 text-sm sm:grid-cols-2">
-        <div>
-          <dt className="font-medium text-ink">
-            <T id="listing.condition" />
-          </dt>
-          <dd className="mt-1 text-muted">{listing.condition}</dd>
-        </div>
-        {deposit?.gt(0) ? (
+      <div className="listing-specs">
+        <dl>
           <div>
-            <dt className="font-medium text-ink">
-              <T id="listing.deposit" />
-            </dt>
-            <dd className="mt-1 text-muted">
-              {price(deposit.toString())}
-              {listing.deposit && deposit.lt(listing.deposit) && (
-                <span className="ml-2 font-medium text-brand">
-                  <T id="listing.trustDeposit" values={{ percent: DEPOSIT_DISCOUNT_PERCENT }} />
-                </span>
-              )}
-            </dd>
+            <dt><T id="listing.condition" /></dt>
+            <dd>{listing.condition}</dd>
           </div>
-        ) : null}
-        {categoryDetails.map(([key, value]) => (
-          <div key={key}>
-            <dt className="font-medium capitalize text-ink">
-              <DetailLabel value={key} />
-            </dt>
-            <dd className="mt-1 text-muted">{value}</dd>
-          </div>
-        ))}
-      </dl>
-
-      <section className="mt-6" aria-labelledby="pickup-stations-title">
-        <h2
-          id="pickup-stations-title"
-          className="text-base font-semibold text-ink"
-        >
-          <T id="listing.stations" />
-        </h2>
-        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
-          {listing.supportedStations.map(({ station }) => (
-            <li key={station.id}>{station.name}</li>
+          {deposit?.gt(0) ? (
+            <div>
+              <dt><T id="listing.deposit" /></dt>
+              <dd>
+                {price(deposit.toString())}
+                {listing.deposit && deposit.lt(listing.deposit) && (
+                  <span className="ml-2 font-medium text-brand">
+                    <T id="listing.trustDeposit" values={{ percent: DEPOSIT_DISCOUNT_PERCENT }} />
+                  </span>
+                )}
+              </dd>
+            </div>
+          ) : null}
+          {categoryDetails.map(([key, value]) => (
+            <div key={key}>
+              <dt className="capitalize"><DetailLabel value={key} /></dt>
+              <dd>{value}</dd>
+            </div>
           ))}
-        </ul>
-      </section>
+        </dl>
+        <section aria-labelledby="pickup-stations-title">
+          <h2 id="pickup-stations-title"><T id="listing.stations" /></h2>
+          <ul>
+            {listing.supportedStations.map(({ station }) => (
+              <li key={station.id}>{station.name}</li>
+            ))}
+          </ul>
+        </section>
+      </div>
     </>
   );
 
@@ -193,177 +183,151 @@ export default async function ListingDetailPage({
     >
       <DiscoveryRegion className="heritage-browse heritage-detail">
         <SiteHeader catalogue />
-        <div className="frame">
-          <div className="mb-6">
-            <Link
-              href="/listings"
-              className="text-sm font-medium text-muted"
-            >
-              <T id="listing.back" />
-            </Link>
+        <div className="frame listing-layout">
+          <div className="listing-return">
+            <Link href="/listings"><T id="listing.back" /></Link>
           </div>
-
-          <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase text-brand">
-                <CategoryLabel value={listing.category} />
-              </p>
-              <h1 className="page-title mt-1">{listing.title}</h1>
+          <div className="listing-headline">
+            <div className="listing-meta">
+              <p className="kicker"><CategoryLabel value={listing.category} /></p>
+              <ListingStatusBadge status={availability} />
             </div>
-            <ListingStatusBadge status={availability} />
+            <h1 className="page-title">{listing.title}</h1>
           </div>
-          <p className="mt-3 text-2xl font-semibold text-ink">
+          <p className="listing-price">
             {price(listing.price.toString())}{" "}
             <span className="text-sm font-normal text-muted">
               <T id="listing.day" />
             </span>
           </p>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-y border-line py-3">
-            <div className="min-w-0">
-              <p className="flex items-center gap-3">
+          <div className="listing-contact">
+            <div className="listing-owner">
+              <p className="flex min-w-0 items-center gap-3">
                 <span className="text-sm text-muted">
                   <T id="listing.owner" />
                 </span>
                 <Link
                   href={`/profile/${listing.owner.id}?role=owner`}
                   aria-describedby="listing-owner-stats"
-                  className="inline-flex min-h-11 min-w-0 items-center font-semibold text-brand underline underline-offset-4 hover:text-ink"
+                  className="inline-flex min-h-11 min-w-0 items-center font-semibold underline underline-offset-4 hover:text-brand"
                 >
                   <bdi className="wrap-anywhere">{listing.owner.name}</bdi>
                 </Link>
               </p>
-              <div
-                id="listing-owner-stats"
-                className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted"
-              >
-                <span>
-                  {ownerScore === null ? (
-                    <T id="listing.scorePending" />
-                  ) : (
-                    <T id="listing.trustScore" values={{ score: ownerScore }} />
-                  )}
-                </span>
-                <span>
-                  {ownerReviews.rating === null ? (
-                    <T id="listing.noReviews" />
-                  ) : (
-                    <T
-                      id="listing.ownerReviews"
-                      values={{ count: ownerReviews.count, rating: ownerReviews.rating.toFixed(1) }}
-                    />
-                  )}
-                </span>
-              </div>
-            </div>
-            {!isOwner && (
-              <div className="flex min-w-0 max-w-full flex-wrap items-start gap-3">
-                {canChat && (
-                  <div className="min-w-0">
-                    <div lang="en">
-                      <StartConversation listingId={listing.id} userId={currentUser.id} />
-                    </div>
-                    <p className="text-xs text-muted">
-                      <T id="listing.chatHint" />
-                    </p>
-                  </div>
-                )}
+              {!isOwner && (
                 <ListingReportButton listingId={listing.id} variant="detail" />
+              )}
+            </div>
+            <div
+              id="listing-owner-stats"
+              className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted"
+            >
+              <span>
+                {ownerScore === null ? (
+                  <T id="listing.scorePending" />
+                ) : (
+                  <T id="listing.trustScore" values={{ score: ownerScore }} />
+                )}
+              </span>
+              <span>
+                {ownerReviews.rating === null ? (
+                  <T id="listing.noReviews" />
+                ) : (
+                  <T
+                    id="listing.ownerReviews"
+                    values={{ count: ownerReviews.count, rating: ownerReviews.rating.toFixed(1) }}
+                  />
+                )}
+              </span>
+            </div>
+            {canChat && (
+              <div className="listing-chat">
+                <div lang="en">
+                  <StartConversation listingId={listing.id} userId={currentUser.id} />
+                </div>
+                <p className="text-xs text-muted"><T id="listing.chatHint" /></p>
+              </div>
+            )}
+            {canEdit && (
+              <Link className="action-primary mt-4" href={`/listings/${id}/edit`}>
+                <T id="editor.edit" />
+              </Link>
+            )}
+            {!isOwner && (
+              <div className="mt-4 min-[761px]:hidden">
+                <a href="#rental-options" className="action-primary w-full gap-3">
+                  <T id="listing.options" />
+                  <svg width="14" height="8" viewBox="0 0 14 8" fill="none" aria-hidden="true">
+                    <path d="m1 1 6 6 6-6" stroke="currentColor" strokeWidth="1.5" />
+                  </svg>
+                </a>
               </div>
             )}
           </div>
-          {canEdit && (
-            <Link className="action-primary mt-4" href={`/listings/${id}/edit`}>
-              <T id="editor.edit" />
-            </Link>
-          )}
-          {!isOwner && (
-            <div className="my-4 min-[761px]:hidden">
-              <a href="#rental-options" className="action-primary">
-                <T id="listing.options" />
-              </a>
-            </div>
-          )}
-          <div className="context-grid mt-5">
-            <article className="min-w-0">
-              <ListingPhotoGallery title={listing.title} photos={photos} />
-              {videos.map((video) => (
-                <ListingVideoPlayer key={video.id} src={video.url} />
-              ))}
+          <article className="listing-media">
+            <ListingPhotoGallery title={listing.title} photos={photos} />
+            {videos.map((video) => (
+              <ListingVideoPlayer key={video.id} src={video.url} />
+            ))}
 
-              {!isOwner && listingDetails}
-            </article>
+            {listingDetails}
+          </article>
 
-            <div id="rental-options" className="context-panel">
-              {isOwner ? (
-                <>
-                  {!canEdit && (
-                    <p role="alert" className="rounded-xl bg-caution-surface p-4">
-                      <T id="editor.editRestricted" />
-                    </p>
-                  )}
-                  {isFlagged && (
-                    <p className="rounded-xl bg-danger-surface p-4 text-danger">
-                      <T id="listing.paused" />
-                    </p>
-                  )}
-                  {listingDetails}
-                </>
-              ) : currentUser &&
-              currentUser.accountStatus === "ACTIVE" &&
-              photos.length > 0 &&
-              !listing.adminRestricted &&
-              !isFlagged &&
-              listing.status === "ACTIVE" ? (
+          <div id="rental-options" className="listing-options">
+            {isOwner ? (
+              <>
+                {!canEdit && (
+                  <p role="alert" className="rounded-xl bg-caution-surface p-4">
+                    <T id="editor.editRestricted" />
+                  </p>
+                )}
+                {isFlagged && (
+                  <p className="rounded-xl bg-danger-surface p-4 text-danger">
+                    <T id="listing.paused" />
+                  </p>
+                )}
+              </>
+            ) : currentUser &&
+            currentUser.accountStatus === "ACTIVE" &&
+            photos.length > 0 &&
+            !listing.adminRestricted &&
+            !isFlagged &&
+            listing.status === "ACTIVE" ? (
+              <div>
+                <p className="mb-3 text-sm text-muted">
+                  <T id="journey.transactionEnglish" />
+                </p>
+                <div lang="en">
+                  <BookingForm
+                    walletBilling={walletBilling}
+                    policy={resolveBookingPolicy(process.env)}
+                    documentationPilot={agreementEnabled()}
+                    listing={{
+                      id: listing.id,
+                      title: listing.title,
+                      supportedStations: listing.supportedStations,
+                    }}
+                  />
+                </div>
+              </div>
+            ) : isFlagged ? (
+              <div className="rounded-xl border border-rose-200 bg-danger-surface p-5 text-sm text-danger">
+                <T id="listing.paused" />
+              </div>
+            ) : currentUser ? (
+              <div className="rounded-xl border border-line bg-surface p-5 text-sm text-muted">
+                <T id="listing.restricted" />
+              </div>
+            ) : (
+              <div className="listing-login">
+                <h2><T id="listing.login" /></h2>
+                <p><T id="listing.loginNote" /></p>
                 <div>
-                  <p className="mb-3 text-sm">
-                    <T id="journey.transactionEnglish" />
-                  </p>
-                  <div lang="en">
-                    <BookingForm
-                      walletBilling={walletBilling}
-                      policy={resolveBookingPolicy(process.env)}
-                      documentationPilot={agreementEnabled()}
-                      listing={{
-                        id: listing.id,
-                        title: listing.title,
-                        supportedStations: listing.supportedStations,
-                      }}
-                    />
-                  </div>
+                  <Link href="/login" className="action-primary"><T id="nav.login" /></Link>
+                  <Link href="/register" className="action-secondary"><T id="listing.register" /></Link>
                 </div>
-              ) : isFlagged ? (
-                <div className="rounded-xl border border-rose-200 bg-danger-surface p-5 text-sm text-danger">
-                  <T id="listing.paused" />
-                </div>
-              ) : currentUser ? (
-                <div className="rounded-xl border border-line bg-surface p-5 text-sm text-muted">
-                  <T id="listing.restricted" />
-                </div>
-              ) : (
-                <div className="rounded-2xl border border-line bg-surface p-6 shadow-sm">
-                  <h2 className="text-xl font-semibold text-ink">
-                    <T id="listing.login" />
-                  </h2>
-                  <p className="mt-2 text-sm text-muted">
-                    <T id="listing.loginNote" />
-                  </p>
-                  <div className="mt-4 space-y-3">
-                    <Link
-                      href="/login"
-                      className="block rounded-xl bg-action px-4 py-3 text-center font-medium text-white"
-                    >
-                      <T id="nav.login" />
-                    </Link>
-                    <Link
-                      href="/register"
-                      className="block rounded-xl border border-line px-4 py-3 text-center font-medium text-ink"
-                    >
-                      <T id="listing.register" />
-                    </Link>
-                  </div>
-                </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         </div>
       </DiscoveryRegion>

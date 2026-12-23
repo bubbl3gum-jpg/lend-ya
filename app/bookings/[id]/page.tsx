@@ -280,10 +280,10 @@ export default async function BookingPage({
     }
   })();
   return (
-    <main className="min-h-screen bg-canvas text-ink">
+    <main className="rental-sheet min-h-screen bg-canvas text-ink">
       <SiteHeader />
       <div className="frame">
-        <div className="mb-6">
+        <div className="rental-references">
           {inspectionEnabled() && (
             <p>
               <Link href="/dev/inspection">
@@ -294,16 +294,14 @@ export default async function BookingPage({
           <Link href="/dashboard" className="text-sm font-medium text-muted">
             ← Back to dashboard
           </Link>
+          <p className="text-xs uppercase tracking-[0.15em] text-muted">
+            Booking #{booking.id}
+          </p>
         </div>
 
         <div className="min-w-0 break-words">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <p className="text-xs uppercase tracking-[0.18em] text-brand">
-                Booking #{booking.id}
-              </p>
-              <h1 className="page-title mt-2">{booking.listing.title}</h1>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="page-title">{booking.listing.title}</h1>
             <span className="record-status" data-motion={booking.status === "COMPLETED" ? "confirm" : "replace"}>
               {booking.status}
             </span>
@@ -416,14 +414,14 @@ export default async function BookingPage({
                 </div>
               )}
               <div className="booking-facts">
-                <div className="space-y-4 text-sm text-muted">
-                  <div>
+                <div className="rental-fact-group text-sm">
+                  <div className="rental-fact-wide">
                     <p className="font-medium text-ink">Dates</p>
                     <p>
                       {formatRentalPeriod(booking.startAt, booking.endAt)}
                     </p>
                   </div>
-                  <div>
+                  <div className="rental-fact-wide">
                     <p className="font-medium text-ink">Meeting station</p>
                     <p>
                       {stationLabel(booking.meetingStation)}
@@ -452,7 +450,7 @@ export default async function BookingPage({
                   )}
                 </div>
 
-                <div className="space-y-4 text-sm text-muted">
+                <div className="rental-fact-group text-sm">
                   <div>
                     <p className="font-medium text-ink">Owner</p>
                     <Link
@@ -470,7 +468,7 @@ export default async function BookingPage({
                       </Link>
                     )}
                   </div>
-                  <div>
+                  <div className="rental-fact-wide">
                     <p className="font-medium text-ink">Notes</p>
                     <p>{booking.notes || "No notes provided."}</p>
                   </div>
@@ -489,7 +487,7 @@ export default async function BookingPage({
             className="mt-8 space-y-4 border-t border-line pt-6"
             id="condition-records"
           >
-            <h2 className="text-lg font-semibold">
+            <h2 className="section-title">
               Handoff and return condition records
             </h2>
             {!booking.handoff &&
@@ -621,7 +619,7 @@ export default async function BookingPage({
           </section>
           {booking.reviews.length ? (
             <section className="mt-6 space-y-3">
-              <h2 className="font-semibold">Verified rental reviews</h2>
+              <h2 className="section-title">Verified rental reviews</h2>
               {booking.reviews.map((review) => (
                 <div key={review.id} className="rounded-xl border p-4">
                   <p>

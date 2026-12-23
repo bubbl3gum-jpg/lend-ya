@@ -29,26 +29,26 @@ export default async function AdminLayout({
       >
         Skip to main content
       </a>
-      <aside className="bg-[#213b2d] p-5 text-white lg:fixed lg:inset-y-0 lg:left-0 lg:w-64 lg:overflow-y-auto">
-        <Link href="/admin" className="text-xl font-semibold">
+      <aside className="admin-rail p-5 lg:fixed lg:inset-y-0 lg:left-0 lg:w-64 lg:overflow-y-auto">
+        <Link href="/admin" className="font-serif text-2xl font-semibold tracking-tight">
           Hustlen’ Admin
         </Link>
-        <p className="mb-8 mt-2 text-xs text-[#c1cdc2]">Control Center</p>
+        <p className="mb-8 mt-2 text-xs text-muted">Control Center</p>
         <div className="hidden lg:block">
           {navigation}
         </div>
         <details className="lg:hidden">
-          <summary className="mb-3 cursor-pointer rounded-xl border border-slate-700 px-3 py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300">
+          <summary className="mb-3 cursor-pointer rounded-xl border border-line px-3 py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300">
             Admin navigation
           </summary>
           {navigation}
         </details>
-        <Link href="/" className="mt-6 block text-sm text-[#c1cdc2]">
+        <Link href="/" className="mt-6 block text-sm text-muted">
           Open marketplace
         </Link>
       </aside>
       <div className="min-w-0 lg:ml-64">
-        <header className="flex min-w-0 flex-wrap items-center justify-between gap-4 border-b bg-surface px-5 py-4 sm:px-8">
+        <header className="flex min-w-0 flex-wrap items-center justify-between gap-4 border-b border-line bg-surface px-5 py-4 sm:px-8">
           <AdminBreadcrumbs />
           <div className="flex min-w-0 flex-wrap items-center gap-3">
             <span className="max-w-full break-words text-sm">

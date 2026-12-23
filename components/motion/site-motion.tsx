@@ -4,10 +4,12 @@ import { usePathname, useServerInsertedHTML } from "next/navigation";
 import { useLayoutEffect, useRef } from "react";
 import { flyPhoto, photoAt } from "./listing-flight";
 import { duration } from "./timing";
+import { appearanceBeforePaint, watchAppearance } from "@/lib/heritage/appearance-client";
 
 // A tab-scoped marker before first paint avoids a flash of fully revealed
 // content on hydration. Storage denial, disabled JS and deep links fail open.
-const launch = `try {
+const launch = `${appearanceBeforePaint}
+try {
   const key = "hustlen:opened";
   const first = !sessionStorage.getItem(key);
   sessionStorage.setItem(key, "1");
@@ -49,6 +51,7 @@ function allowMotion() {
 // snapshots, saved DOM, scroll loop, router interception or delayed commits.
 export function SiteMotion({ nonce }: { nonce?: string }) {
   useServerInsertedHTML(opening(nonce));
+  useLayoutEffect(watchAppearance, []);
   const path = usePathname();
   const previous = useRef(path);
   const photo = useRef<ReturnType<typeof photoAt>>(undefined);

@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { T } from "@/components/i18n/locale";
 import { HeritageAccountMenu } from "@/components/heritage/account-menu";
-import { HeritageSurface } from "@/components/heritage/experience";
+import { HeaderPreferences, HeritageSurface } from "@/components/heritage/experience";
 import { MarketplaceNavigation } from "@/components/marketplace/navigation";
 import { readLocale } from "@/lib/i18n/server";
 import { MarketplaceHeaderFrame } from "@/components/marketplace/navigation";
@@ -33,6 +33,7 @@ export async function SiteHeader({
         <MarketplaceNavigation
           inboxUserId={currentUser && chatAvailable(currentUser.id) ? currentUser.id : null}
         />
+        <HeaderPreferences />
         {currentUser ? (
           <>
             <HeritageAccountMenu

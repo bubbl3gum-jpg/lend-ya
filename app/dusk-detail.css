@@ -1,0 +1,181 @@
+/* Keep the reading order on narrow screens, including the jump to rental options.
+   The gallery occupies the right column alongside the whole task on desktop. */
+.frame.listing-layout {
+  padding-top: clamp(.5rem, 1.4vw, 1.4rem);
+  overflow-wrap: anywhere;
+}
+.listing-layout > * { min-width: 0; }
+.listing-return a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  margin-bottom: clamp(.5rem, 1.4vw, 1.25rem);
+  font-size: .9rem;
+  color: var(--muted-ink);
+}
+.listing-return a:hover { color: var(--accent); text-decoration: underline; }
+.listing-meta,
+.listing-owner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+}
+.listing-meta .kicker { color: var(--accent); letter-spacing: .14em; }
+.listing-meta > span { padding: .45rem 1.1rem; }
+.listing-meta .text-brand { background: var(--wash); }
+.listing-meta .text-caution { background: var(--warning-bg); }
+.listing-meta .text-danger { background: var(--danger-bg); }
+.listing-headline .page-title {
+  margin-top: 1rem;
+  font-size: clamp(2.4rem, 4.4vw, 4.5rem);
+  line-height: 1.04;
+}
+/* Style a natural second line without splitting a user-supplied title. */
+.listing-headline .page-title:lang(en) { font-style: italic; }
+.listing-headline .page-title:lang(en)::first-line { font-style: normal; }
+.listing-headline .page-title:lang(zh) { letter-spacing: 0; line-height: 1.2; }
+.listing-price {
+  border-bottom: 1px solid var(--rule);
+  padding-block: 1.15rem 1.4rem;
+  font: 650 clamp(1.4rem, 2vw, 1.8rem)/1.25 var(--support);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.025em;
+}
+.listing-price span { letter-spacing: normal; }
+.listing-contact { margin-block: .6rem 1.8rem; }
+.listing-owner button[aria-expanded] {
+  padding-inline: .35rem 0;
+  border: 0;
+  color: var(--muted-ink);
+  background: transparent;
+  font-size: .9rem;
+}
+.listing-owner button[aria-expanded]:hover { color: var(--ink); text-decoration: underline; }
+.listing-owner > div:has(form, [role="status"]) { flex-basis: 100%; }
+.listing-owner form { margin-bottom: 1rem; }
+.listing-owner form :is(select, textarea) { font-size: 1rem; }
+.listing-owner form button { min-height: 44px; }
+.listing-chat {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  margin-top: 1rem;
+}
+.listing-chat p { flex: 1 1 10rem; }
+.listing-options { scroll-margin-top: 6rem; }
+
+/* The login task is an intentional pine surface in either theme. */
+.listing-login {
+  background: var(--sheet);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  padding: clamp(1.2rem, 2vw, 1.8rem);
+  border-radius: 1.1rem;
+}
+.listing-login h2,
+.rental-request .section-title {
+  font: normal clamp(1.7rem, 2.5vw, 2.3rem)/1.1 var(--display);
+  letter-spacing: -.035em;
+}
+.listing-login p {
+  max-width: 34ch;
+  margin-top: .65rem;
+  font-size: .95rem;
+  color: var(--muted-ink);
+}
+.listing-login > div {
+  margin-top: 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .8rem;
+}
+.listing-login .action-primary {
+  flex: 1 1 8rem;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.listing-login .action-secondary {
+  flex: 1 1 5rem;
+  background: transparent;
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 50%, transparent);
+  justify-content: center;
+  font-weight: 600;
+}
+.listing-login .action-secondary:hover { background: var(--wash); }
+
+.listing-cover {
+  width: 100%;
+  aspect-ratio: 5 / 4;
+  border-radius: 1rem;
+}
+.listing-expand {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: auto 1rem 1rem auto;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: 0 2px 10px #0002;
+  pointer-events: none;
+}
+.listing-description {
+  margin-block: clamp(1rem, 2vw, 1.8rem);
+  color: var(--muted-ink);
+  line-height: 1.65;
+}
+.listing-specs,
+.listing-specs dl,
+.listing-specs ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem clamp(1.5rem, 4vw, 3.5rem);
+}
+.listing-specs {
+  border-top: 1px solid var(--rule);
+  padding-top: 1.3rem;
+  font-size: .95rem;
+  font-weight: 600;
+}
+.listing-specs dt,
+.listing-specs h2 {
+  margin-bottom: .35rem;
+  color: var(--muted-ink);
+  font: normal .9rem/1.5 var(--support);
+}
+.listing-specs ul { gap: .25rem 1rem; }
+.rental-request { padding: clamp(1rem, 1.8vw, 1.6rem); }
+.rental-fields > label > :is(input, textarea) {
+  min-width: 0;
+  min-height: 44px;
+  background: var(--paper);
+  font-size: 1rem;
+}
+.rental-fields > label:has(textarea) { margin-bottom: .45rem; }
+.rental-fields textarea { display: block; resize: vertical; }
+
+@media (min-width: 761px) {
+  .listing-layout {
+    display: grid;
+    grid-template-columns: max(33.5%, min(21rem, 44%)) minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto 1fr;
+    column-gap: clamp(1.75rem, 4vw, 4.5rem);
+    align-items: start;
+  }
+  .listing-return { grid-column: 1 / -1; }
+  .listing-media { grid-column: 2; grid-row: 2 / -1; }
+  .listing-cover { aspect-ratio: 16 / 9; }
+  .listing-expand { display: none; }
+}
+@media (max-width: 760px) {
+  .listing-headline .page-title { font-size: clamp(2rem, 9.8vw, 2.75rem); }
+  .listing-price { padding-block: .9rem 1.1rem; }
+  .listing-contact { margin-bottom: 1.25rem; }
+  .listing-options:not(:empty) { margin-top: 1.5rem; }
+}

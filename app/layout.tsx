@@ -1,6 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import "./globals.css";
+import "./dusk-theme.css";
+import "./dusk-market.css";
+import "./dusk-detail.css";
+import "./dusk-handoff.css";
 import "./motion.css";
 import "./motion-rental.css";
 import "./motion-ops.css";

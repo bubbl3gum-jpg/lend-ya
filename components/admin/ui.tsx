@@ -26,7 +26,7 @@ export function AdminTitle({
 export function StatusBadge({ status }: { status: string }) {
   return (
     <span
-      className={`admin-status inline-block rounded-full px-2.5 py-1 text-xs font-medium ${["ACTIVE", "COMPLETED", "ADMIN"].includes(status) ? "bg-emerald-100 text-emerald-900" : ["DISPUTED", "CANCELLED", "INACTIVE", "SUSPENDED"].includes(status) ? "bg-rose-100 text-rose-900" : "bg-wash text-ink"}`}
+      className={`admin-status inline-block rounded-full px-2.5 py-1 text-xs font-medium ${["ACTIVE", "COMPLETED", "ADMIN"].includes(status) ? "bg-wash text-brand" : ["DISPUTED", "CANCELLED", "INACTIVE", "SUSPENDED"].includes(status) ? "bg-danger-surface text-danger" : "bg-wash text-ink"}`}
     >
       {status.replaceAll("_", " ")}
     </span>
@@ -84,7 +84,7 @@ export function AdminTable({
       aria-label={title}
       className="max-w-full overflow-x-auto rounded-2xl border border-line bg-surface"
     >
-      <table className="w-full whitespace-nowrap text-left text-sm">
+      <table className="w-full whitespace-nowrap text-left text-sm tabular-nums">
         <caption className="sr-only">{title}</caption>
         <thead className="bg-wash text-xs uppercase tracking-wide text-muted">
           <tr>
@@ -135,7 +135,7 @@ export function AdminRecordLink({
 }) {
   return (
     <Link
-      className="font-medium text-brand underline decoration-emerald-200 underline-offset-4"
+      className="font-medium text-brand underline decoration-current underline-offset-4"
       href={`/admin/${kind}/${id}`}
     >
       {children}
