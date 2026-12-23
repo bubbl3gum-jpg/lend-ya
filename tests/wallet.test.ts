@@ -6,9 +6,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { HandoffBadge, TrustHandoff } from "../components/trust-handoff";
-import { BookingReturnCase } from "../components/admin/trust-reviews";
+import { BookingReturnCase, TrustReviews } from "../components/admin/trust-reviews";
 import { ReturnCase } from "../components/return-case";
-import { noShowPoints, recoveryWindow, type MemberHandoff, type TrustRow } from "../lib/trust/policy";
+import { attendanceReviewAt, noShowPoints, recoveryWindow, type MemberHandoff, type TrustRow } from "../lib/trust/policy";
 import { trustDeposit } from "../lib/trust/deposit";
 import { parseGrant } from "../lib/wallet/input";
 import { formatCredits, rentalDuration } from "../lib/wallet/types";
@@ -136,4 +136,43 @@ test("return cases separate owner actions, private Admin follow-up and historica
   assert.match(admin, /Update owner/);
   assert.match(admin, /Open investigation/);
   assert.equal(render(createElement(BookingReturnCase, { row: { ...row, returnOutstanding: false } })), "");
+});
+
+test("investigation, statements and first decisions use separate server deadlines", () => {
+  const router = {
+    back() {}, forward() {}, push() {}, replace() {}, prefetch() {}, refresh() {}, bfcacheId: "test",
+  };
+  const render = (child: ReturnType<typeof createElement>) => renderToStaticMarkup(
+    createElement(AppRouterContext.Provider, { value: router }, child));
+  const dueAt = "2026-12-23T04:32:00.000Z";
+  const due = Date.parse(dueAt);
+  const at = (minutes: number) => new Date(due + minutes * 60_000).toISOString();
+  const member = (elapsed: number, reviewMinutes: number) => render(createElement(TrustHandoff, {
+    handoff: { stage: "RETURN", dueAt, asOf: at(elapsed), reviewMinutes, decision: null,
+      returnOutstanding: true, bookingId: 11, note: null },
+    returnOptions: { owner: true, dispute: null, chat: { newThread: true, action: "Open new chat" } },
+  }));
+  assert.equal(attendanceReviewAt("PICKUP", due, 1), Date.parse(at(1)));
+  assert.equal(attendanceReviewAt("RETURN", due, 5), Date.parse(at(5)));
+  assert.equal(attendanceReviewAt("RETURN", due, 30), Date.parse(at(1440)));
+  assert.match(member(0, 30), /Write your statement below/);
+  assert.match(member(29, 30), /start a private chat 30 minutes/);
+  assert.match(member(30, 30), /Open new chat/);
+  assert.match(member(1439, 30), /You can send a private statement/);
+  assert.match(member(1440, 30), /An Admin can now review attendance/);
+  assert.match(member(4, 5), /start a private chat 5 minutes/);
+  assert.doesNotMatch(member(4, 5), /24 hours/);
+  assert.match(member(5, 5), /An Admin can now review attendance/);
+  assert.match(member(5, 5), /Open new chat/);
+  const admin = (decisionReady: boolean, reviewMinutes: number) => render(createElement(TrustReviews, {
+    outstanding: [{ bookingId: 11, stage: "RETURN", dueAt, asOf: at(5), decision: null,
+      decisionReady, reviewMinutes, title: "Tent", owner: "Owner", renter: "Renter",
+      ownerNote: null, renterNote: null, ownerCheckIn: null, renterCheckIn: null, reason: null,
+      returnOutstanding: true, decidedAt: null }], pending: [], reviewed: [],
+  }));
+  assert.match(admin(false, 30), /Check the booking and contact both people now/);
+  assert.match(admin(false, 30), new RegExp(at(1440)));
+  assert.doesNotMatch(admin(false, 30), /Review attendance/);
+  assert.match(admin(true, 5), /Review attendance/);
+  assert.doesNotMatch(admin(false, 5), /Review attendance/);
 });

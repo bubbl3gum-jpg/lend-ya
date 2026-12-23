@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { knownStagingService, primaryStagingOrigin } from "../lib/staging-config";
 import { stagingIngress } from "../scripts/staging-ingress";
 import { configureStagingOnboarding } from "../scripts/staging-verify";
 import { cameraAssetsReady, photoOnboardingOrigin } from "../lib/identity/portrait-workspace";
@@ -41,6 +42,39 @@ test("private Railway web enables first sign-in at its own HTTPS origin without 
     { HUSTLEN_PROFESSOR_ONBOARDING: "once" }, { LENDYA_STAGING: "0" },
     { STAGING_ORIGIN: "http://fixture.up.railway.app" }, { STAGING_ORIGIN: "https://other.example" },
   ]) assert.throws(() => configureStagingOnboarding({ ...env, ...change }));
+});
+
+test("both reviewed staging services require storage and only preview forwards to primary", () => {
+  const primary: NodeJS.ProcessEnv = {
+    NODE_ENV: "production", LENDYA_STAGING: "1", RAILWAY_SERVICE_NAME: "lendya",
+    STAGING_ORIGIN: "https://lendya-staging.up.railway.app",
+    RAILWAY_PROJECT_ID: "a8c3d67d-3862-4a45-b0b7-19af6c7d498f",
+    RAILWAY_ENVIRONMENT_ID: "40222e7d-7bc5-45a7-80f1-4652ded1149b",
+    RAILWAY_SERVICE_ID: "3da417ce-89cb-4b21-b004-366c65c5adba",
+  };
+  const preview = { ...primary, RAILWAY_SERVICE_NAME: "lendya-eugene",
+    STAGING_ORIGIN: "https://lendya-eugene-staging.up.railway.app",
+    RAILWAY_SERVICE_ID: "69ec5f9c-21cd-4ed8-baa2-0a0761fa738d" };
+  for (const env of [primary, preview]) {
+    assert.equal(knownStagingService(env), true);
+    assert.throws(() => configureStagingOnboarding(env), /photo storage unavailable/);
+    assert.equal(knownStagingService({ ...env, RAILWAY_PROJECT_ID: "unrelated" }), false);
+  }
+  assert.equal(primaryStagingOrigin(primary), null);
+  assert.equal(primaryStagingOrigin(preview), primary.STAGING_ORIGIN);
+  assert.equal(knownStagingService({ ...preview, RAILWAY_SERVICE_ID: primary.RAILWAY_SERVICE_ID }), false);
+});
+
+test("the secondary signup service cannot fall back to device-only onboarding if its photo key is missing", () => {
+  const env: NodeJS.ProcessEnv = {
+    NODE_ENV: "production", LENDYA_STAGING: "1", RAILWAY_SERVICE_NAME: "lendya-eugene",
+    STAGING_ORIGIN: "https://lendya-eugene-staging.up.railway.app",
+  };
+  assert.throws(() => configureStagingOnboarding(env), /photo storage unavailable/);
+  assert.equal(photoOnboardingOrigin(env), null);
+  env.SIGNUP_PHOTO_KEY = randomBytes(32).toString("base64url");
+  configureStagingOnboarding(env);
+  assert.equal(photoOnboardingOrigin(env), env.STAGING_ORIGIN);
 });
 
 test("private Railway gate protects every page, media path, static file and mutation", async (t) => {

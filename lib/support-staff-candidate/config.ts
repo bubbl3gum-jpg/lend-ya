@@ -1,3 +1,4 @@
+import { databaseMarker, type MarkerDatabase } from "../disposable-database-markers";
 import { disposableDatabaseUrl } from "../disposable-database-url";
 export const SUPPORT_STAFF_POLICY = "support-scoped-owned-8d-v1";
 export function supportStaffConfig(
@@ -36,20 +37,13 @@ export function supportStaffConfig(
   };
 }
 export async function assertSupportOwnership(
-  db: {
-    query: (
-      sql: string,
-      values?: unknown[],
-    ) => Promise<{ rows: Record<string, unknown>[] }>;
-  },
+  db: MarkerDatabase,
   config: ReturnType<typeof supportStaffConfig>,
 ) {
-  const r = await db.query(
-    `SELECT current_database() name,shobj_description(oid,'pg_database') marker FROM pg_database WHERE datname=current_database()`,
-  );
+  const row = await databaseMarker(db);
   if (
-    r.rows[0]?.name !== config.database.pathname.slice(1) ||
-    r.rows[0]?.marker !== `hustlen-mrt-test:${config.runId}`
+    row?.name !== config.database.pathname.slice(1) ||
+    row?.marker !== `hustlen-mrt-test:${config.runId}`
   )
     throw Error("Owned Support database required");
 }

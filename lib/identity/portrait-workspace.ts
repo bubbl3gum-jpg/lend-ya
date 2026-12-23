@@ -33,10 +33,11 @@ export function photoOnboardingOrigin(env: Env = process.env) {
   }
 }
 
-export function photoRequestAllowed(request: Request, origin: string) {
+export function photoRequestAllowed(request: Request, origin: string, multipart = false) {
+  const contentType = request.headers.get("content-type") ?? "";
   return request.headers.get("origin") === origin &&
     request.headers.get("host") === new URL(origin).host &&
-    request.headers.get("content-type") === "application/json" &&
+    (multipart ? /^multipart\/form-data;\s*boundary=[A-Za-z0-9_-]{1,70}$/i.test(contentType) : contentType === "application/json") &&
     !new URL(request.url).search &&
     (!request.headers.has("sec-fetch-site") || request.headers.get("sec-fetch-site") === "same-origin");
 }

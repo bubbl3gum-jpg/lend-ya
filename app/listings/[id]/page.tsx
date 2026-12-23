@@ -20,6 +20,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BookingForm } from "@/components/booking-form";
 import { resolveBookingPolicy } from "@/lib/booking-policy";
+import { ListingReportButton } from "@/components/listing-report-button";
 import { ListingStatusBadge } from "@/components/listing-status-badge";
 import { SiteHeader } from "@/components/site-header";
 import { getCurrentUser } from "@/lib/auth";
@@ -254,14 +255,19 @@ export default async function ListingDetailPage({
                 </span>
               </div>
             </div>
-            {canChat && (
-              <div className="min-w-0">
-                <div lang="en">
-                  <StartConversation listingId={listing.id} userId={currentUser.id} />
-                </div>
-                <p className="text-xs text-muted">
-                  <T id="listing.chatHint" />
-                </p>
+            {!isOwner && (
+              <div className="flex min-w-0 max-w-full flex-wrap items-start gap-3">
+                {canChat && (
+                  <div className="min-w-0">
+                    <div lang="en">
+                      <StartConversation listingId={listing.id} userId={currentUser.id} />
+                    </div>
+                    <p className="text-xs text-muted">
+                      <T id="listing.chatHint" />
+                    </p>
+                  </div>
+                )}
+                <ListingReportButton listingId={listing.id} variant="detail" />
               </div>
             )}
           </div>

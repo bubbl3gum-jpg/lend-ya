@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { writeAttendance } from "../../lib/trust/ledger";
 import { createHash, randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import type { Client } from "pg";
@@ -53,16 +54,14 @@ export async function exerciseTrustBilling(db: PrismaClient, app: Client) {
   }))?.outcome, "created");
   const { id: meetingStationId } = await db.mrtStation.findFirstOrThrow({ where: { operational: true } });
   // Overdue at review time, with future replacement meetups allowed.
-  const startAt = new Date(Date.now() - 26 * hour);
+  const startAt = new Date(Date.now() - 50 * hour);
   const endAt = new Date(+startAt + 24 * hour);
   const pickupAt = new Date(+startAt + 2 * hour - 1);
   const late = new Date(+pickupAt + 30 * hour + 1);
   const pgClock = (instant: Date) => new Date(instant.toISOString().slice(0, -1));
   const approve = (id: number) => approveRental(db, token, admin, id);
   const decide = async (id: number, action: "OWNER" | "RENTER" | "REVERSE") => {
-    const [row] = await db.$queryRaw<{ result: string }[]>`
-      SELECT manual_panel.record_attendance(${token}::text, ${admin}::int, ${id}::int,
-        'RETURN', ${action}::text, 'Synthetic attendance review', 'both:00') AS result`;
+    const row = await writeAttendance(db, token, admin, id, "RETURN", action, "Synthetic attendance review", "both:00");
     assert.equal(row.result, "created");
   };
   const bill = async (id: number) => {

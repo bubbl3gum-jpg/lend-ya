@@ -5,7 +5,7 @@ import { AdminTitle } from "@/components/admin/ui";
 import { requireAdminPage } from "@/lib/admin/auth";
 import type { SearchParams } from "@/lib/admin/query";
 import { parsePathId } from "@/lib/api-validation";
-import { GRACE_MINUTES, TEST_PICKUP_MINUTES, TEST_RETURN_MINUTES } from "@/lib/trust/policy";
+import { GRACE_MINUTES, RETURN_REVIEW_HOURS, TEST_PICKUP_MINUTES, TEST_RETURN_MINUTES } from "@/lib/trust/policy";
 import { adminTrustQueue, trustEnabled, fastHandoffsActive } from "@/lib/trust/service";
 
 export default async function AdminTrustPage({
@@ -28,8 +28,8 @@ export default async function AdminTrustPage({
       <AdminTitle
         title="Trust reviews"
         description={fast
-          ? `Developer Mode · Review missed pickups after ${TEST_PICKUP_MINUTES} minute and overdue returns after ${TEST_RETURN_MINUTES} minutes. Refresh reviews to check for new cases. No one loses points automatically.`
-          : `Review pickups and returns after the ${GRACE_MINUTES}-minute grace period. No one loses points automatically.`}
+          ? `Developer Mode · Investigate returns as soon as they are due. Decide after ${TEST_RETURN_MINUTES} minutes for returns or ${TEST_PICKUP_MINUTES} minute for pickups. Check both sides first.`
+          : `Investigate returns as soon as they are due. Statements and pickup reviews open after ${GRACE_MINUTES} minutes. Wait ${RETURN_REVIEW_HOURS} hours from the scheduled return before deciding. Check both sides first.`}
       />
       <TrustReviews key={page} outstanding={outstanding} pending={pending} reviewed={reviewed} />
       {(page > 1 || hasNext) && (

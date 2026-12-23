@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
-import { GRACE_MINUTES, NO_SHOW_POINTS, REWARD_POINTS, scoreHistory } from "../lib/trust/policy";
 import { normalizeRegistrationPhone, registrationPhoneEnabled } from "../lib/identity/registration-phone";
+import { attendanceReviewAt, recoveryWindow, GRACE_MINUTES, NO_SHOW_POINTS, REWARD_POINTS, scoreHistory } from "../lib/trust/policy";
 import { setupBinding } from "../scripts/staging-database";
 import { stagingDatabaseBinding, stagingRole } from "../lib/staging-workspace";
 
@@ -37,6 +37,15 @@ test("staging setup validates its private owner, app, project and environment bi
     owner.href.replace(owner.password, app.password), owner.href.replace("db.", "other.")]) {
     assert.throws(() => setupBinding({ ...env, STAGING_OWNER_DATABASE_URL: invalid }));
   }
+});
+
+test("return decisions wait a day from the due time and the fee clock starts at confirmation", () => {
+  const due = Date.parse("2026-12-14T22:25:00+08:00");
+  assert.equal(attendanceReviewAt("PICKUP", due), Date.parse("2026-12-14T22:55:00+08:00"));
+  assert.equal(attendanceReviewAt("RETURN", due), Date.parse("2026-12-15T22:25:00+08:00"));
+  const confirmation = new Date("2026-12-15T23:00:00+08:00");
+  assert.equal(recoveryWindow(confirmation).graceEndsAt, "2026-12-16T15:00:00.000Z");
+  assert.deepEqual(recoveryWindow(null), {});
 });
 
 test("trust starts at 80, counts only scored events and clips after each change", () => {

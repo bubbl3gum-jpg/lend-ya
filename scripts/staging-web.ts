@@ -2,6 +2,7 @@ import { createServer, request } from "node:http";
 import { access, constants } from "node:fs/promises";
 import { join } from "node:path";
 import next from "next";
+import { primaryStagingService } from "../lib/staging-config";
 import { verificationReady } from "./staging-verify";
 import { globalChatEnabled } from "../lib/chat/config";
 import { stagingIngress } from "./staging-ingress";
@@ -34,6 +35,15 @@ async function start() {
   }
   await access("storage/listings", constants.W_OK | constants.R_OK);
   await verificationReady();
+  if (primaryStagingService(process.env)) {
+    const { prisma } = await import("../lib/prisma");
+    const purge = () => prisma.$queryRaw`SELECT manual_panel.purge_expired_signup_photos()`;
+    await purge();
+    // Expiry is checked on each read even when sleeping delays physical deletion.
+    setInterval(() => {
+      void purge().catch(() => console.error("Staging signup photo cleanup failed."));
+    }, 3_600_000).unref();
+  }
   console.log("Staging database, restricted role, private media volume, meetup settings and first sign-in face comparison ready.");
   const app = next({ dev: false, hostname: "0.0.0.0", port });
   const handle = app.getRequestHandler();

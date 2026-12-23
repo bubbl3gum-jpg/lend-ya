@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useState, type RefObject } from "react";
-import { CameraHold, maxGapMs } from "@/lib/identity/camera-hold";
+import { CameraHold, maxDetectorMs, sampleIntervalMs } from "@/lib/identity/camera-hold";
 import { captureReferenceFrame, clearFrame } from "@/lib/identity/practice-camera-frames";
 
 export type GuideStep = "card" | "selfie" | "left" | "right";
@@ -26,6 +26,7 @@ export function useCameraGuidance(
   useEffect(() => {
     const video = preview.current;
     if (!running || !video) return;
+    const frameNumber = () => video.getVideoPlaybackQuality?.().totalVideoFrames || video.currentTime;
     const track = (video.srcObject as MediaStream | null)?.getVideoTracks()[0];
     const hold = new CameraHold();
     const movement = step === "left" || step === "right";
@@ -78,10 +79,10 @@ export function useCameraGuidance(
     }
     function sample() {
       if (disposed || !worker || !video) return;
-      timer = window.setTimeout(sample, 250);
+      timer = window.setTimeout(sample, sampleIntervalMs);
       if (!live()) return reset();
       if (pending) {
-        if (performance.now() - pending.sampled > maxGapMs) {
+        if (performance.now() - pending.sampled > maxDetectorMs) {
           hold.reset();
           clearFrame(candidate);
           candidate = null;
@@ -92,7 +93,8 @@ export function useCameraGuidance(
       let images: ImageData[] = [];
       try {
         const sampled = performance.now();
-        const frame = video.getVideoPlaybackQuality?.().totalVideoFrames || video.currentTime;
+        const frame = frameNumber();
+        if (hold.waitingForFrame(sampled, frame)) return;
         const inFrame = aligned(video);
         if (!inFrame) hold.reset();
         // Framing is available before a cold detector finishes loading.
@@ -132,13 +134,12 @@ export function useCameraGuidance(
           // must provide the starting selfie again before following motion.
           follow = movement && data !== "recenter";
           const now = performance.now();
-          // A phone taking 510ms to process a frame used to wait for the
-          // 750ms tick, missing the 600ms freshness window on every sample.
-          if (now - shot.sampled >= 250) {
+          // When inference takes longer than a poll, sample again immediately.
+          if (now - shot.sampled >= sampleIntervalMs) {
             window.clearTimeout(timer);
             timer = window.setTimeout(sample, 0);
           }
-          const progress = hold.observe(shot.sampled, now, shot.frame, shot.aligned && data === "ready");
+          const progress = hold.observe(shot.sampled, now, shot.frame, shot.aligned && data === "ready", frameNumber());
           // A slow phone may recognize the pose but never receive fresh
           // samples fast enough. Offer manual capture instead of looping.
           stalled = data === "ready" && shot.aligned && progress === 0 ? stalled + 1 : 0;

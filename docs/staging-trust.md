@@ -1,26 +1,28 @@
 # Trust and overdue handoffs on Railway staging
 
-## Testing on the primary Railway site
+## Testing on the two staging sites
 
-Open **Admin → Overview → Developer Mode**. The switch applies to outstanding handoffs across the primary staging site, including existing bookings. Use synthetic rentals. Refresh an open booking and **Admin → Trust reviews** after changing modes. The meeting-point agreement is separate. Both people still need to agree to use a simulated meeting point and complete normal check-in, QR and receipt steps.
+Open **Admin → Overview → Developer Mode**. Both staging sites use the same database switch. Each site must run the unified build with its staging identity verified and `STAGING_DEVELOPER_MODE=1`. The switch applies to open handoffs, including existing bookings. A site without that opt-in uses normal timing for new decisions. Use synthetic rentals. Refresh an open booking and **Admin → Trust reviews** after changing modes. The meeting-point agreement is separate. Both people still need to agree to use a simulated meeting point and complete normal check-in, QR and receipt steps.
 
 | Action | Developer Mode on | Off | Clock starts at |
 | --- | --- | --- | --- |
 | Pickup statement and attendance review | 1 minute | 30 minutes | Scheduled pickup |
-| Return statement, new booking chat and attendance review | 5 minutes | 30 minutes | Scheduled return |
+| Return visible to Admin for investigation | Immediately | Immediately | Scheduled return |
+| Private return statement and new booking chat | 5 minutes | 30 minutes | Scheduled return |
+| First return decision, including dismissal | 5 minutes | 24 hours | Scheduled return |
 | Renter response and late-fee grace for a new renter no-show | 5 minutes | 24 hours | Admin confirmation |
 
-A return due at 12:32 appears in **Trust reviews → Overdue returns** at 12:37 in Developer Mode. The queue uses the database clock on load. Choose **Refresh reviews** to see new entries. The **Check on** prompt flags a side without a verified arrival or a visible booking-linked message in the last five minutes. A new linked message temporarily clears that side’s prompt. Other chat, private statements and simulated locations do not establish verified attendance. Check with both people. The prompt never assigns fault, starts an investigation or sends a message.
+A return due at 12:32 appears in **Trust reviews → Overdue returns** at 12:32. In Developer Mode, statements, new chat and attendance decisions open at 12:37. With the switch off, statements and new chat open at 1:02 PM, and the earliest decision is 12:32 the next day. The queue uses the database clock on load. Choose **Refresh reviews** to see new entries. In Developer Mode, once a decision is available, the **Check on** prompt flags a side without a verified arrival or a visible booking-linked message in the last five minutes. A new linked message temporarily clears that side’s prompt. Other chat, private statements and simulated locations do not establish verified attendance. Check with both people. The prompt never assigns fault, starts an investigation or sends a message.
 
 If Admin reviews both sides and confirms the renter missed the return at 12:40, the simulated late-fee grace ends at 12:45. Refresh the estimate after 12:45. The bill still requires a receipt, inspection and approval. No finding means no separate no-show fee. The regular hourly rental rules still apply. An agreed replacement retains the normal 30-minute repeat review and the original 14-day limit.
 
-Switch off to restore the normal waits described below. The saved decision records the mode used and keeps its deadlines. Existing decisions, submitted statements and issued bills stay intact. The preview site uses its own regular timing. Review test cases on the primary site because older clients can display the legacy deadlines. The primary service opts in only for the current database transaction. The switch and the staging environment checks are both required. When rolling back code, preserve the decision timing column and calculator for any outstanding Developer Mode decisions.
+Switch off to restore the normal waits described below. The saved decision records the mode used and keeps its deadlines. Existing decisions, submitted statements and issued bills stay intact. Each service opts in only for the current database transaction. Both read the saved response period and use it when estimating late fees, even after switching off. The switch and the staging environment checks are both required. When rolling back code, preserve the decision timing column and calculator for any outstanding Developer Mode decisions.
 
-## If a return is overdue
+## If a return is overdue with Developer Mode off
 
 1. Open **My rentals** and choose the booking. The owner and renter see a warning at the agreed return time. Keep the item safe and confirm receipt only once it has changed hands.
-2. After 30 minutes either participant can use **Add a private statement**. Admin can read it. The other participant cannot. Each person can submit once per handoff. Avoid personal details.
-3. Choose **Arrange return in chat** to agree on a new meeting time. Existing conversations stay subject to chat permissions and blocks. A permitted participant can start a conversation for an active listing once the grace period ends. The button opens a thread without sending a message. Remain in the original booking and complete the normal check-ins, QR handoff, receipt and inspection. The chat does not edit the rental agreement or change the bill.
+2. Both people can use **Add a private statement** to draft an explanation as soon as the return is due. Keep the page open until **Send statement** becomes available 30 minutes after the deadline. Unsent drafts are lost on refresh. On both sites, Admin can look into the delay immediately and must wait until 24 hours after the scheduled return to decide. Regular hourly billing can continue during this time. Admin can read the statement. The other participant cannot. Each person can submit once per handoff. Avoid personal details.
+3. Choose **Arrange return in chat** to agree on a new meeting time. Existing conversations stay subject to chat permissions and blocks. A permitted participant can start a conversation for an active listing 30 minutes after the scheduled return. The button opens a thread without sending a message. Remain in the original booking and complete the normal check-ins, QR handoff, receipt and inspection. The chat does not edit the rental agreement or change the bill.
 4. If the item cannot be recovered or the facts are disputed, **Go to dispute options** leads to the booking's existing dispute controls. Explain what happened there. A dispute is a separate case. Its description is visible to both parties.
 
 ## Who missed the appointment?
@@ -39,7 +41,7 @@ Hourly billing starts at verified pickup and rounds partial hours up. If Admin c
 
 ## When the renter misses the return
 
-Both deadlines start when Admin confirms the renter was absent after reviewing both sides. The 30-minute wait for attendance review is independent. Admin cannot restart either deadline by recording contact, opening an investigation or reviewing another meetup.
+Both deadlines start when Admin confirms the renter was absent after reviewing both sides. The 24-hour wait before the initial return decision is independent of these deadlines. Admin cannot restart either deadline by recording contact, opening an investigation or reviewing another meetup.
 
 1. **First 24 hours** — Get in touch privately, ask the renter to propose a time and ask the owner to confirm it. Admin can record completed outreach. The booking shows both deadlines in Taipei time. No late fee accrues while Admin reviews the initial incident or during these 24 hours.
 2. **After 24 hours** — Each started hour costs the agreed daily rate divided by 24. The charge includes the wait for an available owner when the original absence was the renter’s. Stop at the earliest of a verified return receipt, a mutually confirmed new meetup or 14 days after the original finding. Proposals alone do not stop billing. The late fee cannot exceed the actual deposit agreed for this booking, including any trust discount. A zero deposit gives a zero late fee. The limit applies only to the late fee.
@@ -66,7 +68,7 @@ After an investigation starts, **Record police report** saves the reference of a
 
 Open **Admin → Trust reviews**. Use **Refresh reviews** for the latest records. Outstanding returns appear first because the owner has yet to confirm receipt. A return submission or a decision on attendance leaves the item here. Follow the linked case for an open dispute. It pauses new findings on attendance.
 
-For an accepted pickup the clock starts at the scheduled start. For a rental with verified pickup it starts at the scheduled end. Only an incomplete handoff at least 30 minutes overdue is eligible for a new decision. If the handoff completes before judgment, it leaves that queue. Pending requests, cancellations, ambiguous custody and the wait for inspection are excluded.
+For an accepted pickup the clock starts at the scheduled start. For a rental with verified pickup it starts at the scheduled end. Pickup decisions open after 30 minutes. Outstanding returns appear at the scheduled end. In normal mode statements open after 30 minutes and the first return decision must wait 24 hours from the scheduled end. Use **Refresh reviews** at the time shown. Only cases ready for a decision count as pending. If the handoff completes before judgment, it leaves that queue. Pending requests, cancellations, ambiguous custody and the wait for inspection are excluded.
 
 Open the booking record and **Review attendance**. Read the two statements and check for a changed plan, technical problem or failed check-in. Follow up with both participants if a statement is missing. A check-in attempt and an absent scan cannot establish fault. Wait for more information or dismiss an inconclusive report. To record a confirmed absence, select the responsible party, attest that you reviewed both sides, enter a reason and save. A changed statement requires fresh review. **Reverse decision** removes a mistaken deduction and preserves an audit record. The attendance finding is separate from custody, acceptance of the return, cancellation and payment approval.
 
@@ -94,5 +96,11 @@ Only the marked Railway test database without appointed founders permits this si
 ## Benefits at 90 points
 
 For a new rental request, an eligible renter with 90 or more points gets a 10% smaller refundable deposit. A 500-credit deposit becomes 450. Only the deposit changes. The request saves the amount, so a later score change never reprices an existing booking. Owners with 90 or more points receive priority among visible listings in default Browse and on the home page. Search results keep their original order. Neither benefit changes who can book an item.
+
+## Compatibility and rollback
+
+The shared database checks the first decision deadline in `manual_panel.record_attendance` after locking the booking. The queue exposes `decision_ready` from the same deadline. Direct callers without the transaction binding use normal timing. A return may therefore appear in **Overdue returns** before it counts as awaiting a decision. A private statement, an unanswered message or the passage of time alone never assigns fault.
+
+For a coordinated release, install the updated staging views and procedure once through the primary service before rolling out both applications. A previous client can show an earlier decision button, miscount pending decisions or display regular late fees on an accelerated booking. The database rejects an early initial decision from that client. Keep both clients on the same build for timing tests. To stop accelerated testing, switch off Developer Mode. If code needs to roll back, retain the deadline check, the saved decision flag and the six-argument calculator. Keep any outstanding accelerated cases on the unified build until they are settled. No earlier decision or finalized bill is rewritten.
 
 The staging installer creates these records and views inside its existing guarded transaction. The web app uses the database clock when loading the queues. No new worker or recurring polling is required. Run `npm run test:unit` and `node --import tsx --test tests/staging-database.integration.test.ts` with the existing isolated staging test prerequisites.

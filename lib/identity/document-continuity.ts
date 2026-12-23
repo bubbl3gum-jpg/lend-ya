@@ -11,7 +11,7 @@ function describe(frame: HTMLCanvasElement, light: Float32Array, detail: Float32
   try {
     // Area averages make the close-up and smaller held image comparable. Local
     // contrast also preserves detail from text too small to read at this scale.
-    let textured = 0, minX = side, maxX = 0, minY = side, maxY = 0;
+    let brightest = 0;
     for (let y = 0; y < side; y++) {
       const top = Math.floor(y * height / side), bottom = Math.floor((y + 1) * height / side);
       for (let x = 0; x < side; x++) {
@@ -29,9 +29,17 @@ function describe(frame: HTMLCanvasElement, light: Float32Array, detail: Float32
         const k = y * side + x;
         const mean = sum / count;
         light[k] = mean;
+        brightest = Math.max(brightest, mean);
         detail[k] = Math.sqrt(Math.max(0, squares / count - mean * mean));
-        // Ignore the outside edge. A blank rectangle in the guide is insufficient.
-        if (detail[k] >= 9 && x >= 2 && y >= 2 && x < side - 2 && y < side - 2) {
+      }
+    }
+    // Underexposed print loses contrast. Allow less contrast in a dark
+    // capture, but still require detail distributed across the card.
+    const minContrast = Math.max(5, Math.min(9, 9 * brightest / 170));
+    let textured = 0, minX = side, maxX = 0, minY = side, maxY = 0;
+    for (let y = 2; y < side - 2; y++) {
+      for (let x = 2; x < side - 2; x++) {
+        if (detail[y * side + x] >= minContrast) {
           textured++;
           minX = Math.min(minX, x);
           maxX = Math.max(maxX, x);
@@ -108,7 +116,7 @@ function correlation(a: Float32Array, b: Float32Array, dx: number, dy: number,
   return norm > 0 ? (ab - sumA * sumB / n) / norm : 0;
 }
 
-const offsets = [0, -1, 1, -2, 2, -3, 3];
+const offsets = [0, -1, 1, -2, 2, -3, 3, -4, 4];
 
 /** Inputs are upright, tightly cropped guide regions. Retains neither frame. */
 export function documentInFrame(first: HTMLCanvasElement, held?: HTMLCanvasElement): boolean {
@@ -135,7 +143,10 @@ export function documentInFrame(first: HTMLCanvasElement, held?: HTMLCanvasEleme
             if (tone < 0.45) continue;
             const texture = correlation(detail, heldDetail, dx, dy, cosine, sine, aspect);
             // Brightness alone cannot stand in for matching printed details.
-            if (texture >= 0.28 && (tone + texture) / 2 >= 0.5) return true;
+            // At the outer positions less of the card overlaps the first
+            // image. Require stronger evidence to accept a wider shift.
+            const wide = Math.abs(dx) > 3 || Math.abs(dy) > 3;
+            if (texture >= 0.28 && (tone + texture) / 2 >= (wide ? 0.62 : 0.5)) return true;
           }
         }
       }

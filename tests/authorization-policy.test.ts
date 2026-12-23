@@ -409,6 +409,17 @@ test("production source never imports shadow policy and all Admin API routes rem
       assert.match(route,/return adminMutation/);
       assert.match(route,/founderAction\(adminRecordId/);
       assert.match(readFileSync("lib/admin/founder-decisions.ts","utf8"),/founder_decision.apply_decision/);
+    } else if (file === "app/api/admin/users/[id]/signup-photos/route.ts") {
+      const route = readFileSync(file, "utf8");
+      assert.match(route, /admin.role !== "ADMIN" \|\| admin.accountStatus !== "ACTIVE" \|\| admin.id === userId/);
+      assert.match(route, /!photoRequestAllowed\(request, origin\)/);
+      assert.match(route, /body\.viewerId !== admin\.id/);
+      assert.match(route, /!knownStagingService/);
+      assert.match(route, /!await verifiedStagingWorkspace/);
+      assert.match(route, /review_return_identity[^]*if \(!review\)[^]*openSignupPhotos\(record\)/);
+      const guard = readFileSync("scripts/staging-return-identity.ts", "utf8");
+      assert.match(guard, /FOR UPDATE[^]*"AuthSession"[^]*f.actor_id=p_actor[^]*RETURN_PRIVATE_RECORD_VIEWED[^]*RETURN NEXT/);
+      assert.doesNotMatch(route, /body\.purpose/);
     } else if (file === "app/api/admin/chat/logs/route.ts") {
       const route = readFileSync(file, "utf8");
       assert.equal(route.match(/return chatApi\(/g)?.length, 2);

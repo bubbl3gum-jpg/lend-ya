@@ -40,7 +40,7 @@ const link = "text-brand underline hover:text-ink";
 
 type Message = {
   id: number; senderId: number; sequence: number; updatedSequence: number;
-  deliverySequence: number | null; body: string; status: string;
+  deliverySequence: number | null; body: string; status: string; linkBlocked: boolean;
   bookingId: number | null; createdAt: string;
 };
 type Person = { id: number; name: string };
@@ -175,7 +175,7 @@ export function Inbox({ userId }: { userId: number }) {
       </section>
       <aside className="context-panel task-stack text-sm">
         <h2 className="section-title">Private messages</h2>
-        <p>Messages are saved for rental disputes and safety reviews. Admins can review the full conversation and their access is logged. Assigned reviewers see up to five messages in a case snapshot. Chat is not end-to-end encrypted.</p>
+        <p>Messages are kept without automatic deletion for rental disputes and safety reviews, including blocked link attempts. Admins can review the full conversation and their access is logged. Assigned reviewers see up to five messages in each case snapshot. Chat is not end-to-end encrypted.</p>
         {(cases.length > 0 || notices.length > 0) && <h3 className="font-semibold">Safety notices and case decisions</h3>}
         {notices.map((n) => <p key={n.id}>{n.corrected ? "Corrected warning" : "Warning"}: {n.reason}</p>)}
         {cases.some((c) => c.status === "DECIDED" && c.kind !== "APPEAL") && (
@@ -209,6 +209,8 @@ export function Inbox({ userId }: { userId: number }) {
   );
 }
 
+const linkError = "Remove the web address and send again. Links aren’t allowed in chat.";
+
 // getRandomValues works on local Wi-Fi previews where randomUUID can be unavailable.
 function messageKey() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
@@ -216,6 +218,7 @@ function messageKey() {
 
 function Receipt({ message, through }: { message: Message; through: number }) {
   if (message.status === "HELD") return <span>Not delivered — awaiting review</span>;
+  if (message.linkBlocked) return <span>Not delivered · Links aren’t allowed</span>;
   if (message.status === "REJECTED") return <span>Not delivered — see the decision in your inbox</span>;
   if (message.deliverySequence === null) return <span>Not delivered</span>;
   return through >= message.deliverySequence ? (
@@ -418,6 +421,10 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
       });
       follow.current = true;
       merge([message]);
+      if (message.linkBlocked) {
+        setError(linkError);
+        return;
+      }
       setContent((current) => current === content ? "" : current);
       pending.current = null;
       if (message.status === "FLAGGED") setFeedback("Message delivered with a safety review flag.");
@@ -576,7 +583,10 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
             </button>
             <textarea
               ref={draft} aria-label="Message" aria-describedby="chat-retention" rows={1} placeholder="Message" enterKeyHint="send"
-              value={content} onChange={(e) => setContent(e.target.value)} maxLength={4000}
+              value={content} onChange={(e) => {
+                setContent(e.target.value);
+                if (error === linkError) setError("");
+              }} maxLength={4000}
               required disabled={meta.contactRestricted}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
@@ -600,7 +610,7 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
           <button className={styles.icon} aria-label="Close" onClick={() => safety.current?.close()}>✕</button>
         </div>
         {error && <p role="alert" className="text-danger">{error}</p>}
-        <p>Messages are saved for rental disputes and safety reviews. Admins can review the full conversation and their access is logged. Assigned reviewers see up to five messages in a case snapshot. Reports and flags do not automatically penalize accounts.</p>
+        <p>Chat keeps messages and blocked link attempts for safety reviews and rental disputes. Admins can review the full conversation and their access is logged. Assigned reviewers see up to five messages in each case snapshot. Reports and flags do not automatically penalize accounts.</p>
         <button className={button} onClick={() => perform(async () => {
           await requestChat(`${url}/block`, { blocked: !meta.blockedByMe });
           poll.refresh();
@@ -631,7 +641,7 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
             safety.current?.close();
           });
         }}>
-          <p>For an active rental, enter its booking reference to request staff coordination. No text goes to a blocked participant.</p>
+          <p>Enter the active booking number to ask for help with a return. An assigned reviewer can see up to five of the latest delivered messages tagged with that booking. Use + to attach the booking number when sending a message. No text goes to a blocked participant.</p>
           <label>Booking reference<input type="number" min="1" name="booking" className={input} required /></label>
           <button className={button}>Request rental coordination</button>
         </form>

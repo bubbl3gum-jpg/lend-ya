@@ -1,5 +1,10 @@
 import { T } from "@/components/i18n/locale";
 import { FaceComparison } from "@/components/face-comparison";
+import { currentSessionToken } from "@/lib/auth";
+import { knownStagingService } from "@/lib/staging-config";
+import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
+import { accountPhotoStep, signupPhotoStorageEnabled, photoConsentVersion, registrationConsentVersion } from "@/lib/identity/signup-photos";
+import { prisma } from "@/lib/prisma";
 import { photoComparisonEnabled, professorStep } from "@/lib/identity/professor-onboarding";
 import { readLocale } from "@/lib/i18n/server";
 import { identityActor } from "@/lib/identity/service";
@@ -69,12 +74,31 @@ function ScoreDetails({ scoring }: { scoring: TrustSummary }) {
   );
 }
 
+// Existing members can opt in without changing the first-sign-in gate used
+// elsewhere. The browser only gets a status or a session-bound upload step.
+async function accountPhotoChoice(userId: number) {
+  const [saved] = await prisma.$queryRaw<{ version: string; expired: boolean }[]>`
+    SELECT "consentVersion" AS version, "consentedAt" <= clock_timestamp()-interval '720 hours' AS expired
+    FROM "SignupPhotoPair" WHERE "userId"=${userId}`;
+  if (saved) {
+    if (![photoConsentVersion, registrationConsentVersion].includes(saved.version)) return "legacy" as const;
+    if (!saved.expired) return "saved" as const;
+    if (!knownStagingService() || !await verifiedStagingWorkspace(prisma)) return "expired" as const;
+    await prisma.$queryRaw`SELECT manual_panel.purge_expired_signup_photos()`;
+  }
+  const token = await currentSessionToken();
+  return token ? { step: accountPhotoStep(userId, token) } : undefined;
+}
+
 export default async function VerificationPage() {
   const account = await getOwnTrustProfile();
   if (!account) return null;
   const { user, profile, scoring } = account;
   const participant = user.role === "USER" && user.accountStatus === "ACTIVE";
   const enabled = participant && await photoComparisonEnabled(user);
+  const onboardingStep = enabled ? await professorStep(user) : null;
+  const storage = enabled && signupPhotoStorageEnabled();
+  const choice = storage && !onboardingStep ? await accountPhotoChoice(user.id) : undefined;
   const zh = await readLocale() === "zh-TW";
   let identityCandidate = false;
   try { await identityActor(); identityCandidate = true; } catch { /* Optional owned-development entry only. */ }
@@ -83,7 +107,14 @@ export default async function VerificationPage() {
       <h1 className="mb-4 text-3xl font-semibold">
         <T id="account.trust" />
       </h1>
-      {enabled && <FaceComparison onboardingStep={await professorStep(user) ?? undefined} />}
+      {choice === "legacy" && <p className="context-panel mb-6">
+        {zh ? "先前儲存的照片不適用新的歸還調查授權。" : "Earlier photos are excluded from the new return investigation consent."}
+      </p>}
+      {choice === "expired" && <p className="context-panel mb-6">
+        {zh ? "照片存取期限已過。" : "The photo access period has ended."}
+      </p>}
+      {enabled && <FaceComparison key={user.id} onboardingStep={onboardingStep ?? undefined}
+        savePhotosAvailable={storage} accountPhotos={choice === "legacy" || choice === "expired" ? undefined : choice} />}
       {participant && !enabled && <p className="context-panel mb-6" role="status">
         {zh ? "目前無法使用人臉比對，請稍後再試。" : "Face comparison is currently unavailable. Please try again later."}
       </p>}

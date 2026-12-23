@@ -10,6 +10,7 @@ type VirtualCamera = {
   images: Set<string>;
   denyNext: boolean;
   busyNext?: boolean;
+  dimVga?: boolean;
   storageWrites: string[];
 };
 
@@ -117,7 +118,8 @@ export async function paintCameraFrame(
     ctx.fillRect(0, 0, w, h);
     const handheld = kind === "student" && !vertical;
     const right = kind === "arc" || kind === "national" || handheld;
-    const edge = Math.round(Math.min(w, h) * (vertical ? 0.67 : 0.59));
+    const { canvas, dimVga } = window.portraitTestCamera;
+    const edge = Math.round(Math.min(w, h) * (vertical ? 0.67 : dimVga ? 0.5 : 0.59));
     ctx.drawImage(portrait, vertical ? (w-edge)/2 : right ? w*0.94-edge : w*0.06,
       vertical ? 38 : (h-edge)/2, edge, edge);
     const textX = vertical || right ? w*0.08 : w*0.54, textY = vertical ? h*0.63 : h*0.25;
@@ -125,11 +127,29 @@ export async function paintCameraFrame(
     ctx.font = "bold 22px sans-serif";
     ctx.fillText("FICTION", textX, textY);
     for (let i = 1; i <= 5; i++) ctx.fillRect(textX, textY + i*(vertical ? 24 : 40), w*(0.4 - i*0.035), 9);
-    const frame = window.portraitTestCamera.canvas.getContext("2d")!;
+    // Apply the resolution and optical loss at the video source. The real
+    // preview, crops, motion check and uploaded JPEGs all see the degraded frame.
+    const scale = dimVga ? 0.8 : 1;
+    canvas.width = 800 * scale;
+    canvas.height = 600 * scale;
+    const frame = canvas.getContext("2d")!;
+    frame.scale(scale, scale);
     frame.fillStyle = "#363533";
     frame.fillRect(0, 0, 800, 600);
-    window.portraitTestCamera.regions = selfie ? [face, boxes.held] : [boxes.card];
+    if (dimVga) {
+      frame.filter = "brightness(64%) blur(0.65px)";
+      face.x += 24;
+      face.y += 15;
+      boxes.held.x -= 16;
+      boxes.held.y += 12;
+    }
+    window.portraitTestCamera.regions = (selfie ? [face, boxes.held] : [boxes.card]).map(rect => ({
+      x: Math.round(rect.x * scale), y: Math.round(rect.y * scale),
+      w: Math.round(rect.w * scale), h: Math.round(rect.h * scale),
+    }));
     if (selfie) frame.drawImage(selfie, face.x, face.y, face.w, face.h);
+    // The card was visible in the saved frontal pose but drops out during the lean.
+    if (dimVga && moving) return;
     const rect = selfie ? boxes.held : boxes.card;
     if (selfie && handheld) {
       // A hand-held ID extends just beyond the camera's right edge, with the

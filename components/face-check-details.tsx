@@ -7,7 +7,9 @@ type Result = keyof Words;
 // failures stop before any pair is compared. A legacy held result lacks detail.
 function pairResults(t: Words, result: Result) {
   switch (result) {
+    case "combined":
     case "similar": return [t.similar, t.similar, t.similar];
+    case "uncertain":
     case "different": return [t.inconclusive, t.notCompared, t.notCompared];
     case "held-id": return [t.similar, t.inconclusive, t.similar];
     case "held-selfie": return [t.similar, t.similar, t.inconclusive];
@@ -26,6 +28,7 @@ export function FaceCheckDetails({ t, result }: { t: Words; result: Result }) {
     [t.checkPrints, prints],
     [t.checkHeld, held],
   ];
+  if (result === "combined") checks.push([t.checkCombined, t.inconclusive]);
   return <details className="border-y border-line text-sm">
     <summary className="min-h-11 cursor-pointer py-3 font-semibold text-brand">{t.whatChecked}</summary>
     <p className="mb-2 text-muted">{t.checkFrames}</p>

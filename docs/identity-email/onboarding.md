@@ -1,4 +1,6 @@
-# First sign-in photo comparison
+# Device-only first sign-in photo comparison
+
+This guide covers the professor demo and sites without photo storage. The consolidated Railway sites require [encrypted photo storage during registration](../signup-photo-review.md). New members on those sites complete the comparison before account creation.
 
 An ordinary account can open the camera from `/account/verification` when the app has its local model assets. The same comparison can appear once for a new owner or renter at first sign-in. It compares the portraits on that device. It cannot authenticate a passport or card, establish certified liveness, or grant verified status.
 
@@ -6,9 +8,7 @@ An ordinary account can open the camera from `/account/verification` when the ap
 
 ### Private Railway staging
 
-The web service uses the validated `STAGING_ORIGIN` automatically after the restricted database check. No extra variable is needed. A conflicting `PHOTO_ONBOARDING_ORIGIN` or missing camera assets stop startup before the health check succeeds. The deployment prepares the models at build time. Keep the invitation gate in place.
-
-Register a fresh member and choose **Start face comparison** on the dashboard. Consent to open the camera, photograph the document, take a selfie with the same document and follow the movement instruction. A cancelled or unsuccessful attempt remains pending. Once the comparison succeeds, choose **Continue** and sign in again to check that the prompt has cleared. Accounts created before this release can use **Account → Face comparison & trust** at `/account/verification`. They are not enrolled retroactively.
+The review candidate uses the validated `STAGING_ORIGIN` after checking the restricted database. Both named web services require the same existing `SIGNUP_PHOTO_KEY` and the prepared camera assets. See [signup photo review](../signup-photo-review.md) for the separate registration flow and v2 consent. Use synthetic fixtures only.
 
 ### Other deployments
 
@@ -27,12 +27,8 @@ The normal camera UI sends a session-bound acknowledgment after comparison succe
 
 The browser can report completion without proving that a match occurred. No authentication, booking, payment or trust decision reads this receipt as evidence. A production verification decision would need independent validation of document authenticity, liveness and face match, bound to the proper account, attempt and approved document policy.
 
-## Optional test phone on primary staging
+## Optional test phone on staging
 
-New members can provide a fictional Taiwan mobile or international test number at registration. Existing members who skipped that field can select **Add a private phone number (optional)** on the sign-in page. Clearing the checkbox discards the entry. Leave it off to sign in normally. A previously saved number stays unchanged, including on retries and concurrent sign-ins.
+A consenting member can supply a test number on registration or sign-in. The first value is stored separately under the account ID, encrypted, until account deletion. Sign-in still requires an email and password. The phone is unverified and cannot reset passwords. The server checks the web origin and restricted role. The database checks that registration or session creation happened in this transaction.
 
-Email and password are still required. The number is an unverified contact, with no SMS, phone sign-in or phone recovery. Owners, other members and Admin case downloads receive no phone information. The login response includes neither the number nor its presence. The camera consent and device-only photo handling above are unchanged.
-
-Both forms require the primary service, restricted staging binding and a valid encryption key. The database allows the first encrypted insert during account creation or in the same transaction as a new, unexpired session for the same active member. The latter excludes administrators, staff and chat reviewers. The login handler checks origin and verifies the password before session creation. It rechecks the credential under the account lock. If a contact write fails, the new session rolls back. The runtime cannot read, replace or delete a phone record.
-
-The staging installer applies the two insert policies on each release. To roll back sign-in collection, redeploy the previous web revision and have the database owner remove the `first_login_phone` policy from `manual_panel.registration_phone`. Keep existing ciphertext and the original `RECOVERY_EMAIL_ENCRYPTION_KEY` version. Phone encryption uses a separate versioned HKDF context. Future password recovery needs proof of phone ownership and a separate access review.
+Only v2 phone records include permission for an investigating Admin to view them after the response period of a confirmed missing return. The booking and audit checks also apply when no photos exist. A v1 record cannot be upgraded by editing its version. See [joint review](../railway-consolidation.md) for key separation.

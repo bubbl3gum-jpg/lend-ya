@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { formatRentalTime, taipeiInputInstant } from "@/lib/booking-time";
-import { GRACE_MINUTES, RETURN_GRACE_HOURS, TEST_RECOVERY_MINUTES, RETURN_LIMIT_HOURS, noShowPoints, type MemberHandoff } from "@/lib/trust/policy";
+import { attendanceReviewAt, GRACE_MINUTES, TEST_RECOVERY_MINUTES, RETURN_REVIEW_HOURS, RETURN_GRACE_HOURS, RETURN_LIMIT_HOURS, noShowPoints, type MemberHandoff } from "@/lib/trust/policy";
 import { formatCredits } from "@/lib/wallet/types";
 import { Disclosure } from "./contextual-ui";
 
@@ -16,7 +16,8 @@ const returnLimitDays = RETURN_LIMIT_HOURS / 24;
 function useAttendance({ dueAt, asOf, decision, stage, disputeOpen, returnOutstanding,
   returnMissedBy, graceEndsAt, returnLimitAt, reviewMinutes = GRACE_MINUTES }: Timing) {
   const due = Date.parse(dueAt);
-  const review = due + reviewMinutes * 60_000;
+  const statementAt = due + reviewMinutes * 60_000;
+  const review = attendanceReviewAt(stage, due, reviewMinutes);
   const snapshot = Date.parse(asOf);
   const timedReturn = stage === "RETURN" && returnOutstanding && returnMissedBy === "RENTER";
   const graceEnd = timedReturn && graceEndsAt ? Date.parse(graceEndsAt) : Infinity;
@@ -24,7 +25,7 @@ function useAttendance({ dueAt, asOf, decision, stage, disputeOpen, returnOutsta
   const [clock, setClock] = useState(snapshot);
   const now = Math.max(snapshot, clock);
   useEffect(() => {
-    const boundaries = decision ? [graceEnd, limit] : [due, review];
+    const boundaries = decision ? [graceEnd, limit] : [due, statementAt, review];
     const offset = snapshot - Date.now();
     let timer: number;
     function schedule(current: number) {
@@ -39,7 +40,7 @@ function useAttendance({ dueAt, asOf, decision, stage, disputeOpen, returnOutsta
     }
     schedule(snapshot);
     return () => window.clearTimeout(timer);
-  }, [snapshot, decision, due, review, graceEnd, limit]);
+  }, [snapshot, decision, due, statementAt, review, graceEnd, limit]);
 
   const label = stage === "PICKUP" ? "Pickup" : "Return";
   // CLEARED is the viewer’s outcome. A confirmed absence on the other
@@ -52,16 +53,18 @@ function useAttendance({ dueAt, asOf, decision, stage, disputeOpen, returnOutsta
     : decision === "REVERSED" ? "Points restored"
     : now >= due ? `${label} overdue` : null;
   const caution = !decision || decision === "MISSED" || !!(otherMissed && returnOutstanding);
-  return { title, label, review, caution, canSubmit: !decision && !disputeOpen && now >= review,
+  const canWrite = !decision && !disputeOpen && now >= (stage === "RETURN" ? due : statementAt);
+  return { title, label, caution, statementAt, review, canDecide: now >= review,
+    canWrite, canSubmit: canWrite && now >= statementAt,
     gracePassed: now >= graceEnd, windowClosed: now >= limit };
 }
 
 // Keep private statements out of the dashboard's client props.
 export function HandoffBadge(timing: Timing) {
-  const { title, caution, canSubmit, windowClosed } = useAttendance(timing);
+  const { title, caution, canWrite, windowClosed } = useAttendance(timing);
   if (!title) return null;
   const arrange = timing.stage === "RETURN" && timing.returnOutstanding && timing.returnMissedBy === "RENTER";
-  let action = timing.decision ? "View decision" : canSubmit ? "Review options" : "Open handoff";
+  let action = timing.decision ? "View decision" : canWrite ? "Review options" : "Open handoff";
   if (arrange) {
     if (timing.disputeOpen) action = "View open dispute";
     else if (windowClosed) action = "Get help with the return";
@@ -227,10 +230,11 @@ function LateReturnFees({ handoff, deposit }: { handoff: MemberHandoff; deposit?
   );
 }
 
-function ArrangeReturn({ options, bookingId, afterGrace, rescheduling, windowClosed }: {
+function ArrangeReturn({ options, bookingId, afterGrace, reviewMinutes, rescheduling, windowClosed }: {
   options: ReturnOptions;
   bookingId: number;
   afterGrace: boolean;
+  reviewMinutes: number;
   rescheduling: boolean;
   windowClosed: boolean;
 }) {
@@ -258,7 +262,7 @@ function ArrangeReturn({ options, bookingId, afterGrace, rescheduling, windowClo
         ? "Ask the renter when they can meet. Confirm receipt only once you have the item."
         : "Offer the owner a new meeting time. Keep the item safe until you hand it back in person."}</p>}
       {waiting ? (
-        <p className="text-muted">You can start a private chat when the grace period ends.</p>
+        <p className="text-muted">You can start a private chat {reviewMinutes} minutes after the scheduled return time.</p>
       ) : chat ? (
         <p className="text-muted">In chat, use “Add booking reference” (+) and enter {bookingId}. Chat messages don’t change the scheduled return.</p>
       ) : (
@@ -281,7 +285,7 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
   returnOptions?: ReturnOptions;
   children?: ReactNode;
 }) {
-  const { title, label, review, caution, canSubmit, gracePassed, windowClosed } = useAttendance(handoff);
+  const { title, label, caution, statementAt, review, canDecide, canWrite, canSubmit, gracePassed, windowClosed } = useAttendance(handoff);
   const router = useRouter();
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
@@ -361,8 +365,21 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
         ) : (
           <>
             <p>Continue the handoff below. A delay alone won’t cancel the rental or deduct trust points.</p>
-            {canSubmit ? (
+            {canDecide ? (
               <p>An Admin can now review attendance. If they confirm you missed this handoff, a {points}-point trust penalty applies.</p>
+            ) : handoff.stage === "RETURN" ? (
+              <>
+                <p>
+                  Admin can investigate now. The wait for a decision is {reviewMinutes < GRACE_MINUTES
+                    ? `${reviewMinutes} minutes` : `${RETURN_REVIEW_HOURS} hours`} from the scheduled return.
+                  The earliest decision time is <time dateTime={new Date(review).toISOString()}>{formatRentalTime(new Date(review))}</time>.
+                  Regular hourly charges may still apply.
+                </p>
+                {!statement && <p>{canSubmit
+                  ? "You can send a private statement below to explain the delay."
+                  : <>Write your statement below. You can send it from{" "}
+                    <time dateTime={new Date(statementAt).toISOString()}>{formatRentalTime(new Date(statementAt))}</time>.</>}</p>}
+              </>
             ) : (
               <p>The {reviewMinutes}-minute grace period ends at <time dateTime={new Date(review).toISOString()}>{formatRentalTime(new Date(review))}</time>. You can then send a private statement and Admin can review attendance.</p>
             )}
@@ -397,7 +414,7 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
               owner={returnOptions.owner}
             />
           )}
-          <ArrangeReturn options={returnOptions} bookingId={handoff.bookingId} afterGrace={canSubmit || !!decision}
+          <ArrangeReturn options={returnOptions} bookingId={handoff.bookingId} afterGrace={canSubmit || !!decision} reviewMinutes={reviewMinutes}
             rescheduling={!!missedBy} windowClosed={windowClosed} />
         </>
       )}
@@ -409,11 +426,12 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
             <p className="whitespace-pre-wrap">{statement}</p>
           </Disclosure>
         </div>
-      ) : canSubmit && (
+      ) : canWrite && (
         <Disclosure title="Add a private statement">
           <form onSubmit={send} className="space-y-3">
             <p id={`statement-help-${handoff.stage}`} className="text-muted">
               You can send one statement to Admin for this {label.toLowerCase()}. The other participant can’t see it. Leave out contact details and ID numbers.
+              {!canSubmit && " Keep this page open. Unsent drafts aren’t saved."}
             </p>
             <label className="grid gap-2 font-medium">
               What happened?
@@ -424,7 +442,7 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
             </label>
             <p id={`statement-count-${handoff.stage}`} className="text-muted">{draft.length} / 500 characters</p>
             {error && <p role="alert" className="text-danger">{error}</p>}
-            <button className="action-primary" type="submit" disabled={sending}>
+            <button className="action-primary" type="submit" disabled={!canSubmit || sending}>
               {sending ? "Sending…" : "Send statement"}
             </button>
           </form>

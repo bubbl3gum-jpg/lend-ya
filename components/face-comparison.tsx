@@ -7,7 +7,7 @@ import { LivePracticeCamera } from "./live-practice-camera";
 import { documentInFrame } from "@/lib/identity/document-continuity";
 import { comparisonText } from "@/lib/i18n/face-comparison";
 import {
-  clearFrame, cropFrame, faceRect, guides, heldPortraitRect, photoDocuments,
+  clearFrame, cropFrame, faceRect, guides, heldPortraitRect, jpegPhoto, photoDocuments,
   portraitPixels, type PhotoDocument,
 } from "@/lib/identity/practice-camera-frames";
 
@@ -42,8 +42,25 @@ function releasePixels(pixels: ImageData) {
   if (pixels.data.byteLength) pixels.data.fill(0);
 }
 
-export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) {
-  const [progress, setProgress] = useState<"saving" | "saved" | "retry" | null>(null);
+export function FaceComparison({ onboardingStep, savePhotosAvailable = false, accountPhotos, registration }: {
+  onboardingStep?: string;
+  savePhotosAvailable?: boolean;
+  accountPhotos?: "saved" | { step: string };
+  registration?: {
+    submit: (body: FormData, signal: AbortSignal) => Promise<Response>;
+    back: () => void;
+  };
+}) {
+  const [optIn, setOptIn] = useState(false);
+  const [progress, setProgress] = useState<"saving" | "saved" | "photosSaved" | "retry" | null>(null);
+  const [savedHere, setSavedHere] = useState(false);
+  const alreadySaved = accountPhotos === "saved" || savedHere;
+  const redo = typeof accountPhotos === "object" && !alreadySaved;
+  const uploadStep = savePhotosAvailable && !alreadySaved
+    ? onboardingStep ?? (redo ? accountPhotos.step : undefined) : undefined;
+  const requiredStorage = !!registration || !!(onboardingStep && uploadStep);
+  const savePhotos = requiredStorage || (!!uploadStep && optIn);
+  const initialStage = registration ? "consent" : "idle";
   async function rememberStep() {
     setProgress("saving");
     try {
@@ -58,7 +75,7 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
   }
   const { locale } = useLocale();
   const t = comparisonText(locale);
-  const [stage, setStage] = useState<Stage>("idle");
+  const [stage, setStage] = useState<Stage>(initialStage);
   const [consent, setConsent] = useState(false);
   const [kind, setKind] = useState<PhotoDocument | null>(null);
   const [mirrorSelfie, setMirrorSelfie] = useState(true);
@@ -66,7 +83,9 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
   const boxes = guides(kind ?? "national", vertical);
   const [direction, setDirection] = useState<Direction | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [busy, setBusy] = useState<"checking" | "checkingHeld" | "motionBusy" | "comparing" | null>(null);
+  // A server or registration failure must not overwrite what the device actually checked.
+  const [localResult, setLocalResult] = useState<Feedback | null>(null);
+  const [busy, setBusy] = useState<"checking" | "checkingHeld" | "motionBusy" | "comparing" | "uploading" | null>(null);
   const card = useRef<HTMLCanvasElement | null>(null);
   const selfie = useRef<HTMLCanvasElement | null>(null);
   const center = useRef<HTMLCanvasElement | null>(null);
@@ -89,14 +108,16 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
   }, [cancelOperation]);
   const leave = useCallback((next: "idle" | "complete") => {
     clearCaptures();
+    setLocalResult(null);
     setConsent(false);
+    setOptIn(false);
     setKind(null);
     setVertical(false);
     setBusy(null);
     setFeedback(null);
     setDirection(null);
-    setStage(next);
-  }, [clearCaptures]);
+    setStage(next === "idle" ? initialStage : next);
+  }, [clearCaptures, initialStage]);
   useEffect(() => {
     const exit = () => leave("idle");
     window.addEventListener("pagehide", exit);
@@ -106,6 +127,9 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
   // Both automatic and manual shots must pass the same document checks.
   const checkFraming = useCallback((video: HTMLVideoElement) => {
     if (!kind) return false;
+    // Only the frontal selfie is kept. Once it contains the same ID, the
+    // disposable movement frame just needs to show the same person moving.
+    if (direction) return true;
     const rects = guides(kind, vertical);
     if (stage === "card") {
       const crop = cropFrame(video, rects.card);
@@ -115,7 +139,7 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
     const aligned = !!card.current && inFrame(card.current, video, rects);
     if (aligned) setFeedback(previous => previous === "sameCardRetry" ? null : previous);
     return aligned;
-  }, [kind, vertical, stage]);
+  }, [kind, vertical, stage, direction]);
 
   const previewPixels = useCallback((video: HTMLVideoElement | HTMLCanvasElement, follow: boolean) => {
     if (stage === "card" && kind) return [portraitPixels(video, guides(kind, vertical).card)];
@@ -127,6 +151,7 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
 
   function beginCapture(next: "card" | "selfie") {
     interrupt();
+    setLocalResult(null);
     setFeedback(null);
     setStage(next);
   }
@@ -165,7 +190,7 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
         return;
       }
       if (stage !== "selfie" || !card.current) return;
-      if (!inFrame(card.current, frame, boxes)) {
+      if ((!direction || !center.current) && !inFrame(card.current, frame, boxes)) {
         if (current()) { interrupt(); setFeedback("sameCardRetry"); }
         return;
       }
@@ -212,12 +237,13 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
     }
   }
   async function compare() {
-    if (!consent || !card.current || !selfie.current || busy || operation.current) return;
+    if (!consent || !kind || !card.current || !selfie.current || busy || operation.current) return;
     // A retaken ID must still correspond to the one in the retained selfie.
     if (!inFrame(card.current, selfie.current, boxes)) { setFeedback("sameCardRetry"); return; }
     const controller = new AbortController();
     operation.current = controller;
     setBusy("comparing");
+    setLocalResult(null);
     setFeedback(null);
     const inputs: ImageData[] = [];
     try {
@@ -226,14 +252,67 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
       inputs.push(portraitPixels(card.current, boxes.card));
       inputs.push(portraitPixels(selfie.current, faceRect));
       inputs.push(portraitPixels(selfie.current, heldPortraitRect(boxes.held)));
-      const verdict = await comparePracticePortraits(inputs[0], inputs[1], controller.signal, inputs[2]);
+      const verdict = await comparePracticePortraits(inputs[0], inputs[1], controller.signal, inputs[2], savePhotos);
+      inputs.splice(0).forEach(releasePixels);
       if (controller.signal.aborted) return;
-      if (verdict === "similar") {
-        leave("complete");
-        if (onboardingStep) await rememberStep();
+      setLocalResult(verdict);
+      if (verdict !== "similar") { setFeedback(verdict); return; }
+      if (savePhotos) {
+        const failed = registration ? "registrationFailed" : "photoFailed";
+        // A stalled upload must not trap the user on the review screen.
+        const timeout = window.setTimeout(() => {
+          if (!controller.signal.aborted) {
+            controller.abort();
+            setFeedback(failed);
+            setBusy(null);
+            operation.current = null;
+          }
+        }, 60_000);
+        try {
+          const [idPhoto, selfiePhoto] = await Promise.all([
+            jpegPhoto(card.current, controller.signal), jpegPhoto(selfie.current, controller.signal),
+          ]);
+          if (controller.signal.aborted) return;
+          const body = new FormData();
+          body.append("consent", registration ? "signup-30d-v2" : "voluntary-30d-v2");
+          body.append("kind", kind);
+          body.append("vertical", String(vertical));
+          body.append("idPhoto", idPhoto, "id.jpg");
+          body.append("selfie", selfiePhoto, "selfie.jpg");
+          setBusy("uploading");
+          if (!registration && uploadStep) body.append("step", uploadStep);
+          const response = registration ? await registration.submit(body, controller.signal) : await fetch("/api/account/photo-onboarding", {
+            method: "POST", body, signal: controller.signal, redirect: "error", credentials: "same-origin",
+          });
+          if (controller.signal.aborted) return;
+          if (response.status !== (registration ? 201 : 204)) {
+            if (response.status === 403 || response.status === 401) setFeedback("photoExpired");
+            else if (response.status === 429) setFeedback("photoLimit");
+            else if (registration && response.status === 503) setFeedback("unavailable");
+            else if (response.status === 409) setFeedback(registration ? "emailTaken" : "alreadyComplete");
+            else setFeedback(response.status === 422 ? "photoRetake" : failed);
+            return;
+          }
+          setSavedHere(true);
+          setProgress("photosSaved");
+          leave("complete");
+          if (registration) window.location.replace("/dashboard");
+        } catch {
+          if (!controller.signal.aborted) setFeedback(failed);
+        } finally {
+          window.clearTimeout(timeout);
+        }
+        return;
       }
-      else setFeedback(verdict);
-    } catch { if (!controller.signal.aborted) setFeedback("unavailable"); }
+      setProgress(null);
+      leave("complete");
+      if (onboardingStep) await rememberStep();
+    } catch {
+      if (!controller.signal.aborted) {
+        setFeedback("unavailable");
+        setLocalResult("unavailable");
+      }
+    }
     finally {
       inputs.forEach(releasePixels);
       if (operation.current === controller) { operation.current = null; setBusy(null); }
@@ -263,11 +342,17 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
       </label>}
     </div>
     {stage === "idle" && <>
+      {alreadySaved && <div className="border-l-2 border-brand pl-3">
+        <p className="font-semibold">{t.savedTitle}</p>
+        <p className="text-sm">{t.savedNote}</p>
+      </div>}
+      {redo && <p>{t.redoIntro}</p>}
       <p>{t.intro}</p>
+      {onboardingStep && uploadStep && <p>{t.storageIntro}</p>}
       <p className="text-sm text-[var(--muted-ink)]">{t.limits}</p>
     </>}
     {stage === "complete" && <>
-      <p role="status">{t.success}</p>
+      <p role="status">{progress === "photosSaved" ? t.photosSaved : redo ? t.deviceOnly : t.success}</p>
       <FaceCheckDetails t={t} result="similar" />
     </>}
     {stage === "complete" && onboardingStep && <>
@@ -276,12 +361,19 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
         <p>{locale === "zh-TW" ? "無法儲存進度，請重試或重新登入。" : "Couldn’t save your progress. Try again or sign back in."}</p>
         <button type="button" className="action-secondary" onClick={rememberStep}>{locale === "zh-TW" ? "重試" : "Retry"}</button>
       </div>}
-      {progress === "saved" && <button type="button" className="action-primary justify-self-start"
+      {(progress === "saved" || progress === "photosSaved") && <button type="button" className="action-primary justify-self-start"
         onClick={() => window.location.reload()}>{locale === "zh-TW" ? "繼續" : "Continue"}</button>}
     </>}
-    {(stage === "idle" || (stage === "complete" && !onboardingStep)) &&
-      <button type="button" className="action-primary justify-self-start" onClick={() => setStage("consent")}>{t.open}</button>}
+    {(stage === "idle" || (stage === "complete" && !onboardingStep && !registration)) &&
+      <button type="button" className="action-primary justify-self-start" onClick={() => setStage("consent")}>
+        {redo ? t.redo : alreadySaved ? t.localOnly : t.open}
+      </button>}
     {stage === "consent" && <>
+      {requiredStorage && <div id="signup-photo-notice" className="space-y-2 border-l-2 border-brand pl-3">
+        <p className="font-semibold">{registration ? t.signupStorageIntro : t.storageIntro}</p>
+        <p className="text-sm">{t.storageTerms}</p>
+      </div>}
+      {registration && <p className="text-sm">{t.intro}</p>}
       <fieldset className="grid gap-3 sm:grid-cols-2">
         <legend className="mb-3 font-semibold">{t.choose}</legend>
         {photoDocuments.map(id => <label key={id}
@@ -295,9 +387,17 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
         <input type="checkbox" checked={vertical} onChange={e => setVertical(e.target.checked)} />{t.vertical}
       </label>}
       <label className="flex items-start gap-3">
-        <input type="checkbox" className="mt-1" checked={consent} onChange={e => setConsent(e.target.checked)} />
-        <span>{t.consent} {onboardingStep && t.recorded}</span>
+        <input type="checkbox" className="mt-1" autoComplete="off" required checked={consent}
+          aria-describedby={requiredStorage ? "signup-photo-notice" : undefined} onChange={e => setConsent(e.target.checked)} />
+        <span>{requiredStorage ? t.requiredConsent : uploadStep ? t.deviceConsent : t.consent} {onboardingStep && t.recorded}</span>
       </label>
+      {uploadStep && !requiredStorage && <label className="flex items-start gap-3 rounded-xl border border-line p-4">
+        <input type="checkbox" autoComplete="off" className="mt-1" checked={optIn} onChange={e => setOptIn(e.target.checked)} />
+        <span>
+          <strong className="block">{t.storageConsent}</strong>
+          <span className="text-sm text-[var(--muted-ink)]">{t.storageTerms}</span>
+        </span>
+      </label>}
       <button type="button" className="action-primary justify-self-start disabled:opacity-60"
         disabled={!kind || !consent} onClick={() => beginCapture("card")}>{t.cardOpen}</button>
     </>}
@@ -318,19 +418,24 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
         action={stage === "card" ? t.cardTake : direction ? t.move : t.neutral} />
     </div>}
     {stage === "review" && <>
-      <p>{feedback && feedback !== "unavailable" ? t.reviewRetry : t.review}</p>
+      <p>{feedback && feedback !== "unavailable" && localResult !== "similar" ? t.reviewRetry : t.review}</p>
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <PhotoPreview frame={card} label={t.card} /><PhotoPreview frame={selfie} label={t.selfie} />
       </div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="action-primary" disabled={!!busy} onClick={compare}>{t.compare}</button>
+        <button type="button" className="action-primary" disabled={!!busy} onClick={compare}>
+          {registration ? t.compareAndCreate : savePhotos ? t.compareAndSave : t.compare}
+        </button>
         <button type="button" className="action-secondary" disabled={!!busy} onClick={() => beginCapture("card")}>{t.retakeCard}</button>
         <button type="button" className="action-secondary" disabled={!!busy} onClick={() => beginCapture("selfie")}>{t.retakeSelfie}</button>
       </div>
     </>}
     {!usingCamera && busy && <p role="status">{t[busy]}</p>}
     {!usingCamera && feedback && <p className="font-medium text-danger" role="alert">{t[feedback]}</p>}
-    {stage === "review" && feedback && <FaceCheckDetails t={t} result={feedback} />}
-    {stage !== "idle" && stage !== "complete" && <button type="button" className="min-h-10 justify-self-start text-sm underline" onClick={() => leave("idle")}>{t.exit}</button>}
+    {stage === "review" && feedback && <FaceCheckDetails t={t} result={localResult ?? feedback} />}
+    {stage !== "idle" && stage !== "complete" && <button type="button" className="min-h-10 justify-self-start text-sm underline"
+      disabled={busy === "uploading"} onClick={() => { leave("idle"); registration?.back(); }}>
+      {registration ? t.backToDetails : t.exit}
+    </button>}
   </section>;
 }

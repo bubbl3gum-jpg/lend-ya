@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { GRACE_MINUTES, TEST_PICKUP_MINUTES, TEST_RETURN_MINUTES, TEST_RECOVERY_MINUTES } from "@/lib/trust/policy";
+import { RETURN_REVIEW_HOURS, GRACE_MINUTES, TEST_PICKUP_MINUTES, TEST_RETURN_MINUTES, TEST_RECOVERY_MINUTES } from "@/lib/trust/policy";
 import type { LocationMode } from "@/lib/professor-workspace";
 
 export function DeveloperLocation({ initial, staging, timing }: { initial: LocationMode; staging?: boolean; timing?: boolean }) {
@@ -62,7 +62,7 @@ export function DeveloperLocation({ initial, staging, timing }: { initial: Locat
           {timing && mode && (
             <span className="mt-2 block font-medium">{mode.enabled
               ? `Pickup review opens after ${TEST_PICKUP_MINUTES} minute. Return reports, new return chats and Admin review open after ${TEST_RETURN_MINUTES} minutes. If Admin confirms a renter no-show, the renter has ${TEST_RECOVERY_MINUTES} minutes before simulated late fees start.`
-              : `Pickup and return reviews open after ${GRACE_MINUTES} minutes. Switching on shortens both waits for all open test bookings and shortens late-fee grace on new decisions.`}
+              : `Pickup reviews and return reports open after ${GRACE_MINUTES} minutes. Admin can investigate overdue returns immediately and decide after ${RETURN_REVIEW_HOURS} hours. Switching on shortens waits for all open test bookings.`}
               {" "}Saved decisions keep their original deadlines.
             </span>
           )}

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition, type FormEvent } from "react";
 import {
-  GRACE_MINUTES, TEST_RECOVERY_MINUTES, noShowPoints, returnUpdateText,
+  attendanceReviewAt, GRACE_MINUTES, TEST_RECOVERY_MINUTES, noShowPoints, returnUpdateText,
   type ReturnUpdateCode, type Stage, type TrustRow,
 } from "@/lib/trust/policy";
 import { AdminRecordLink, adminDate } from "./ui";
@@ -15,7 +15,7 @@ function rowId(row: TrustRow) {
 
 function canReview(row: TrustRow) {
   if (row.decision) return row.decision === "OWNER" || row.decision === "RENTER";
-  return row.openDisputeId == null;
+  return row.openDisputeId == null && row.decisionReady === true;
 }
 
 function missedLabel(stage: Stage, role: "OWNER" | "RENTER") {
@@ -600,6 +600,7 @@ export function TrustReviews({ outstanding = [], pending, reviewed }: {
           <ol className="divide-y divide-line">
             {group.rows.map(row => {
               const id = rowId(row);
+              const reviewAt = attendanceReviewAt(row.stage, Date.parse(row.dueAt), row.reviewMinutes);
               const actionable = canReview(row);
               const returnReview = row.stage === "RETURN" && row.decision === "RENTER" && row.returnOutstanding;
               const { missedMeetup, limitReached } = followUpPriority(row);
@@ -623,7 +624,7 @@ export function TrustReviews({ outstanding = [], pending, reviewed }: {
                       </p>
                       <p className="mt-1 text-sm">Owner · <bdi>{row.owner}</bdi> &nbsp; Renter · <bdi>{row.renter}</bdi></p>
                       {!row.decision && (row.reviewMinutes ?? GRACE_MINUTES) < GRACE_MINUTES && (
-                        <p className="mt-1 text-sm font-medium text-caution">Developer Mode · Review opened after {row.reviewMinutes} {row.reviewMinutes === 1 ? "minute" : "minutes"}.</p>
+                        <p className="mt-1 text-sm font-medium text-caution">Developer Mode · Decisions open after {row.reviewMinutes} {row.reviewMinutes === 1 ? "minute" : "minutes"}.</p>
                       )}
                       {row.openDisputeId != null && (
                         <p className="mt-2 text-sm">
@@ -631,6 +632,13 @@ export function TrustReviews({ outstanding = [], pending, reviewed }: {
                             Open dispute #{row.openDisputeId}
                           </Link>
                           {!row.decision && " · Attendance review is paused until the dispute is resolved."}
+                        </p>
+                      )}
+                      {row.returnOutstanding && !row.decision && !actionable && row.openDisputeId == null && (
+                        <p className="mt-2 text-sm text-muted">
+                          Check the booking and contact both people now. Refresh reviews at{" "}
+                          <time dateTime={new Date(reviewAt).toISOString()}>{adminDate(new Date(reviewAt))}</time>{" "}
+                          to decide attendance.
                         </p>
                       )}
                       {row.returnOutstanding && actionable && !row.decision && (

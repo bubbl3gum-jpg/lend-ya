@@ -236,6 +236,18 @@ test(
       // Existing rental form is explicitly English and remains mounted across discovery-language changes.
       const notes = page.locator('div[lang="en"] form textarea');
       await notes.fill("Unsaved rental notes 不變");
+      const reportListing = page.getByRole("button", {
+        name: locale === "en" ? "Report" : "檢舉",
+        exact: true,
+      });
+      await reportListing.press("Enter");
+      await expect(reportListing).toHaveAttribute("aria-expanded", "true");
+      await page.keyboard.press("Tab");
+      await expect(page.getByLabel(locale === "en" ? "Report reason" : "檢舉原因")).toBeFocused();
+      await page.getByRole("button", { name: locale === "en" ? "Cancel" : "取消", exact: true }).click();
+      await expect(reportListing).toBeFocused();
+      await expect(reportListing).toHaveAttribute("aria-expanded", "false");
+      await expect(notes).toHaveValue("Unsaved rental notes 不變");
       await page
         .locator(".heritage-preferences select")
         .first()

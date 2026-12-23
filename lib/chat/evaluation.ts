@@ -12,8 +12,11 @@ export function evaluate(examples:Example[], classify:(body:string)=>Decision) {
   const rows=examples.map(e=>({...e,actual:classify(e.body)}));
   const summary=(selected:typeof rows)=>{
     const categories=[...new Set(selected.flatMap(r=>[...r.expectedCategories,...r.actual.categories]))].sort();
-    const escalation=(outcome:ModerationOutcome)=>outcome==="FLAGGED"||outcome==="HELD";
-    return {technicalRejectionCount:selected.filter(r=>r.actual.outcome==="REJECTED").length,binaryEscalation:metrics(selected.filter(r=>r.expectedOutcome!=="REJECTED").map(r=>({expected:escalation(r.expectedOutcome),actual:escalation(r.actual.outcome)}))),
+    const escalation=(outcome:ModerationOutcome,categories:string[])=>outcome==="FLAGGED"||outcome==="HELD"||categories.includes("LINK_RISK");
+    return {technicalRejectionCount:selected.filter(r=>r.actual.categories.includes("TECHNICAL")).length,
+      binaryEscalation:metrics(selected.filter(r=>!r.expectedCategories.includes("TECHNICAL")).map(r=>({
+        expected:escalation(r.expectedOutcome,r.expectedCategories),actual:escalation(r.actual.outcome,r.actual.categories)
+      }))),
       outcomeConfusion:Object.fromEntries(["ALLOWED","FLAGGED","HELD","REJECTED"].map(e=>[e,Object.fromEntries(["ALLOWED","FLAGGED","HELD","REJECTED"].map(a=>[a,selected.filter(r=>r.expectedOutcome===e&&r.actual.outcome===a).length]))])),
       categories:Object.fromEntries(categories.map(c=>[c,metrics(selected.map(r=>({expected:r.expectedCategories.includes(c),actual:r.actual.categories.includes(c)})))]))};
   };

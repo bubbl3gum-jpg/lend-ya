@@ -24,10 +24,10 @@ import {
   adminDate,
   adminMoney,
 } from "@/components/admin/ui";
-async function recordId(params: Promise<{ id: string }>) {
-  await requireAdminPage();
+async function detailAccess(params: Promise<{ id: string }>) {
+  const admin = await requireAdminPage();
   try {
-    return adminRecordId((await params).id);
+    return { id: adminRecordId((await params).id), viewerId: admin.id };
   } catch (error) {
     if (error instanceof AdminInputError) notFound();
     throw error;
@@ -65,7 +65,8 @@ export async function AdminUserDetail({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const record = await getAdminUser(await recordId(params));
+  const { id } = await detailAccess(params);
+  const record = await getAdminUser(id);
   if (!record) notFound();
   return (
     <>
@@ -202,7 +203,7 @@ export async function AdminListingDetail({
   params: Promise<{ id: string }>;
   investigationContext?: React.ReactNode;
 }) {
-  const record = await getAdminListing(await recordId(params));
+  const record = await getAdminListing((await detailAccess(params)).id);
   if (!record) notFound();
   return (
     <>
@@ -335,7 +336,7 @@ export async function AdminBookingDetail({
   params: Promise<{ id: string }>;
   investigationContext?: React.ReactNode;
 }) {
-  const record = await getAdminBooking(await recordId(params));
+  const record = await getAdminBooking((await detailAccess(params)).id);
   if (!record) notFound();
   const billing = await adminBookingBilling(record.id);
   return (

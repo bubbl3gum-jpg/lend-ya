@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { stagingOrigin } from "@/lib/staging-config";
 import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
 import { handoffQuery } from "./timing";
+import { caseQueue, countTrustReviews } from "./ledger";
 import { TEST_RETURN_MINUTES, recoveryWindow, scoreHistory, type MemberHandoff, type ReturnCase, type TrustRow, type TrustChange, type TrustSummary } from "./policy";
 
 export const trustEnabled = cache(async () =>
@@ -173,32 +174,12 @@ export async function fastHandoffsActive() {
   return timing.minutes === TEST_RETURN_MINUTES;
 }
 
-// The dashboard count and queue prioritize requests with no later reply.
-function caseQueue(token: string, adminId: number, bookingId?: number) {
-  return Prisma.sql`WITH cases AS MATERIALIZED (
-    SELECT q.*, CASE WHEN q.outstanding AND q.action='RENTER'
-      THEN manual_panel.return_case_status(${token}::text,${adminId}::int,q.booking_id)
-      END AS "returnCase"
-    FROM manual_panel.attendance_queue q
-    ${bookingId === undefined ? Prisma.empty : Prisma.sql`WHERE q.booking_id=${bookingId}::int`}
-  ), eligible AS MATERIALIZED (
-    SELECT *, (("returnCase"->>'requestedAt')::timestamptz >=
-      COALESCE(("returnCase"#>>'{update,at}')::timestamptz,'-infinity'::timestamptz)) IS TRUE AS requested
-    FROM cases
-  )`;
-}
-
 export async function pendingTrustCount() {
   const admin = await requireAdminPage();
   if (!(await trustEnabled())) return null;
   const token = await currentSessionToken();
   if (!token) return null;
-  const [row] = await handoffQuery(prisma.$queryRaw<{ count: number; returns: number; requested: number }[]>`
-    ${caseQueue(token, admin.id)}
-    SELECT count(*) FILTER (WHERE action IS NULL AND open_dispute_id IS NULL)::int AS count,
-           count(*) FILTER (WHERE outstanding)::int AS returns,
-           count(*) FILTER (WHERE requested)::int AS requested
-    FROM eligible`);
+  const [row] = await handoffQuery(countTrustReviews(prisma, token, admin.id));
   return row;
 }
 
@@ -226,10 +207,10 @@ export async function adminTrustQueue(page = 1, bookingId?: number) {
          ORDER BY recorded_at DESC, booking_id, stage LIMIT ${size + 1} OFFSET ${offset})
     )
     SELECT b.id AS "bookingId", q.stage, l.title, statement_timestamp() AS "asOf",
-      manual_panel.handoff_minutes(q.stage) AS "reviewMinutes",
+      manual_panel.handoff_minutes(q.stage) AS "reviewMinutes", q.decision_ready AS "decisionReady",
       -- Only a triage hint for the Admin. No message text, read receipts or
       -- private statement is used to identify a missing return participant.
-      CASE WHEN q.outstanding AND q.action IS NULL AND q.open_dispute_id IS NULL
+      CASE WHEN q.outstanding AND q.decision_ready
             AND manual_panel.handoff_minutes(q.stage)=${TEST_RETURN_MINUTES} THEN (
         SELECT CASE WHEN count(*)=2 THEN 'BOTH' ELSE min(side) END
         FROM (VALUES (b."ownerId",'OWNER'), (b."renterId",'RENTER')) person(id,side)

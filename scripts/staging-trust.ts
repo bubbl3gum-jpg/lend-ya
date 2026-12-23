@@ -2,7 +2,7 @@ import { installReturnCases } from "./staging-return-case";
 import { installReturnFollowUp } from "./staging-return-follow-up";
 import { installStagingReturnPlan } from "./staging-return-plan";
 import type { Client } from "pg";
-import { GRACE_MINUTES, TEST_PICKUP_MINUTES, TEST_RETURN_MINUTES, NO_SHOW_POINTS, OWNER_RETURN_POINTS, REWARD_POINTS } from "../lib/trust/policy";
+import { GRACE_MINUTES, RETURN_REVIEW_HOURS, TEST_PICKUP_MINUTES, TEST_RETURN_MINUTES, NO_SHOW_POINTS, OWNER_RETURN_POINTS, REWARD_POINTS } from "../lib/trust/policy";
 
 // Provisioned in the same transaction as the other isolated Railway features.
 // There is no grant to change a User's trustScore or edit a submitted event.
@@ -29,7 +29,7 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
     CREATE UNIQUE INDEX IF NOT EXISTS attendance_reversal ON manual_panel.attendance_action
       (booking_id,stage) WHERE action='REVERSE';
 
-    -- The preview service and old callers keep the normal window. No pooled
+    -- Both sites opt in locally. Unbound callers keep the normal window. No pooled
     -- session flag survives the transaction. False or missing modes fail closed.
     CREATE OR REPLACE FUNCTION manual_panel.handoff_minutes(phase text)
     RETURNS integer LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $minutes$
@@ -53,7 +53,13 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
             AND a.stage=phase.stage AND a.developer_timing AND a.action IN ('OWNER','RENTER'))
         ) AS reviewable,
         (SELECT d.id FROM public."Dispute" d WHERE d."bookingId"=b.id AND d.status='OPEN'
-           ORDER BY d.id DESC LIMIT 1) AS open_dispute_id
+           ORDER BY d.id DESC LIMIT 1) AS open_dispute_id,
+        -- Availability for statements and chat is independent of the first decision.
+        phase.due_at + CASE
+          WHEN phase.stage='RETURN' AND manual_panel.handoff_minutes(phase.stage)=${GRACE_MINUTES}
+            THEN interval '${RETURN_REVIEW_HOURS} hours'
+          ELSE make_interval(mins => manual_panel.handoff_minutes(phase.stage))
+        END AS decision_at
       FROM public."Booking" b JOIN public."RentalCustody" c ON c."bookingId"=b.id
       CROSS JOIN LATERAL (VALUES (
         CASE WHEN c."pickupAt" IS NULL THEN 'PICKUP' ELSE 'RETURN' END,
@@ -66,7 +72,7 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
             OR (b.status='RETURN_PENDING' AND c.submitted) OR b.status='DISPUTED')));
 
     CREATE OR REPLACE VIEW manual_panel.attendance_stage AS
-      SELECT booking_id,stage,due_at,reviewable FROM manual_panel.attendance_schedule s
+      SELECT booking_id,stage,due_at,reviewable,decision_at FROM manual_panel.attendance_schedule s
       WHERE s.open_dispute_id IS NULL AND NOT EXISTS (
         SELECT FROM manual_panel.attendance_action a
         WHERE a.booking_id=s.booking_id AND a.stage=s.stage AND a.action<>'NOTE'
@@ -81,10 +87,13 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
     -- Open disputes go to the existing case, without a parallel judgment.
     CREATE OR REPLACE VIEW manual_panel.attendance_queue AS
       SELECT booking_id, stage, s.due_at, s.open_dispute_id, d.action,d.note,d.recorded_at,
-        (s.stage='RETURN' AND s.reviewable) IS TRUE AS outstanding
+        (s.stage='RETURN') IS TRUE AS outstanding,
+        (d.action IS NULL AND s.open_dispute_id IS NULL
+          AND s.decision_at<=statement_timestamp() AT TIME ZONE 'UTC') IS TRUE AS decision_ready
       FROM manual_panel.attendance_schedule s FULL JOIN manual_panel.attendance_decision d
         USING (booking_id,stage)
-      WHERE s.reviewable OR d.action IS NOT NULL;
+      WHERE (s.stage='RETURN' AND s.due_at<=statement_timestamp() AT TIME ZONE 'UTC')
+         OR s.reviewable OR d.action IS NOT NULL;
 
     -- Approval is the same unique, immutable event used to pay both wallets.
     -- A pending bill or a failed payment is never a point. Use the billing
@@ -180,6 +189,13 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
       IF p_action<>'REVERSE' AND NOT EXISTS (
         SELECT FROM manual_panel.attendance_stage WHERE booking_id=p_booking AND stage=p_stage AND reviewable
       ) THEN RETURN 'unavailable'; END IF;
+
+      -- Recheck under the booking lock for both services, including older callers.
+      -- Replays and reversals of existing decisions retain their original effect.
+      IF p_action IN ('OWNER','RENTER','DISMISS') AND NOT EXISTS (
+        SELECT FROM manual_panel.attendance_stage WHERE booking_id=p_booking AND stage=p_stage
+          AND decision_at<=statement_timestamp() AT TIME ZONE 'UTC'
+      ) THEN RETURN 'waiting'; END IF;
 
       fast := manual_panel.handoff_minutes(p_stage) < ${GRACE_MINUTES};
       IF p_action IN ('OWNER','RENTER') THEN

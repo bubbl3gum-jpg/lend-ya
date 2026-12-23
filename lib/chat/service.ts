@@ -88,8 +88,8 @@ export async function createConversation(userId: number, body: Record<string, un
     return { conversationId: c.id };
   });
 }
-function messageDto(m: { id: number; sequence: number; updatedSequence: number; deliverySequence: number | null; senderId: number; body: string; status: string; bookingId: number | null; createdAt: Date }) {
-  return { id: m.id, sequence: m.sequence, updatedSequence: m.updatedSequence, deliverySequence: m.deliverySequence, senderId: m.senderId, body: m.body, status: m.status, bookingId: m.bookingId, createdAt: m.createdAt.toISOString() };
+function messageDto(m: { id: number; sequence: number; updatedSequence: number; deliverySequence: number | null; senderId: number; body: string; status: string; ruleCodes: string[]; bookingId: number | null; createdAt: Date }) {
+  return { id: m.id, sequence: m.sequence, updatedSequence: m.updatedSequence, deliverySequence: m.deliverySequence, senderId: m.senderId, body: m.body, status: m.status, linkBlocked: m.status === "REJECTED" && m.ruleCodes.includes("LINK_BLOCKED"), bookingId: m.bookingId, createdAt: m.createdAt.toISOString() };
 }
 async function bookingReference(tx: Tx, c: { listingId: number; ownerId: number; borrowerId: number }, id: number) {
   const b = await tx.booking.findUnique({ where: { id } });
@@ -111,7 +111,7 @@ export async function sendMessage(userId: number, conversationId: number, body: 
   const bookingId = body.bookingId === undefined ? null : integer(body.bookingId);
   const requestHash = hash(JSON.stringify({ conversationId, content, bookingId }));
   const decision = moderateText(content);
-  if (decision.outcome === "REJECTED") fail(422, "MESSAGE_REJECTED", "Message violates technical text limits.");
+  if (decision.outcome === "REJECTED" && !decision.ruleCodes.includes("LINK_BLOCKED")) fail(422, "MESSAGE_REJECTED", "Message violates technical text limits.");
   return prisma.$transaction(async (tx) => {
     const c = await locked(tx, conversationId, userId);
     await member(tx, c.id, userId);
@@ -125,8 +125,12 @@ export async function sendMessage(userId: number, conversationId: number, body: 
     await rate(tx, userId, "send", 20, 60);
     const duplicate = await tx.chatMessage.findFirst({ where: { senderId: userId, normalizedHash, createdAt: { gt: new Date(Date.now()-60000) } } });
     if (duplicate) fail(429, "DUPLICATE_CONTENT", "Repeated message content is temporarily limited. Retry the original message key after connection failure.");
-    const sequence = c.version + 1, delivered = decision.outcome !== "HELD";
-    await tx.conversation.update({ where: { id: c.id }, data: { version: sequence, lastActivityAt: new Date() } });
+    // Keep a private receipt and immutable evidence even when delivery is denied.
+    const sequence = c.version + 1;
+    const delivered = decision.outcome === "ALLOWED" || decision.outcome === "FLAGGED";
+    await tx.conversation.update({ where: { id: c.id }, data: {
+      version: sequence, ...(delivered ? { lastActivityAt: new Date() } : {}),
+    } });
     const m = await tx.chatMessage.create({ data: { conversationId: c.id, senderId: userId, clientMessageId: key, requestHash, contentHash: hash(content), normalizedHash, body: content, sequence, updatedSequence: sequence, deliverySequence: delivered ? sequence : null, status: decision.outcome, categories: decision.categories, ruleCodes: decision.ruleCodes, policyVersion: CHAT_POLICY_VERSION, bookingId } });
     if (decision.outcome !== "ALLOWED") await tx.chatModerationCase.create({ data: { conversationId: c.id, messageId: m.id, targetUserId: userId, kind: "SYSTEM", category: decision.categories[0], evidence: await evidence(tx, c.id, m.id), dedupKey: `system:${m.id}` } });
     await enqueueAnalysis(tx, m.id, c.id, sequence, c.listing.title);
@@ -200,7 +204,17 @@ export async function coordination(userId: number, id: number, body: Record<stri
     let record = await tx.chatModerationCase.findUnique({ where: { dedupKey } });
     if (!record) {
       await rate(tx,userId,"coordination",3,86400);
-      record = await tx.chatModerationCase.create({ data: { conversationId: id, targetUserId: userId, reporterId: userId, kind: "COORDINATION", category: "RENTAL_SUPPORT", evidence: { bookingId, messages: [] }, dedupKey } });
+      // A listing thread may cover multiple rentals. Share only delivered messages
+      // explicitly linked to this verified booking, within the case evidence limit.
+      const messages = await tx.chatMessage.findMany({
+        where: { conversationId: id, bookingId, status: { in: ["ALLOWED", "FLAGGED"] }, deliverySequence: { not: null } },
+        orderBy: { deliverySequence: "desc" }, take: 5,
+        select: { id: true, contentHash: true },
+      });
+      record = await tx.chatModerationCase.create({ data: {
+        conversationId: id, targetUserId: userId, reporterId: userId, kind: "COORDINATION", category: "RENTAL_SUPPORT",
+        evidence: { bookingId, capturedAt: new Date().toISOString(), messages }, dedupKey,
+      } });
       await event(tx,"COORDINATION_REQUEST",dedupKey,{ caseId: record.id, bookingId });
     }
     return { caseId: record.id, bookingUrl: `/bookings/${bookingId}`, supportUrl: "/customer-service", message: "Coordination request recorded for review. Existing return, inspection and dispute controls remain available. No booking state changed." };

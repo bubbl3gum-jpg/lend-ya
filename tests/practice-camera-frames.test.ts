@@ -84,3 +84,40 @@ test("the portrait crops match the unmirrored guide on landscape and portrait ca
     assert.equal(result.released, true);
   }
 });
+
+test("upload JPEGs fit server limits and preserve the unmirrored native shot", async t => {
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const bundle = await build({
+    entryPoints: ["lib/identity/practice-camera-frames.ts"], bundle: true, write: false,
+    format: "iife", globalName: "Frames", platform: "browser", logLevel: "silent",
+  });
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const sizes = await page.evaluate(async () => {
+    const frames = (window as unknown as { Frames: typeof import("../lib/identity/practice-camera-frames") }).Frames;
+    const sizes = [];
+    for (const width of [480, 800, 1200, 1600, 1920]) {
+      const frame = document.createElement("canvas");
+      frame.width = width;
+      frame.height = width * 3 / 4;
+      const draw = frame.getContext("2d")!;
+      draw.fillStyle = "red";
+      draw.fillRect(0, 0, width / 2, frame.height);
+      draw.fillStyle = "blue";
+      draw.fillRect(width / 2, 0, width / 2, frame.height);
+      const blob = await frames.jpegPhoto(frame, new AbortController().signal);
+      if (blob.type !== "image/jpeg" || blob.size > 2 * 1024 * 1024) throw Error("Invalid encoding");
+      if (frame.width !== width || frame.height !== width * 3 / 4) throw Error("Native frame resized");
+      const bitmap = await createImageBitmap(blob);
+      sizes.push([bitmap.width, bitmap.height]);
+      draw.drawImage(bitmap, 0, 0, width, frame.height);
+      bitmap.close();
+      if (draw.getImageData(8, 8, 1, 1).data[0] < 230 || draw.getImageData(width - 8, 8, 1, 1).data[2] < 230)
+        throw Error("Upload orientation changed");
+      frames.clearFrame(frame);
+    }
+    return sizes;
+  });
+  assert.deepEqual(sizes, [[800, 600], [800, 600], [1200, 900], [1600, 1200], [1600, 1200]]);
+});

@@ -12,17 +12,7 @@ import { scopedSupportService } from "./service";
 let pool: Pool | undefined;
 export async function ownedSupportRuntime() {
   const c = supportStaffConfig();
-  await assertSupportOwnership(
-    {
-      query: async (sql, values) => ({
-        rows: await prisma.$queryRawUnsafe<Record<string, unknown>[]>(
-          sql,
-          ...(values ?? []),
-        ),
-      }),
-    },
-    c,
-  );
+  await assertSupportOwnership(prisma, c);
   const r = await prisma.$queryRaw<
     { safe: boolean }[]
   >`SELECT NOT(r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolbypassrls OR has_schema_privilege(current_user,'public','CREATE') OR has_schema_privilege(current_user,'hustlen_support_candidate','CREATE') OR has_table_privilege(current_user,'public."SupportMessage"','SELECT') OR has_table_privilege(current_user,'hustlen_support_candidate.reply','SELECT') OR has_table_privilege(current_user,'hustlen_support_candidate.audit','INSERT') OR has_table_privilege(current_user,'public."StaffMfaAssurance"','INSERT') OR has_any_column_privilege(current_user,'public."AuthSession"','INSERT') OR has_any_column_privilege(current_user,'public."AuthSession"','UPDATE') OR has_column_privilege(current_user,'public."User"','passwordHash','UPDATE')) safe FROM pg_roles r WHERE rolname=current_user`;

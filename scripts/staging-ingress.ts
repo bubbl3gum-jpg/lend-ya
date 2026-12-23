@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { stagingOrigin } from "../lib/staging-config";
+import { primaryStagingOrigin, stagingOrigin } from "../lib/staging-config";
+import { serveSharedListingMedia } from "./staging-shared-media";
 
 type Handler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
 const digest = (text: string) => createHash("sha256").update(text).digest();
@@ -14,6 +15,7 @@ export function stagingIngress(handle: Handler, env: NodeJS.ProcessEnv = process
   }
   const expected = digest("Basic " + Buffer.from("tester:" + password).toString("base64"));
   const host = new URL(origin).host;
+  const primary = primaryStagingOrigin(env);
   return async (request, response) => {
     const { headers, method, url } = request;
     response.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
@@ -42,6 +44,7 @@ export function stagingIngress(handle: Handler, env: NodeJS.ProcessEnv = process
         .end("Private staging. Use the tester credentials provided by the workspace owner.");
       return;
     }
+    if (primary && await serveSharedListingMedia(primary, request, response)) return;
     // App sessions and actor authorization remain separate from access to the test site.
     delete headers.authorization;
     headers["x-forwarded-host"] = host;

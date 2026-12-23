@@ -46,8 +46,9 @@ self.onmessage = async ({ data }) => {
       } else if (data.mode === "held") {
         result = await checkHeldPortrait(data.images[0], detector, ort);
       } else {
-        const recognizer = await load("recognizer.onnx");
-        result = await evaluate(data, detector, recognizer, ort);
+        // Just locating the ID portrait doesn't require the 37 MB recognizer.
+        const recognizer = data.mode === "document" ? null : await load("recognizer.onnx");
+        result = await evaluate(data, detector, recognizer, ort, data.forStorage === true);
       }
     } finally {
       busy = false;

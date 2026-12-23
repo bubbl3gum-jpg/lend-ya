@@ -21,7 +21,7 @@ import { recordPhotoAcknowledgement } from "../lib/identity/portrait-workspace";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { grantExistingStagingReviewer, verifyStagingReviewer } from "../scripts/staging-chat-reviewer";
-import { claimStagingDatabase, installStagingAccess } from "../scripts/staging-database";
+import { claimStagingDatabase, installSignupPhotoTable, installStagingAccess } from "../scripts/staging-database";
 import { stagingRole, verifiedStagingWorkspace } from "../lib/staging-workspace";
 import { activeMemberPublications, appendAnnouncementEvent, insertDraft, publishToMembers } from "../lib/announcements/draft";
 
@@ -97,6 +97,9 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     await assert.rejects(claimStagingDatabase(owner), /nonempty/);
     assert.equal((await owner.query("SELECT FROM pg_roles WHERE rolname=$1", [stagingRole])).rowCount, 0);
     await owner.query("DROP TABLE existing_record");
+    const secondary = { ...env, RAILWAY_SERVICE_NAME: "lendya-eugene", STAGING_ORIGIN: "https://lendya-eugene-staging.up.railway.app" };
+    await assert.rejects(installSignupPhotoTable(owner, env), /Wrong staging service/);
+    await assert.rejects(installSignupPhotoTable(owner, secondary), /unrelated/);
     await claimStagingDatabase(owner);
     await assert.rejects(claimStagingDatabase(owner, { ...env, RAILWAY_PROJECT_ID: randomUUID() }), /unrelated/);
     await assert.rejects(installStagingAccess(owner));
@@ -104,6 +107,14 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
       await claimStagingDatabase(owner);
       command("npm", "run", "db:migrate");
       command("npm", "run", "mrt:import");
+      if (!run) {
+        // Model the existing staging database before this additive migration.
+        await owner.query('DROP TABLE "SignupPhotoPair"');
+        await assert.rejects(installSignupPhotoTable(owner, { ...secondary, RAILWAY_PROJECT_ID: randomUUID() }), /unrelated/);
+        await installSignupPhotoTable(owner, secondary);
+        await installSignupPhotoTable(owner, secondary);
+        assert.equal(await runtime.signupPhotoPair.count(), 0);
+      }
       await installStagingAccess(owner);
       assert.equal(await runtime.mrtStation.count(), 120);
       assert.equal((await runtime.$queryRaw<{ enabled: boolean }[]>`SELECT enabled FROM manual_panel.location_event`).length, 1);
@@ -199,6 +210,7 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
         'UPDATE "Dispute" SET status=\'RESOLVED\'',
         'INSERT INTO "ChatReviewer"("userId") SELECT id FROM "User" WHERE role=\'USER\'',
         'UPDATE "ChatReviewer" SET enabled=true', 'DELETE FROM "ChatMessage"',
+        'DELETE FROM "SignupPhotoPair"', 'UPDATE "SignupPhotoPair" SET "userId"=1',
         'DELETE FROM "ChatOutboxEvent"', 'DELETE FROM "MessageReport"',
         'UPDATE "UserBlock" SET "createdAt"=now()', 'INSERT INTO "ChatAnalysisJob" DEFAULT VALUES',
         'DELETE FROM "BookingEvidencePhoto"', 'DELETE FROM "AdminAuditLog"',

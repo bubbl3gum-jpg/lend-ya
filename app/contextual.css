@@ -440,6 +440,10 @@ html[data-theme="dark"] .header-moon {
 .auth-shell form {
   background: var(--sheet);
 }
+.auth-shell:has(.signup-camera) {
+  width: min(100% - 2rem, 60rem);
+  padding-block: 1.5rem;
+}
 .pilot-shell {
   max-width: 100%;
   border-top: 3px solid var(--clay);

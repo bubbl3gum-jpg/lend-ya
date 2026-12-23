@@ -139,7 +139,7 @@ export async function AdminCaseDirectory({
                   "REPORT_RESOLVED",
                   "DISPUTE_RESOLVED",
       "EVIDENCE_VIEWED",
-      "CHAT_CASE_CLAIMED", "CHAT_EVIDENCE_VIEWED", "CHAT_CASE_DECIDED", "CHAT_WARNING", "CHAT_REVIEWER_GRANT",
+      "CHAT_CASE_CLAIMED", "CHAT_EVIDENCE_VIEWED", "CHAT_LOG_VIEWED", "SIGNUP_PHOTOS_VIEWED", "CHAT_CASE_DECIDED", "CHAT_WARNING", "CHAT_REVIEWER_GRANT",
                 ].map((v) => (
                   <option key={v}>{v}</option>
                 ))}

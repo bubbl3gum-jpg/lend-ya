@@ -16,8 +16,14 @@ type Reschedule = { at: string; accepted: boolean; declined: boolean; missed?: b
 export type Stage = "PICKUP" | "RETURN";
 export type Decision = "OWNER" | "RENTER" | "DISMISS" | "REVERSE";
 export type TrustSummary = { score: number; base: number; rewarded: number; misses: number; ownerReturnMisses: number; disputePoints?: number };
-// The attendance threshold makes a handoff reviewable. Only an Admin finding
-// starts the separate clock for return recovery and additional fees.
+// The first return decision is timed from the agreed end. A renter no-show
+// finding starts a new, independent grace period for late fees.
+export const RETURN_REVIEW_HOURS = 24;
+export function attendanceReviewAt(stage: Stage, due: number, statementMinutes = GRACE_MINUTES) {
+  const minutes = stage === "RETURN" && statementMinutes === GRACE_MINUTES
+    ? RETURN_REVIEW_HOURS * 60 : statementMinutes;
+  return due + minutes * 60_000;
+}
 export const RETURN_GRACE_HOURS = 24;
 export const RETURN_LIMIT_HOURS = 14 * 24;
 type RecoveryWindow = { reviewMinutes?: number; fastRecovery?: boolean; graceEndsAt?: string; returnLimitAt?: string };
@@ -65,6 +71,7 @@ export type MemberHandoff = RecoveryWindow & {
   note: string | null;
 };
 export type TrustRow = RecoveryWindow & {
+  decisionReady?: boolean;
   returnCase?: ReturnCase | null;
   checkOn?: "OWNER" | "RENTER" | "BOTH" | null;
   asOf?: string;

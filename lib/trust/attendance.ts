@@ -5,8 +5,9 @@ import { parseRequiredString } from "@/lib/api-validation";
 import { prisma } from "@/lib/prisma";
 import { stagingOrigin } from "@/lib/staging-config";
 import { handoffQuery } from "./timing";
-import { returnUpdateText } from "./policy";
+import { RETURN_REVIEW_HOURS, returnUpdateText } from "./policy";
 import { trustEnabled } from "./service";
+import { writeAttendance } from "./ledger";
 
 export async function checkAttendanceRequest(request: Request) {
   const origin = stagingOrigin();
@@ -29,9 +30,9 @@ export async function recordAttendance(actor: number, id: number, stage: unknown
     throw new AdminInputError("Review both sides before confirming a no-show.");
   const token = await currentSessionToken();
   if (!token) throw new AdminInputError("Sign in again.", 401);
-  const [row] = await handoffQuery(prisma.$queryRaw<{ result: string }[]>`
-    SELECT manual_panel.record_attendance(${token}::text,${actor}::int,${id}::int,
-      ${stage}::text,${action}::text,${note}::text,${review}::text) AS result`);
+  const row = await writeAttendance(prisma, token, actor, id, stage, action, note, review, handoffQuery);
+  if (row.result === "waiting")
+    throw new AdminInputError(`Allow both participants ${RETURN_REVIEW_HOURS} hours from the scheduled return time to explain the delay.`, 409);
   if (row.result === "denied") throw new AdminInputError("You can't review this booking.", 403);
   if (row.result === "invalid") throw new AdminInputError("Check the handoff and your message.");
   if (row.result === "conflict")

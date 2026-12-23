@@ -87,3 +87,25 @@ export function portraitPixels(source: HTMLCanvasElement | HTMLVideoElement, rec
     return context.getImageData(0, 0, side, side);
   } finally { clearFrame(canvas); }
 }
+
+// Encode a consented, unmirrored shot for the server's 800 × 600 to 1600 × 1200
+// envelope. Keep the native camera frame for on-device checks and retakes.
+export async function jpegPhoto(frame: HTMLCanvasElement, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (!frame.width || !frame.height || frame.width * 3 !== frame.height * 4)
+    throw new Error("Invalid camera frame");
+  const width = Math.min(1600, Math.max(800, frame.width));
+  const copy = width === frame.width ? null : makeCanvas(width, width * 3 / 4);
+  try {
+    const source = copy?.canvas ?? frame;
+    copy?.context.drawImage(frame, 0, 0, source.width, source.height);
+    for (const quality of [0.92, 0.8]) {
+      const photo = await new Promise<Blob | null>(resolve => source.toBlob(resolve, "image/jpeg", quality));
+      signal.throwIfAborted();
+      if (photo?.type === "image/jpeg" && photo.size && photo.size <= 2 * 1024 * 1024) return photo;
+    }
+    throw new Error("Could not prepare photo");
+  } finally {
+    clearFrame(copy?.canvas ?? null);
+  }
+}

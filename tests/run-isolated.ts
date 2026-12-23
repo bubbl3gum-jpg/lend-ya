@@ -138,6 +138,7 @@ async function main() {
       "meetup-migration",
       "meetup",
       "chat",
+      "signup-photos",
       "admin",
       "moderation",
       "mvp",
@@ -178,6 +179,7 @@ async function main() {
           "meetup-migration": "tests/meetup-migration.test.ts",
           meetup: "tests/meetup.integration.test.ts",
           chat: "tests/chat.integration.test.ts",
+          "signup-photos": "tests/signup-photos.integration.test.ts",
           admin: "tests/admin.integration.test.ts",
           moderation: "tests/moderation.integration.test.ts",
           mvp: "tests/mvp-security.test.ts",
@@ -233,7 +235,7 @@ async function main() {
           await run(["node_modules/next/dist/bin/next", "build"]);
           env.MRT_TEST_CAMERA_PRODUCTION = "1";
         }
-        if (["founder-migration","custody-integrity","local-ai-real","local-ai","support-staff","scoped-reads","staff-session","approval","execution-rehearsal","mfa","database-principals"].includes(legacyGroup??""))
+        if (["signup-photos","founder-migration","custody-integrity","local-ai-real","local-ai","support-staff","scoped-reads","staff-session","approval","execution-rehearsal","mfa","database-principals"].includes(legacyGroup??""))
           await run(["--import", "./tests/support/server-boundary-loader.mjs", "--import", "tsx", "--test", standalone]);
         else await run(["node_modules/tsx/dist/cli.mjs", "--test", standalone]);
       } else {

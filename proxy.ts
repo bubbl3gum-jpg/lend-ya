@@ -1,4 +1,29 @@
 import { NextResponse, type NextRequest } from "next/server";
+// Give each rendered document its own script nonce. Next reads the policy on
+// the internal request and applies the nonce to its framework and hydration scripts.
+function pageResponse(request: NextRequest) {
+  const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(18))).toString("base64");
+  const dev = process.env.NODE_ENV === "development";
+  const policy = [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
+    "script-src-attr 'none'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "media-src 'self' blob:",
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+    "form-action 'self'",
+  ].join("; ");
+  const headers = new Headers(request.headers);
+  headers.set("Content-Security-Policy", policy);
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set("Content-Security-Policy", policy);
+  return response;
+}
+
 export function proxy(request: NextRequest) {
   if ((request.nextUrl.pathname === "/dev/vision-prototype" || request.nextUrl.pathname.startsWith("/api/dev/vision-fixtures") || request.nextUrl.pathname.startsWith("/api/dev/vision-prototype")) && (process.env.NODE_ENV !== "development" || process.env.HUSTLEN_VISION_PROTOTYPE !== "fixture-only"))
     return NextResponse.json({code:"UNAVAILABLE"},{status:404,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
@@ -68,10 +93,16 @@ export function proxy(request: NextRequest) {
           request.url,
         ),
       )
-    : NextResponse.next();
+    : request.nextUrl.pathname.startsWith("/api/")
+      ? NextResponse.next()
+      : pageResponse(request);
   response.headers.set("Cache-Control", "private, no-store");
   response.headers.set("Vary", "Cookie");
   response.headers.set("X-Content-Type-Options", "nosniff");
   return response;
 }
-export const config = { matcher: ["/dev/vision-prototype","/dev/item-studio","/dev/item-documentation","/account/identity/:path*","/dev/inspection","/dev/support-companion/:path*","/admin/ai-case-brief/:path*","/dev/announcements/:path*","/admin/locations/:path*", "/dev/support-agent/:path*", "/dev/support-requester/:path*", "/api/:path*", "/customer-service/tickets/:path*", "/uploads/listings/:path*", "/admin/security/:path*", "/admin/account-security/:path*", "/admin/workbench/:path*", "/admin/support/:path*", "/admin/wallet/:path*", "/account/wallet/:path*", "/admin/bookings/:path*", "/admin/listings/:path*", "/admin/reports/:path*", "/admin/case-audit/:path*", "/admin/disputes/:path*", "/dev/staff-listing-inspection"] };
+// Include every page (including /admin) and API. Static assets and the
+// standalone camera worker do not render HTML and need no page nonce.
+export const config = {
+  matcher: ["/((?!_next/|practice-face/|icons/|heritage/|manifest.webmanifest|favicon.ico).*)"],
+};
