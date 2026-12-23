@@ -1,3 +1,4 @@
+import { installAdminDeletion } from "./staging-admin-deletion";
 import { checkSharedKeys } from "./staging-key-check";
 import { installHandoffRequests } from "./staging-handoff";
 import { installReturnIdentity } from "./staging-return-identity";
@@ -210,6 +211,7 @@ export async function installStagingAccess(client: Client) {
     await installStagingTrust(client);
     await installHandoffRequests(client);
     await installReturnIdentity(client);
+    await installAdminDeletion(client);
     if (reviewerReleaseTarget(process.env)) {
       reviewerId = await grantExistingStagingReviewer(client, process.env.STAGING_ADMIN_EMAIL);
     }

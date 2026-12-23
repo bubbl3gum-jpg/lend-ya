@@ -1,4 +1,4 @@
-import { registrationContact, registrationStart, storeRegistrationPhone } from "@/lib/identity/registration-phone";
+import { registrationStart, signupContact, storeRegistrationPhone } from "@/lib/identity/registration-phone";
 import { startPhotoOnboarding } from "@/lib/identity/professor-onboarding";
 import { photoOnboardingOrigin, photoRequestAllowed } from "@/lib/identity/portrait-workspace";
 import { matchedPhotos, photoForm } from "@/lib/identity/signup-photo-upload";
@@ -68,7 +68,7 @@ async function register(request: Request): Promise<Response> {
     );
   }
 
-  const contact = registrationContact(request, body);
+  const contact = signupContact(request, body);
   if ("error" in contact) return apiError(contact.error, contact.status);
   const { phone } = contact;
 

@@ -629,12 +629,6 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
     assert.equal(await send(owner, "REQUEST_HELP"), "unavailable");
     assert.equal(await followUp(admin, id, "CONTACTED"), "created");
     assert.equal(await followUp(admin, id, "INVESTIGATE"), "created");
-    assert.equal(await followUp(admin, id, "REPORTED", reference), "created");
-    const progress = await returnCase(owner);
-    assert.ok(progress.contactedAt && progress.investigatedAt && progress.reportedAt);
-    assert.deepEqual(Object.keys(progress).sort(),
-      ["canRequest","confirmedAt","contactedAt","investigatedAt","reportedAt","requestedAt","update"]);
-    assert.ok(!JSON.stringify(progress).includes(reference));
     assert.deepEqual(await points(id), loss);
     const boundaries = await app.query(`SELECT x, charge.hours, charge.fee::text AS fee
       FROM (VALUES (300000),(300001)) AS instants(x)
@@ -654,6 +648,9 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
     const view = async (actor: Actor, booking = id, subject = renterId) =>
       (await app.query(`SELECT * FROM manual_panel.review_return_identity($1,$2,$3,$4)`,
         [actor.token, actor.id, booking, subject])).rows;
+    const contact = async (actor: Actor, request = "THEFT_DOCUMENTS") =>
+      (await app.query(`SELECT * FROM manual_panel.review_return_identity($1,$2,$3,$4,$5)`,
+        [actor.token, actor.id, id, renterId, request])).rows;
     const views = async () => (await audit(id)).filter(e => e.action === "RETURN_PRIVATE_RECORD_VIEWED");
     await clockOwner.query(`INSERT INTO manual_panel.registration_phone(user_id,encrypted_phone,version)
       VALUES ($1,$2,2)`, [renterId, phone]);
@@ -667,7 +664,18 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
     const expired = await session(admin);
     await clockOwner.query(`UPDATE "AuthSession" SET "expiresAt"=(clock_timestamp() AT TIME ZONE 'UTC')-interval '1 minute'
       WHERE "tokenHash"=$1`, [createHash("sha256").update(expired.token).digest("hex")]);
-    for (const actor of [...unauthorized, expired]) assert.deepEqual(await view(actor), []);
+    assert.deepEqual(await contact(admin), [], "Investigation alone cannot reveal the phone");
+    assert.equal(await followUp(admin, id, "REPORTED", reference), "created");
+    const progress = await returnCase(owner);
+    assert.ok(progress.contactedAt && progress.investigatedAt && progress.reportedAt);
+    assert.deepEqual(Object.keys(progress).sort(),
+      ["canRequest","confirmedAt","contactedAt","investigatedAt","reportedAt","requestedAt","update"]);
+    assert.ok(!JSON.stringify(progress).includes(reference));
+    assert.deepEqual(await contact(admin, "OTHER"), []);
+    for (const actor of [...unauthorized, expired]) {
+      assert.deepEqual(await view(actor), []);
+      assert.deepEqual(await contact(actor), []);
+    }
     assert.deepEqual(await view(admin, early), []);
     assert.deepEqual(await view(admin, id, ownerId), []);
     assert.deepEqual(await view(admin, id, stranger.id), []);
@@ -676,6 +684,7 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
     try {
       const other = await session(otherAdmin);
       assert.deepEqual(await view(other), [], "Only the investigating Admin can review");
+      assert.deepEqual(await contact(other), []);
     } finally {
       await clockOwner.query(`DELETE FROM "User" WHERE id=$1`, [otherAdmin.id]);
     }
@@ -685,32 +694,36 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
       CHECK (action <> 'RETURN_PRIVATE_RECORD_VIEWED') NOT VALID`);
     try {
       await assert.rejects(view(admin), { code: "23514" });
+      await assert.rejects(contact(admin), { code: "23514" });
       assert.deepEqual(await views(), []);
     } finally {
       await clockOwner.query('ALTER TABLE "AdminAuditLog" DROP CONSTRAINT fail_review_audit');
     }
     const beforeReview = await snapshot(id);
-    assert.deepEqual(await view(admin), [{ phone, photo: true }]);
+    assert.deepEqual(await contact(admin), [{ phone, photo: false }]);
     const [access] = await views();
     assert.equal(access.adminId, admin.id);
     assert.equal(access.targetType, "BOOKING");
     assert.equal(access.targetId, id);
     assert.deepEqual(access.previousState, { stage: "RETURN" });
-    assert.deepEqual(access.newState, { photo: true, contact: true });
+    assert.deepEqual(access.newState, { photo: false, contact: true });
     assert.equal(JSON.stringify(access).includes(reference), false);
     assert.equal(JSON.stringify(access).includes(phone.toString("hex")), false);
     assert.equal(JSON.stringify(access).includes(phone.toString("base64")), false);
 
+    assert.deepEqual(await view(admin), [{ phone: null, photo: true }], "Legacy photo access never returns contact");
     // A 30-day expiry blocks disclosure immediately, independently of purging.
     await photo(renterId, "signup-30d-v2", 720);
-    assert.deepEqual(await view(admin), [{ phone, photo: false }]);
+    assert.deepEqual(await contact(admin), [{ phone, photo: false }]);
+    assert.deepEqual(await view(admin), []);
     await clockOwner.query("UPDATE manual_panel.registration_phone SET version=1 WHERE user_id=$1", [renterId]);
+    assert.deepEqual(await contact(admin), [], "Earlier phone consent cannot release contact");
     assert.deepEqual(await view(admin), [], "Expired photo and earlier phone consent");
     await photo(renterId, "signup-required-v1", 1);
     assert.deepEqual(await view(admin), [], "An earlier signup is outside this purpose");
     await photo(renterId, "voluntary-30d-v2", 719);
     assert.deepEqual(await view(admin), [{ phone: null, photo: true }]);
-    assert.equal((await views()).length, 3);
+    assert.equal((await views()).length, 4);
     assert.deepEqual(await snapshot(id), beforeReview);
 
     const legacy = await member("trust-legacy-photopair");
@@ -783,7 +796,7 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
     await db.booking.update({ where: { id }, data: { status: "INSPECTION" } });
     await inspect(id, receipt);
     assert.deepEqual(await view(admin), [], "Physical receipt closes access");
-    assert.equal((await views()).length, 4);
+    assert.equal((await views()).length, 5);
     assert.equal(await send(owner, "REQUEST_HELP"), "unavailable");
     assert.equal(await send(admin, "OUTSTANDING"), "unavailable");
     assert.equal((await returnCase(owner)).canRequest, false);

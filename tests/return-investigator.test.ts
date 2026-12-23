@@ -15,7 +15,7 @@ test("private booking viewer never preloads, handles partial records and clears 
         import { createRoot } from "react-dom/client";
         import { SignupPhotos } from "./components/admin/signup-photos";
         createRoot(document.querySelector("main")).render(
-          <SignupPhotos bookingId={17} viewerId={11} userId={23} />
+          <SignupPhotos bookingId={17} viewerId={11} userId={23} reported={location.search !== "?noReport"} />
         );`,
     },
     jsx: "automatic", platform: "browser", bundle: true, write: false,
@@ -30,15 +30,15 @@ test("private booking viewer never preloads, handles partial records and clears 
   const reads: unknown[] = [];
   await page.route("**/*", async route => {
     const request = route.request();
-    if (request.url() === origin + "/admin/bookings/17")
+    if (request.url().split("?")[0] === origin + "/admin/bookings/17")
       return route.fulfill({ contentType: "text/html", body: "<!doctype html><main></main>" });
     if (request.url() !== origin + "/api/admin/users/23/signup-photos" || request.method() !== "POST")
       return route.abort();
     reads.push(request.postDataJSON());
     if (reads.length === 1) return route.fulfill({ status: 404, json: { error: "Unavailable" } });
     const form = new FormData();
-    if (reads.length !== 3) form.set("phone", phone);
-    if (reads.length !== 2) {
+    if (request.postDataJSON().documentRequest === "THEFT_DOCUMENTS") form.set("phone", phone);
+    else {
       form.set("consentedAt", "2026-12-23T00:00:00.000Z");
       for (const key of ["idPhoto", "selfie"])
         form.set(key, new Blob([Uint8Array.from(jpeg)], { type: "image/jpeg" }), key + ".jpg");
@@ -50,7 +50,7 @@ test("private booking viewer never preloads, handles partial records and clears 
   await page.goto(origin + "/admin/bookings/17");
   await page.clock.install();
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
-  const reveal = page.getByRole("button", { name: "View private details and log access" });
+  const reveal = page.getByRole("button", { name: "View signup photos and log access" });
   const hide = page.getByRole("button", { name: "Hide details" });
   const contact = page.getByText(phone, { exact: true });
   const images = page.getByRole("img");
@@ -59,7 +59,13 @@ test("private booking viewer never preloads, handles partial records and clears 
   await reveal.click();
   await expect(page.getByRole("alert")).toContainText("No eligible record");
   await expect(contact).toHaveCount(0);
-  await reveal.click();
+  const documents = page.getByRole("button", { name: "Reveal phone and log access" });
+  const confirm = page.getByRole("checkbox");
+  await documents.click();
+  await expect(confirm).not.toBeChecked();
+  assert.equal(reads.length, 1);
+  await confirm.check();
+  await documents.click();
   await expect(contact).toBeVisible();
   await expect(images).toHaveCount(0);
   await hide.click();
@@ -70,11 +76,21 @@ test("private booking viewer never preloads, handles partial records and clears 
   await expect(contact).toHaveCount(0);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
   await expect(images).toHaveCount(0);
-  await reveal.click();
+  await expect(confirm).not.toBeChecked();
+  await confirm.check();
+  await documents.click();
   await expect(contact).toBeVisible();
-  await expect(images).toHaveCount(2);
+  await expect(images).toHaveCount(0);
   await page.clock.fastForward(61_000);
   await expect(contact).toHaveCount(0);
   await expect(images).toHaveCount(0);
-  assert.deepEqual(reads, Array(4).fill({ bookingId: 17, viewerId: 11 }));
+  const photos = { bookingId: 17, viewerId: 11 };
+  const request = { ...photos, documentRequest: "THEFT_DOCUMENTS" };
+  assert.deepEqual(reads, [photos, request, photos, request]);
+  await page.goto(origin + "/admin/bookings/17?noReport");
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await expect(reveal).toBeVisible();
+  await expect(documents).toHaveCount(0);
+  await expect(confirm).toHaveCount(0);
+  assert.equal(reads.length, 4);
 });

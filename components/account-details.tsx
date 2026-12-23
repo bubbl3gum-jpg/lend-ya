@@ -3,15 +3,18 @@ import { PasswordChange } from "@/components/password-change";
 import { useState } from "react";
 import Link from "next/link";
 import { useLocale } from "@/components/i18n/locale";
+import { SelfPhone } from "@/components/self-phone";
 import { AccountSettings } from "@/components/account-settings";
 export function AccountDetails({
   passwordCandidate = false,
+  phoneView,
   name,
   email,
   suspended,
   adminSecurity,
 }: {
   passwordCandidate?: boolean;
+  phoneView?: string;
   name: string;
   email: string;
   suspended: boolean;
@@ -43,6 +46,9 @@ export function AccountDetails({
             </dd>
           </div>
         </dl>
+        {phoneView && !sessionExpired && !passwordBusy && (
+          <SelfPhone key={phoneView} view={phoneView} onExpired={() => setSessionExpired(true)} />
+        )}
         <dl className="catalogue-record">
           <div>
             <dt>{t("account.status")}</dt>

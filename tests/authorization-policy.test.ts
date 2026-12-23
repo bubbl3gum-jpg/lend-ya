@@ -420,6 +420,9 @@ test("production source never imports shadow policy and all Admin API routes rem
       const guard = readFileSync("scripts/staging-return-identity.ts", "utf8");
       assert.match(guard, /FOR UPDATE[^]*"AuthSession"[^]*f.actor_id=p_actor[^]*RETURN_PRIVATE_RECORD_VIEWED[^]*RETURN NEXT/);
       assert.doesNotMatch(route, /body\.purpose/);
+      assert.match(route, /body\.documentRequest === "THEFT_DOCUMENTS"/);
+      assert.match(guard, /report\.action='REPORTED' AND report\.reference IS NOT NULL/);
+      assert.match(guard, /IF p_request='THEFT_DOCUMENTS' THEN[^]*r\.version=2 FOR SHARE/);
     } else if (file === "app/api/admin/chat/logs/route.ts") {
       const route = readFileSync(file, "utf8");
       assert.equal(route.match(/return chatApi\(/g)?.length, 2);

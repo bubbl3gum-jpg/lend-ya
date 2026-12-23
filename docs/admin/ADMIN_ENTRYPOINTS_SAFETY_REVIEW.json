@@ -6,9 +6,9 @@
     },
     {
       "file": "app/api/admin/users/[id]/signup-photos/route.ts",
-      "sha256": "400cd6541bf96789d8d6dde54bb63c6418fc8123600ad8f3c1202d8064c33fae"
+      "sha256": "8fc3cf517f95622f8020ddf7795c60e5039589b0388cece59b38128065d7dcac"
     }
   ],
   "chat": "Active admins may search metadata for other users’ conversations. Reading any page of messages requires a successful audit write. The server records CHAT_REVIEW automatically.",
-  "signupPhotos": "Same-origin POST requires the investigating nonparticipant Admin, a current session, the matching unresolved renter case after grace and explicit v2 consent. A database audit write is mandatory before private access."
+  "signupPhotos": "Same-origin POST requires the investigating nonparticipant Admin, a current session, the matching unresolved renter case after grace and explicit v2 consent. A database audit write is mandatory before private access. Photo access excludes phone data. A separate THEFT_DOCUMENTS request for phone access also requires a recorded police report. No automatic disclosure or sending."
 }

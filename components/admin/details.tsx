@@ -1,3 +1,4 @@
+import { knownStagingService } from "@/lib/staging-config";
 import { AdminActionForm } from "@/components/admin/action-form";
 import { RentalCharges } from "@/components/rental-charges";
 import { adminBookingBilling } from "@/lib/wallet/service";
@@ -79,11 +80,11 @@ export async function AdminUserDetail({
           <DetailFields
             fields={[
               ["Display name", record.name],
-              ["Email", record.email],
+              ["Email", record.deleted ? "Removed" : record.email],
               ["Role", <StatusBadge key="role" status={record.role} />],
               [
                 "Account status",
-                <StatusBadge key="account" status={record.accountStatus} />,
+                <StatusBadge key="account" status={record.deleted ? "DELETED" : record.accountStatus} />,
               ],
               ["Registered", adminDate(record.createdAt)],
               ["Verification status", record.verificationStatus],
@@ -140,9 +141,13 @@ export async function AdminUserDetail({
           />
         </AdminPanel>
       </div>
-      {record.role === "USER" ? (
+      {record.deleted ? (
+        <p className="mt-5 text-sm">Account deleted. Sign-in is disabled. Historical records remain available for audit.</p>
+      ) : record.role === "USER" ? (
         <AdminActionForm
+          key={record.id + "-" + record.updatedAt.toISOString()}
           title="Change account status"
+          deletion={knownStagingService() ? { kind: "account", id: record.id, updatedAt: record.updatedAt.toISOString() } : undefined}
           endpoint={`/api/admin/users/${record.id}/status`}
           method="PATCH"
           field="status"
@@ -227,7 +232,7 @@ export async function AdminListingDetail({
             ["Condition", record.condition],
             ["Daily rental price", adminMoney(record.price)],
             ["Deposit", adminMoney(record.deposit)],
-            ["Status", <StatusBadge key="status" status={record.status} />],
+            ["Status", <StatusBadge key="status" status={record.deleted ? "DELETED" : record.status} />],
             [
               "Administrative restriction",
               record.adminRestricted ? "Restricted" : "None",
@@ -250,8 +255,12 @@ export async function AdminListingDetail({
           </pre>
         ) : null}
       </AdminPanel>
-      <AdminActionForm
+      {record.deleted ? (
+        <p className="mt-5 text-sm">Listing deleted. It cannot be restored. Rental history and evidence remain available for audit.</p>
+      ) : <AdminActionForm
+        key={record.id + "-" + record.updatedAt.toISOString()}
         title="Change listing restriction"
+        deletion={knownStagingService() ? { kind: "listing", id: record.id, updatedAt: record.updatedAt.toISOString() } : undefined}
         endpoint={`/api/admin/listings/${record.id}/moderation`}
         method="PATCH"
         field="restricted"
@@ -264,7 +273,7 @@ export async function AdminListingDetail({
               : "Restrict listing",
           },
         ]}
-      />
+      />}
       <CaseHistory type="LISTING" id={record.id} />
       <div className="mt-6">
         <AdminPanel title="Listing media">

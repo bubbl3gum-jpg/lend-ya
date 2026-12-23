@@ -1,4 +1,5 @@
 import "server-only";
+import { deletedIds } from "./deleted-records";
 import { Prisma, BookingStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { memberTrust, memberTrustScores } from "@/lib/trust/service";
@@ -189,10 +190,12 @@ export async function getAdminDirectory(kind: Directory, query: AdminQuery) {
       prisma.user.findMany({ where, ...page, select: adminUserSelect }),
       prisma.user.count({ where }),
     ]);
-    const scores = await memberTrustScores(items.map((user) => user.id));
+    const ids = items.map(user => user.id);
+    const [scores, deleted] = await Promise.all([memberTrustScores(ids), deletedIds("USER", ids)]);
     return {
       items: items.map((user) => ({
         ...user,
+        deleted: deleted.has(user.id),
         trustScore: scores.get(user.id)?.score ?? user.trustScore,
       })),
       pagination: pagination(query, total),
@@ -214,7 +217,8 @@ export async function getAdminDirectory(kind: Directory, query: AdminQuery) {
       prisma.listing.findMany({ where, ...page, select: adminListingSelect }),
       prisma.listing.count({ where }),
     ]);
-    return { items, pagination: pagination(query, total) };
+    const deleted = await deletedIds("LISTING", items.map(item => item.id));
+    return { items: items.map(item => ({ ...item, deleted: deleted.has(item.id) })), pagination: pagination(query, total) };
   }
   const identifier = parsePathId(query.q);
   const where: Prisma.BookingWhereInput = {
@@ -243,6 +247,7 @@ export async function getAdminUser(id: number) {
     where: { id },
     select: {
       ...adminUserSelect,
+      updatedAt: true,
       _count: {
         select: {
           listings: true,
@@ -272,10 +277,11 @@ export async function getAdminUser(id: number) {
     select: adminBookingSelect,
   });
   const scoring = await memberTrust(id);
-  return { ...user, trustScore: scoring?.score ?? user.trustScore, bookings };
+  const deleted = (await deletedIds("USER", [id])).has(id);
+  return { ...user, deleted, trustScore: scoring?.score ?? user.trustScore, bookings };
 }
 export async function getAdminListing(id: number) {
-  return prisma.listing.findUnique({
+  const listing = await prisma.listing.findUnique({
     where: { id },
     select: {
       ...adminListingSelect,
@@ -296,6 +302,7 @@ export async function getAdminListing(id: number) {
       },
     },
   });
+  return listing && { ...listing, deleted: (await deletedIds("LISTING", [id])).has(id) };
 }
 export async function getAdminBooking(id: number) {
   const booking = await prisma.booking.findUnique({

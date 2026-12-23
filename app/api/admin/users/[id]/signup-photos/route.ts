@@ -23,12 +23,14 @@ async function review(request: Request, accountId: string) {
 
   const body = await readJsonObject(request);
   if (!body || !Object.hasOwn(body, "viewerId") ||
-      Object.keys(body).some(k => k !== "viewerId" && k !== "bookingId"))
+      Object.keys(body).some(k => k !== "viewerId" && k !== "bookingId" && k !== "documentRequest"))
     return apiError("Invalid review request.", 400);
   if (body.viewerId !== admin.id) return apiError("Reopen the booking and try again.", 403);
   if (typeof body.bookingId !== "number" || !Number.isInteger(body.bookingId) ||
       body.bookingId < 1 || body.bookingId > 2147483647) return apiError("A booking is required.", 400);
   const bookingId = body.bookingId;
+  const documents = body.documentRequest === "THEFT_DOCUMENTS";
+  if ("documentRequest" in body && !documents) return apiError("Invalid review request.", 400);
   if (!knownStagingService()) return apiError("Review unavailable.", 404);
 
   return prisma.$transaction(async tx => {
@@ -37,8 +39,11 @@ async function review(request: Request, accountId: string) {
     // consent under lock. Audit and decryption must both succeed before release.
     const [review] = await tx.$queryRaw<{ phone: Uint8Array | null; photo: boolean }[]>`
       SELECT * FROM manual_panel.review_return_identity(
-        ${token}::text,${admin.id}::int,${bookingId}::int,${userId}::int)`;
+        ${token}::text,${admin.id}::int,${bookingId}::int,${userId}::int,
+        ${documents ? "THEFT_DOCUMENTS" : "PHOTOS"}::text)`;
     if (!review) return apiError("Review unavailable.", 404);
+    if (documents ? !review.phone || review.photo : review.phone || !review.photo)
+      throw new Error("Private review returned unexpected fields.");
     const data = new FormData();
     if (review.phone) {
       const phone = openRegistrationPhone(userId, 2, review.phone);

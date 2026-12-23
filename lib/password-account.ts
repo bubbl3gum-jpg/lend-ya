@@ -10,7 +10,8 @@ export async function lockPasswordAccount(tx: Prisma.TransactionClient, userId: 
 /** Email recovery never grants access to administrators, staff or reviewers. */
 export async function recoveryAccountEligible(tx: Prisma.TransactionClient, userId: number) {
   const user = await tx.user.findUnique({
-    where: { id: userId },
+    // A recovery request may have found this member just before deletion.
+    where: { id: userId, passwordHash: { not: "!deleted" } },
     select: { role: true, staffAssociation: { select: { id: true } }, chatReviewer: { select: { userId: true } } },
   });
   return !!user && user.role === "USER" && !user.staffAssociation && !user.chatReviewer;

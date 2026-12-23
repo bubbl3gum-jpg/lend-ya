@@ -6,7 +6,7 @@ import { formatRentalTime } from "@/lib/booking-time";
 
 type Photos = { phone?: string; pair?: { idPhoto: string; selfie: string; consentedAt: string } };
 
-export function SignupPhotos({ userId, viewerId, bookingId }: { userId: number; viewerId: number; bookingId: number }) {
+export function SignupPhotos({ userId, viewerId, bookingId, reported = false }: { userId: number; viewerId: number; bookingId: number; reported?: boolean }) {
   const [photos, setPhotos] = useState<Photos | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -44,7 +44,7 @@ export function SignupPhotos({ userId, viewerId, bookingId }: { userId: number; 
     return () => window.clearTimeout(timer);
   }, [photos, hide]);
 
-  async function reveal() {
+  async function reveal(documents: boolean) {
     if (pending.current || photos || document.hidden) return;
     const controller = new AbortController();
     pending.current = controller;
@@ -53,21 +53,22 @@ export function SignupPhotos({ userId, viewerId, bookingId }: { userId: number; 
     try {
       const response = await fetch("/api/admin/users/" + userId + "/signup-photos", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ viewerId, bookingId }),
+        body: JSON.stringify({ viewerId, bookingId, ...(documents ? { documentRequest: "THEFT_DOCUMENTS" } : {}) }),
         signal: controller.signal, cache: "no-store", redirect: "error",
       });
       if (controller.signal.aborted) return;
       if (!response.ok) {
         setError(response.status === 404 ? "No eligible record for this investigation. Check the case status and assigned investigator."
           : response.status === 401 || response.status === 403 ? "Access denied. Reopen the booking after signing in."
-          : "Couldn’t load these photos. Try again later.");
+          : "Couldn’t load this record. Try again later.");
         return;
       }
       const data = await response.formData();
       if (controller.signal.aborted || document.hidden) return;
       const consentedAt = data.get("consentedAt");
       const phone = data.get("phone");
-      if (typeof consentedAt !== "string" && typeof phone !== "string") throw new Error();
+      if (documents ? typeof phone !== "string" || consentedAt !== null : typeof consentedAt !== "string" || phone !== null)
+        throw new Error();
       function createPreview(field: string) {
         const file = data.get(field);
         if (!(file instanceof Blob) || file.type !== "image/jpeg" || !file.size) throw new Error();
@@ -83,7 +84,7 @@ export function SignupPhotos({ userId, viewerId, bookingId }: { userId: number; 
     } catch {
       if (controller.signal.aborted) return;
       hide();
-      setError("Couldn’t display these photos. Try again later.");
+      setError("Couldn’t display this record. Try again later.");
     } finally {
       if (pending.current === controller) {
         pending.current = null;
@@ -116,17 +117,31 @@ export function SignupPhotos({ userId, viewerId, bookingId }: { userId: number; 
                 <Image
                   unoptimized src={photos.pair![field]} alt={field === "idPhoto" ? "Submitted identification document" : "Member holding their ID"}
                   width={800} height={600} draggable={false} className="h-auto w-full border border-line object-contain"
-                  onError={() => { hide(); setError("Couldn’t display these photos."); }}
+                  onError={() => { hide(); setError("Couldn’t display this record."); }}
                 />
               </figure>
             ))}
           </div>}
         </>
       ) : (
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="button" className="action-primary" onClick={reveal} disabled={busy}>
-            {busy ? "Loading…" : "View private details and log access"}
+        <div className="grid justify-items-start gap-4">
+          <button type="button" className="action-primary" onClick={() => reveal(false)} disabled={busy}>
+            {busy ? "Loading…" : "View signup photos and log access"}
           </button>
+          {reported && !busy ? (
+            <form className="grid gap-3 border-t border-line pt-4" onSubmit={e => {
+              e.preventDefault();
+              void reveal(true);
+            }}>
+              <h3 className="font-semibold">Suspected theft documentation</h3>
+              <p>Use the number only for a lawful request from the authorities. Never share it with another member.</p>
+              <label className="flex items-start gap-2">
+                <input className="mt-1" type="checkbox" required />
+                I confirm that theft is suspected and the phone number is required for official documents for this police report.
+              </label>
+              <button type="submit" className="action-secondary justify-self-start">Reveal phone and log access</button>
+            </form>
+          ) : !reported && <p>Phone access requires a recorded police report and a document request for suspected theft.</p>}
           {busy && <button type="button" className="action-secondary" onClick={hide}>Cancel</button>}
         </div>
       )}

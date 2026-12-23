@@ -43,7 +43,17 @@ export async function verificationReady() {
         AND NOT has_any_column_privilege('manual_panel.return_case_event', 'SELECT,INSERT,UPDATE')
         AND has_column_privilege('manual_panel.registration_phone','encrypted_phone','INSERT')
         AND has_column_privilege('manual_panel.registration_phone','version','INSERT')
-        AND has_function_privilege('manual_panel.review_return_identity(text,int,int,int)', 'EXECUTE')
+        AND has_function_privilege('manual_panel.self_registration_phone(text,int,text)', 'EXECUTE')
+        AND to_regprocedure('manual_panel.review_return_identity(text,int,int,int)') IS NULL
+        AND has_function_privilege('manual_panel.review_return_identity(text,int,int,int,text)', 'EXECUTE')
+        AND has_function_privilege('manual_panel.delete_record(text,int,text,int,timestamp,text,text)', 'EXECUTE')
+        AND has_column_privilege('manual_panel.admin_deletion','target_id','SELECT')
+        AND has_column_privilege('manual_panel.admin_deletion','kind','SELECT')
+        AND NOT has_column_privilege('manual_panel.admin_deletion','audit_id','SELECT')
+        AND 2=(SELECT count(*) FROM pg_trigger WHERE tgname='protect_deleted' AND tgenabled IN ('O','A')
+          AND tgrelid IN ('public."User"'::regclass,'public."Listing"'::regclass))
+        AND NOT has_any_column_privilege('manual_panel.admin_deletion','UPDATE,INSERT')
+        AND NOT has_table_privilege('manual_panel.admin_deletion','DELETE')
         AND has_function_privilege('manual_panel.purge_expired_signup_photos()', 'EXECUTE')
         AND EXISTS (SELECT FROM information_schema.columns WHERE table_schema='manual_panel'
           AND table_name='attendance_queue' AND column_name='decision_ready')
@@ -60,7 +70,7 @@ export async function verificationReady() {
       SELECT proof=${serviceProof(process.env)}::bytea AS matches FROM manual_panel.staging_service_proof`;
     if (!shared?.matches) throw new Error("Staging keys differ between services.");
     console.log("Staging shared keys verified.");
-    console.log("Staging return case permissions and optional phone configuration verified.");
+    console.log("Staging return case permissions and private signup phone configuration verified.");
     if (process.env.SIGNUP_PHOTO_KEY !== undefined) {
       const key = process.env.SIGNUP_PHOTO_KEY;
       const [access] = await prisma.$queryRaw<{ ready: boolean }[]>`

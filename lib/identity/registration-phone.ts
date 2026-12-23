@@ -33,7 +33,23 @@ export function registrationPhoneEnabled(env = process.env): boolean {
     !env.STAGING_OWNER_DATABASE_URL && !!registrationKey(env);
 }
 
-// Consent applies only to an optional contact submitted with this request.
+// Missing keys or an invalid deployment binding must never make contact
+// storage optional for a staging signup.
+export function signupPhoneMode(env = process.env) {
+  if (env.LENDYA_STAGING !== "1") return "off";
+  return registrationPhoneEnabled(env) ? "required" : "unavailable";
+}
+
+export function signupContact(request: Request, body: Record<string, unknown>, env = process.env) {
+  const mode = signupPhoneMode(env);
+  if (mode === "unavailable") return { error: "Private phone storage is unavailable. Try again later.", status: 503 };
+  if (mode === "required" && (body.phone == null || body.phone === "")) {
+    return { error: "Enter a phone number to create your account.", status: 400 };
+  }
+  return registrationContact(request, body, env);
+}
+
+// Existing users may still sign in without adding a contact.
 // Phone numbers never identify an account or replace sign-in credentials.
 export function registrationContact(request: Request, body: Record<string, unknown>, env = process.env):
   { phone?: string } | { error: string; status: number } {
@@ -43,11 +59,11 @@ export function registrationContact(request: Request, body: Record<string, unkno
   const phone = normalizeRegistrationPhone(body.phone);
   if (!phone) return { error: "Enter a Taiwan mobile number or use + and the country code.", status: 400 };
   if (body.phoneConsent !== phoneConsentVersion) {
-    return { error: "Agree to the private use of this number or leave it blank.", status: 400 };
+    return { error: "Agree to the private use of this number.", status: 400 };
   }
   const origin = stagingOrigin(env);
   if (!origin || !registrationPhoneEnabled(env)) {
-    return { error: "Private phone storage is unavailable. Leave the phone field blank to continue.", status: 503 };
+    return { error: "Private phone storage is unavailable. Try again later.", status: 503 };
   }
   if (request.headers.get("origin") !== origin || request.headers.get("host") !== new URL(origin).host ||
       new URL(request.url).search || (request.headers.has("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin")) {
@@ -101,8 +117,9 @@ export function openRegistrationPhone(userId: number, version: number, payload: 
 
 export async function storeRegistrationPhone(tx: Prisma.TransactionClient, userId: number, phone: string) {
   const payload = await encryptedContact(tx, userId, phone);
-  await tx.$executeRaw`INSERT INTO manual_panel.registration_phone (user_id, encrypted_phone, version)
+  const inserted = await tx.$executeRaw`INSERT INTO manual_panel.registration_phone (user_id, encrypted_phone, version)
     VALUES (${userId}, ${payload}, 2)`;
+  if (inserted !== 1) throw new Error("Private contact storage unavailable.");
 }
 
 // The user ID comes from the password-verified session. Never look up a

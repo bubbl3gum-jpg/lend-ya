@@ -27,8 +27,10 @@ The normal camera UI sends a session-bound acknowledgment after comparison succe
 
 The browser can report completion without proving that a match occurred. No authentication, booking, payment or trust decision reads this receipt as evidence. A production verification decision would need independent validation of document authenticity, liveness and face match, bound to the proper account, attempt and approved document policy.
 
-## Optional test phone on staging
+## Required private test phone on staging
 
-A consenting member can supply a test number on registration or sign-in. The first value is stored separately under the account ID, encrypted, until account deletion. Sign-in still requires an email and password. The phone is unverified and cannot reset passwords. The server checks the web origin and restricted role. The database checks that registration or session creation happened in this transaction.
+Both Railway signup pages require a valid-format test number and a separate consent check before camera capture. The server repeats validation. A missing key, invalid binding or failed encrypted insert prevents account creation. The phone is unverified. It cannot identify a login or reset a password. Existing accounts can still sign in by email and password and can supply a missing number during sign-in. An existing value is never overwritten. Local demos outside staging do not collect numbers.
 
-Only v2 phone records include permission for an investigating Admin to view them after the response period of a confirmed missing return. The booking and audit checks also apply when no photos exist. A v1 record cannot be upgraded by editing its version. See [joint review](../railway-consolidation.md) for key separation.
+The signed-in member can open **Account → Personal details → View number** and re-enter their password. The server binds the request to the current session, accepts no member ID, and allows five checks per 15 minutes. The number disappears after 30 seconds or when the tab is hidden. Stored numbers stay out of member profiles, routine Admin records, chat and owner reports.
+
+Only the investigating Admin can request a separate phone reveal for suspected theft documentation after a confirmed missing return, elapsed response period and recorded police report. The Admin must attest that the number is needed for official documents. No documents are sent by this feature. Photo review alone never reveals a number. The booking and audit checks apply even if no photos exist. Earlier v1 phone records remain inaccessible. Never change a version to imply consent. Deleting the account removes its private phone record. See [joint review](../railway-consolidation.md) for key separation.

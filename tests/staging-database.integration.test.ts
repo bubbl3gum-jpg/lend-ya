@@ -11,6 +11,8 @@ import test from "node:test";
 import { Client } from "pg";
 import { activateNewBooking } from "../lib/meetup/enrollment";
 import { requireActiveAccounts } from "../lib/marketplace-permissions";
+import { exerciseSelfPhone } from "./support/staging-self-phone";
+import { exerciseAdminDeletion } from "./support/staging-admin-deletion";
 import { exerciseRegistrationPhone } from "./support/staging-phone";
 import { exerciseStagingMail } from "./support/staging-mail";
 import { exerciseRentalBilling } from "./support/staging-rental";
@@ -161,13 +163,24 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     assert.equal(await verifiedStagingWorkspace(runtime), false);
     process.env.RAILWAY_ENVIRONMENT_ID = env.RAILWAY_ENVIRONMENT_ID;
     await exerciseRegistrationPhone(runtime, owner);
+    await exerciseSelfPhone(runtime, owner);
     await exerciseStagingMail(runtime);
     await exerciseMarketplaceGrants(runtime, appUrl);
     await exerciseStagingWallet(runtime);
     await exerciseStagingOnboarding(runtime);
     await exerciseAnnouncementDrafts(runtime);
+    // Simulate the old four-argument entry point on a populated disposable
+    // cluster. Upgrading must retire the overload even for legacy web clients.
+    await owner.query(`
+      DROP FUNCTION manual_panel.review_return_identity(text,int,int,int,text);
+      CREATE FUNCTION manual_panel.review_return_identity(text,int,int,int)
+        RETURNS TABLE(phone bytea,photo boolean) LANGUAGE sql AS 'SELECT NULL::bytea, false';`);
     // A subsequent staging release must preserve all grants and their audit history.
     await installStagingAccess(owner);
+    assert.deepEqual((await owner.query(`SELECT
+      to_regprocedure('manual_panel.review_return_identity(text,int,int,int)') IS NULL AS retired,
+      to_regprocedure('manual_panel.review_return_identity(text,int,int,int,text)') IS NOT NULL AS upgraded`)).rows,
+      [{ retired: true, upgraded: true }]);
     const totals = await runtime.$queryRaw<{ grants: number; balance: string }[]>`
       SELECT count(*)::int AS grants, sum(amount)::text AS balance FROM manual_panel.wallet_grant`;
     assert.deepEqual(totals, [{ grants: 52, balance: "123.96" }]);
@@ -248,6 +261,12 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
       await app.query('UPDATE "User" SET name=\'Changed\' WHERE role=\'USER\'');
       await app.query('SELECT id FROM "User" FOR SHARE');
     } finally { await app.end(); }
+    await exerciseAdminDeletion(runtime, owner);
+    const deleted = () => runtime.$queryRaw`
+      SELECT kind, target_id FROM manual_panel.admin_deletion ORDER BY kind, target_id`;
+    const markers = await deleted();
+    await installStagingAccess(owner);
+    assert.deepEqual(await deleted(), markers);
     await owner.query(`GRANT UPDATE(role) ON "User" TO ${stagingRole}`);
     assert.equal(await verifiedStagingWorkspace(runtime), false);
   } finally {

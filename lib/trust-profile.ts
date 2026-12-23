@@ -1,5 +1,6 @@
 import "server-only";
 import { getCurrentUser } from "@/lib/auth";
+import { deletedIds } from "@/lib/admin/deleted-records";
 import { prisma } from "@/lib/prisma";
 import { memberTrust } from "@/lib/trust/service";
 
@@ -44,7 +45,7 @@ async function readTrustRecord(userId: number) {
       confidenceIndicator: true,
     },
   });
-  if (!user) return null;
+  if (!user || (await deletedIds("USER", [userId])).has(userId)) return null;
   const scoring = await memberTrust(userId);
   const bookingRows = await prisma.booking.findMany({
     where: { OR: [{ renterId: userId }, { ownerId: userId }] },

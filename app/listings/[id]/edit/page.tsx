@@ -4,6 +4,7 @@ import { readLocale } from "@/lib/i18n/server";
 import { stationSelect, eligibleStationWhere } from "@/lib/mrt/network";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
+import { deletedIds } from "@/lib/admin/deleted-records";
 import { prisma } from "@/lib/prisma";
 import { parsePathId } from "@/lib/api-validation";
 import { SiteHeader } from "@/components/site-header";
@@ -28,6 +29,7 @@ export default async function EditPage({
     },
   });
   if (!listing || listing.ownerId !== user.id) notFound();
+  if (listing.adminRestricted && (await deletedIds("LISTING", [id])).has(id)) notFound();
   const stations = await prisma.mrtStation.findMany({
     orderBy: { name: "asc" },
     select: stationSelect,

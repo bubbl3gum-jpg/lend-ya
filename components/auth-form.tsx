@@ -21,7 +21,8 @@ type AuthFormProps = {
 
 export function AuthForm({ mode, allowPhone = false, photos = "off" }: AuthFormProps) {
   const [addPhone, setAddPhone] = useState(false);
-  const showPhone = allowPhone && (mode === "register" || addPhone);
+  const requiresPhone = mode === "register" && allowPhone;
+  const showPhone = requiresPhone || (mode === "login" && allowPhone && addPhone);
   const { locale, t } = useLocale();
   const zh = locale === "zh-TW";
   const requiresPhotos = mode === "register" && photos !== "off";
@@ -63,19 +64,23 @@ export function AuthForm({ mode, allowPhone = false, photos = "off" }: AuthFormP
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    if (requiresPhone && !contact) {
+      setError(zh ? "請輸入手機號碼以建立帳號。" : "Enter a phone number to create your account.");
+      return;
+    }
     if (contact && !phoneConsent) {
-      setError(zh ? "請同意手機號碼的使用方式，或將號碼留空。" : "Agree to the private use of this number or leave it blank.");
+      setError(zh ? "請同意手機號碼的使用方式。" : "Agree to the private use of this number.");
+      return;
+    }
+    // Validate before either the camera flow or the JSON request.
+    if (contact && !/^(?:09[0-9]{8}|\+[1-9][0-9]{7,14})$/.test(contact.replace(/[ -]/g, ""))) {
+      setError(zh ? "請輸入台灣手機號碼，或以 + 和國碼開頭。" : "Enter a Taiwan mobile number or use + and the country code.");
       return;
     }
     if (requiresPhotos) {
       if (photos === "unavailable") return;
       if (!name.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
         setError(zh ? "請填寫姓名及有效的電子郵件地址。" : "Enter your name and a valid email address.");
-        return;
-      }
-      // Catch mistakes before asking the user to complete both captures.
-      if (contact && !/^(?:09[0-9]{8}|\+[1-9][0-9]{7,14})$/.test(contact.replace(/[ -]/g, ""))) {
-        setError(zh ? "請輸入台灣手機號碼，或以 + 和國碼開頭。" : "Enter a Taiwan mobile number or use + and the country code.");
         return;
       }
       setCamera(true);
@@ -205,10 +210,11 @@ export function AuthForm({ mode, allowPhone = false, photos = "off" }: AuthFormP
         {showPhone && (
           <div lang={locale}>
             <label className="block text-sm font-medium text-ink">
-              {t("auth.phone")}
+              {t("auth.phone")}{requiresPhone && (zh ? "（必填）" : " (required)")}
               <input
                 disabled={!ready || loading}
                 type="tel"
+                required={requiresPhone}
                 autoComplete="off"
                 maxLength={32}
                 value={phone}
@@ -225,7 +231,7 @@ export function AuthForm({ mode, allowPhone = false, photos = "off" }: AuthFormP
             <p id="registration-phone-help" className="mt-1 text-sm text-muted">
               {t(mode === "login" ? "auth.loginPhoneHelp" : "auth.phoneHelp")}
             </p>
-            {contact && (
+            {(requiresPhone || contact) && (
               <label className="mt-2 flex min-h-11 cursor-pointer items-start gap-3 text-sm text-ink">
                 <input
                   className="mt-1 size-4 shrink-0 accent-brand"
@@ -236,8 +242,8 @@ export function AuthForm({ mode, allowPhone = false, photos = "off" }: AuthFormP
                   required
                 />
                 {zh
-                  ? "我同意 Hustlen’ 加密保存這個測試號碼至帳號刪除。若我租借的物品在寬限期後仍未歸還，僅獲授權的調查管理員可查看。每次查看都會留下紀錄，物主無法查看。"
-                  : "I agree to Hustlen’ storing this test number encrypted until I delete my account. Only an authorized investigator can see it if my rental remains unreturned after the grace period. Every view is logged. The owner cannot see it."}
+                  ? "我同意 Hustlen’ 加密保存這個測試號碼至帳號刪除。其他會員無法查看。只有負責調查的授權管理員，為準備疑似竊盜案件文件時才能查看。每次查看都會留下紀錄。"
+                  : "I agree to Hustlen’ storing this test number encrypted until account deletion. Other members cannot see it. Only the authorized Admin investigating a suspected theft may view it to prepare case documents. Every Admin view is logged."}
               </label>
             )}
           </div>

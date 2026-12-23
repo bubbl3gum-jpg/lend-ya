@@ -134,6 +134,7 @@ export async function AdminCaseDirectory({
                 {[
                   "USER_SUSPENDED",
                   "USER_REACTIVATED",
+      "USER_DELETED", "LISTING_DELETED", "RETURN_PRIVATE_RECORD_VIEWED",
                   "LISTING_RESTRICTED",
                   "LISTING_RESTORED",
                   "REPORT_RESOLVED",

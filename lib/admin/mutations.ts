@@ -1,6 +1,8 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
-import { getCurrentUser } from "@/lib/auth";
+import { currentSessionToken, getCurrentUser } from "@/lib/auth";
+import { knownStagingService, stagingOrigin } from "@/lib/staging-config";
+import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
 import { prisma } from "@/lib/prisma";
 import {
   apiError,
@@ -75,6 +77,10 @@ export async function adminMutation(
         new Request(request.url, { method: "POST", body: bytes }),
       );
       if (!body) throw new AdminInputError("Provide a valid JSON object.");
+      if (body.action === "DELETE" && (
+        origin !== stagingOrigin() || !origin || host !== new URL(origin).host || requestUrl.search ||
+        (request.headers.has("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin")
+      )) throw new AdminInputError("Use the staging site to delete a record.", 403);
       response = Response.json(await run(user.id, body));
     }
   } catch (error) {
@@ -131,13 +137,46 @@ function audit(
     select: { id: true },
   });
 }
+async function deleteRecord(
+  kind: "USER" | "LISTING", id: number, adminId: number, body: Record<string, unknown>,
+) {
+  const reason = input(body, ["action", "expectedUpdatedAt", "confirmation", "reason"]);
+  if (body.confirmation !== `DELETE #${id}`)
+    throw new AdminInputError("Type the exact record confirmation.");
+  const updated = typeof body.expectedUpdatedAt === "string" ? new Date(body.expectedUpdatedAt) : null;
+  if (!updated || !Number.isFinite(+updated) || updated.toISOString() !== body.expectedUpdatedAt)
+    throw new AdminInputError("Refresh the page before deleting.", 409);
+  const token = await currentSessionToken();
+  if (!token || !knownStagingService() || !await verifiedStagingWorkspace(prisma))
+    throw new AdminInputError("Deletion unavailable.", 403);
+  const [decision] = await prisma.$queryRaw<{ result: string }[]>`
+    SELECT manual_panel.delete_record(${token},${adminId}::int,${kind},${id}::int,
+      ${updated.toISOString()}::timestamptz AT TIME ZONE 'UTC',${body.confirmation},${reason}) AS result`;
+  switch (decision?.result) {
+    case "deleted": return { id, deleted: true };
+    case "rental": throw new AdminInputError("Finish outstanding bookings, returns, disputes and bills before deletion.", 409);
+    case "case": throw new AdminInputError("Resolve the open report, support ticket or moderation case before deletion.", 409);
+    case "denied": throw new AdminInputError("You cannot delete this record.", 403);
+    case "invalid": throw new AdminInputError("Check your reason and confirmation.");
+    default: throw new AdminInputError("This record changed, is in use or was already deleted. Refresh the page.", 409);
+  }
+}
+
+async function checkNotDeleted(tx: Prisma.TransactionClient, kind: "USER" | "LISTING", id: number) {
+  if (!knownStagingService()) return;
+  const rows = await tx.$queryRaw`SELECT target_id FROM manual_panel.admin_deletion
+    WHERE kind=${kind} AND target_id=${id}::int`;
+  if (Array.isArray(rows) && rows.length) throw new AdminInputError("Deleted records cannot be restored.", 409);
+}
+
 export async function moderateUser(
   rawId: string,
   adminId: number,
   body: Record<string, unknown>,
 ) {
-  const id = adminRecordId(rawId),
-    reason = input(body, ["status", "expectedStatus", "reason"]);
+  const id = adminRecordId(rawId);
+  if (body.action === "DELETE") return deleteRecord("USER", id, adminId, body);
+  const reason = input(body, ["status", "expectedStatus", "reason"]);
   if (
     !["ACTIVE", "SUSPENDED"].includes(String(body.status)) ||
     !["ACTIVE", "SUSPENDED"].includes(String(body.expectedStatus))
@@ -151,6 +190,7 @@ export async function moderateUser(
   return prisma.$transaction(async (tx) => {
     await actor(tx, adminId);
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${id} FOR UPDATE`;
+    await checkNotDeleted(tx, "USER", id);
     const user = await tx.user.findUnique({
       where: { id },
       select: { role: true, accountStatus: true },
@@ -189,8 +229,9 @@ export async function moderateListing(
   adminId: number,
   body: Record<string, unknown>,
 ) {
-  const id = adminRecordId(rawId),
-    reason = input(body, ["restricted", "expectedRestricted", "reason"]);
+  const id = adminRecordId(rawId);
+  if (body.action === "DELETE") return deleteRecord("LISTING", id, adminId, body);
+  const reason = input(body, ["restricted", "expectedRestricted", "reason"]);
   if (
     typeof body.restricted !== "boolean" ||
     typeof body.expectedRestricted !== "boolean"
@@ -201,6 +242,7 @@ export async function moderateListing(
   return prisma.$transaction(async (tx) => {
     await actor(tx, adminId);
     await tx.$queryRaw`SELECT id FROM "Listing" WHERE id = ${id} FOR UPDATE`;
+    await checkNotDeleted(tx, "LISTING", id);
     const listing = await tx.listing.findUnique({
       where: { id },
       select: { adminRestricted: true, status: true },

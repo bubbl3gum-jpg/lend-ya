@@ -26,6 +26,7 @@ import { SiteHeader } from "@/components/site-header";
 import { getCurrentUser } from "@/lib/auth";
 import { parsePathId } from "@/lib/api-validation";
 import { getListingAvailability } from "@/lib/listing-status";
+import { deletedIds } from "@/lib/admin/deleted-records";
 import { prisma } from "@/lib/prisma";
 import { memberWalletEnabled } from "@/lib/wallet/service";
 import { formatCredits } from "@/lib/wallet/types";
@@ -92,7 +93,8 @@ export default async function ListingDetailPage({
     ((listing.status !== "ACTIVE" ||
       listing.adminRestricted ||
       listing.owner.accountStatus !== "ACTIVE") &&
-      listing.owner.id !== currentUser?.id)
+      listing.owner.id !== currentUser?.id) ||
+    (listing.adminRestricted && (await deletedIds("LISTING", [id])).has(id))
   ) {
     notFound();
   }

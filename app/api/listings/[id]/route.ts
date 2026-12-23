@@ -15,6 +15,7 @@ import {
   type ListingCategory,
 } from "@/lib/listing-options";
 import { requireActiveAccounts } from "@/lib/marketplace-permissions";
+import { deletedIds } from "@/lib/admin/deleted-records";
 import { prisma } from "@/lib/prisma";
 import {
   apiError,
@@ -82,7 +83,10 @@ export async function GET(
       listing.owner.accountStatus !== "ACTIVE"
     ) {
       const currentUser = await getCurrentUser();
-      if (listing.ownerId !== currentUser?.id)
+      if (
+        listing.ownerId !== currentUser?.id ||
+        (listing.adminRestricted && (await deletedIds("LISTING", [id])).has(id))
+      )
         return apiError("Listing not found.", 404);
     }
     return Response.json({

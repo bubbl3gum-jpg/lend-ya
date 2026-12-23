@@ -11,6 +11,7 @@ import { formatCredits } from "@/lib/wallet/types";
 import { readLocale } from "@/lib/i18n/server";
 import { LocaleProvider, T } from "@/components/i18n/locale";
 import { getCurrentUser } from "@/lib/auth";
+import { deletedIds } from "@/lib/admin/deleted-records";
 import { prisma } from "@/lib/prisma";
 import { ParticipantBookings } from "@/components/participant-bookings";
 import { SiteHeader } from "@/components/site-header";
@@ -30,7 +31,7 @@ export default async function DashboardPage() {
     redirect("/login");
   }
 
-  const listings = await prisma.listing.findMany({
+  const ownedListings = await prisma.listing.findMany({
     where: { ownerId: currentUser.id },
     orderBy: { createdAt: "desc" },
     select: {
@@ -41,6 +42,12 @@ export default async function DashboardPage() {
       price: true,
     },
   });
+
+  const removed = await deletedIds(
+    "LISTING",
+    ownedListings.filter((listing) => listing.adminRestricted).map((listing) => listing.id),
+  );
+  const listings = ownedListings.filter((listing) => !removed.has(listing.id));
 
   const bookings = await prisma.booking.findMany({
     where: { OR: [{ ownerId: currentUser.id }, { renterId: currentUser.id }] },

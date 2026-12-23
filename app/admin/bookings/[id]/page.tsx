@@ -19,7 +19,7 @@ async function ReturnCase({ id }: { id: string }) {
   return <>
     <BookingReturnCase key={row.bookingId} row={row} />
     {record && <AdminPanel title="Private return investigation">
-      <SignupPhotos key={admin.id + ":" + record.id} userId={record.renter.id} viewerId={admin.id} bookingId={record.id} />
+      <SignupPhotos key={admin.id + ":" + record.id} userId={record.renter.id} viewerId={admin.id} bookingId={record.id} reported={!!row.returnCase.reportedAt} />
     </AdminPanel>}
   </>;
 }

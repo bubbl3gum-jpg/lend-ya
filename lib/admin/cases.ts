@@ -107,6 +107,7 @@ export function caseQuery(kind: CaseKind, params: URLSearchParams) {
     ![
       "USER_SUSPENDED",
       "USER_REACTIVATED",
+      "USER_DELETED", "LISTING_DELETED", "RETURN_PRIVATE_RECORD_VIEWED",
       "SIMULATED_CREDIT_GRANT",
       "SIMULATED_RENTAL_APPROVED",
       "LISTING_RESTRICTED",

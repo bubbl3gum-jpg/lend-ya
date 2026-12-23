@@ -1,6 +1,7 @@
 import { open } from "node:fs/promises";
 import path from "node:path";
 import { getCurrentUser } from "@/lib/auth";
+import { deletedIds } from "@/lib/admin/deleted-records";
 import { prisma } from "@/lib/prisma";
 import { apiError, internalServerError } from "@/lib/api-response";
 
@@ -110,16 +111,19 @@ async function getListingMedia(request: Request, { params }: MediaContext) {
     listing.owner.accountStatus !== "ACTIVE"
   ) {
     const user = await getCurrentUser();
+    if (!user) return apiError("Media file not found.", 404);
+    const admin = user.role === "ADMIN" && user.accountStatus === "ACTIVE";
+    // Listing media is distinct from participants' protected rental evidence.
+    if (!admin && listing.adminRestricted && (await deletedIds("LISTING", [listing.id])).has(listing.id))
+      return apiError("Media file not found.", 404);
     const authorized =
-      user &&
-      (user.id === listing.ownerId ||
-        (user.role === "ADMIN" && user.accountStatus === "ACTIVE") ||
-        (await prisma.booking.count({
-          where: {
-            listingId: listing.id,
-            OR: [{ ownerId: user.id }, { renterId: user.id }],
-          },
-        })) > 0);
+      admin || user.id === listing.ownerId ||
+      (await prisma.booking.count({
+        where: {
+          listingId: listing.id,
+          OR: [{ ownerId: user.id }, { renterId: user.id }],
+        },
+      })) > 0;
     if (!authorized) return apiError("Media file not found.", 404);
   }
   return serveListingFile(request, filename, media.mimeType);

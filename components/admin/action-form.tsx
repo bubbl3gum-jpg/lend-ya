@@ -14,6 +14,7 @@ export function AdminActionForm({
   field = "decision",
   fixed = {},
   dispute = false,
+  deletion,
 }: {
   endpoint: string;
   method?: "POST" | "PATCH";
@@ -22,8 +23,11 @@ export function AdminActionForm({
   field?: string;
   fixed?: Record<string, string | boolean | null>;
   dispute?: boolean;
+  deletion?: { kind: "account" | "listing"; id: number; updatedAt: string };
 }) {
   const ready = useSyncExternalStore(subscribeHydration, clientReady, serverNotReady);
+  const [deleting, setDeleting] = useState(false);
+  const phrase = deletion ? `DELETE #${deletion.id}` : "";
   const router = useRouter(),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
@@ -44,8 +48,15 @@ export function AdminActionForm({
           e.preventDefault();
           const form = new FormData(e.currentTarget),
             selected = String(form.get(field));
+          const removal = selected === "DELETE" ? deletion : undefined;
+          if (removal && form.get("confirmation") !== phrase) {
+            setError(true);
+            setMessage(`Type ${phrase} to confirm.`);
+            return;
+          }
           if (
             !window.confirm(
+              removal ? `Permanently delete ${removal.kind} #${removal.id}? You cannot undo this.` :
               `Confirm ${title}: ${selected}? This action will be recorded in the audit log.`,
             )
           )
@@ -54,7 +65,10 @@ export function AdminActionForm({
           setMessage("");
           setError(false);
           try {
-            const body: Record<string, unknown> = {
+            const body: Record<string, unknown> = removal ? {
+              action: "DELETE", confirmation: form.get("confirmation"),
+              expectedUpdatedAt: removal.updatedAt, reason: String(form.get("reason")),
+            } : {
               ...fixed,
               [field]: field === "restricted" ? selected === "true" : selected,
               reason: String(form.get("reason")),
@@ -90,6 +104,10 @@ export function AdminActionForm({
           Decision
           <select
             name={field}
+            onChange={event => {
+              setDeleting(event.currentTarget.value === "DELETE");
+              setMessage("");
+            }}
             required
             disabled={busy}
             className="min-w-0 max-w-full rounded-lg border bg-surface p-2"
@@ -99,8 +117,23 @@ export function AdminActionForm({
                 {o.label}
               </option>
             ))}
+            {deletion && <option value="DELETE">Delete {deletion.kind}</option>}
           </select>
         </label>
+        {deleting && deletion && (
+          <div className="grid gap-3 border-l-2 border-danger pl-3 text-sm">
+            <p className="font-semibold text-danger">Permanent deletion · This cannot be undone.</p>
+            <p>{deletion.kind === "account"
+              ? "This signs the member out, removes their name, email and private phone from the account, and removes all their listings. They lose access to their wallet. Signup photos follow the existing retention policy."
+              : "This removes the listing from the marketplace and the owner’s dashboard."}
+              {" "}Rental history, evidence and audit records are retained. Resolve active bookings, bills and cases first.
+            </p>
+            <label className="grid gap-1">Type {phrase} to confirm
+              <input name="confirmation" required autoComplete="off" spellCheck={false}
+                className="min-w-0 rounded-lg border border-line bg-surface p-2" />
+            </label>
+          </div>
+        )}
         {dispute ? (
           <>
             <label className="grid gap-1 text-sm">
@@ -152,7 +185,7 @@ export function AdminActionForm({
           disabled={!ready || busy}
           className="justify-self-start rounded-lg bg-action px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
         >
-          {busy ? "Saving…" : dispute ? "Create decision revision" : "Confirm decision"}
+          {busy ? "Saving…" : deleting && deletion ? `Delete ${deletion.kind}` : dispute ? "Create decision revision" : "Confirm decision"}
         </button>
         </fieldset>
       </form>

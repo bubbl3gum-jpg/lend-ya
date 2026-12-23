@@ -8,6 +8,16 @@ The primary history includes the chat, wallet, media, Admin and MRT integrations
 
 The preview keeps listing media on the primary service and sends password recovery there. Both services keep their own private invitation gate, origin, sessions and booking evidence paths. Listing reports, MRT search, blocked link evidence, the role-limited moderation queue and audited chat lookup are available together. The regular dashboard and Developer Mode use the same [timing rules](staging-trust.md) on both services. Opening a return investigation does not transfer a deposit, declare theft or show personal records to an owner.
 
+## Admin deletion and private contact candidate
+
+For joint review only. Use disposable synthetic accounts. The restricted procedures in the staging installer have no approval for shared use yet.
+
+- **Admin → Users or Listings → record → Decision** now offers deletion alongside reversible moderation. Choose Delete, enter the exact displayed phrase (for example `DELETE #17`), supply an administrative reason and confirm. A stale record, protected account, unfinished rental, unresolved custody, held deposit, unapproved bill or open case blocks the operation. Each affected record has its own audit entry.
+- Deletion is permanent within the product. Listings leave the marketplace and owner dashboard. Account deletion also removes the name, email, credentials and private phone from the account, invalidates sessions and pending recovery and retires the member’s listings. The member loses access to simulated credits. No funds are reassigned. Audit history, past rentals, messages, ledger entries, media and evidence remain. Existing signup photo retention still applies. This operation does not erase data across backups. The underlying account and listing flags remain suspended or restricted for compatibility. The Admin directory marks those records as deleted.
+- New staging registrations require a test number. See [private phone controls](identity-email/onboarding.md). A missing return alone never authorizes disclosure. Each request for official documents requires the investigating Admin to attest to need for a recorded suspected theft report. The service does not check the authenticity of the report or send documents.
+
+**Cutover and rollback.** Stop both writers before applying any changes. Upgrade the primary staging installer once, verify permissions and deletion triggers, then verify both sites against the same candidate. A legacy four-argument private review can now retrieve only eligible photos. An older signup client could omit the required number and older pages could mislabel deleted records. Do not reopen those writers. For rollback keep traffic paused and preserve deletion markers, guards, audit events and the new contact restrictions. Roll forward with a compatible build or restore only into an isolated target for reconciliation. A database restore can resurrect removed contact data. Reapply all subsequent deletions before any authorized switch.
+
 ## Before considering a rollout
 
 1. Both founders review the retained signup requirement, phone consent, private investigator access, purge schedule, backup handling and treatment of earlier records. Obtain approval for the shared database procedures and grants. Use synthetic accounts only. Do not test with actual IDs.
