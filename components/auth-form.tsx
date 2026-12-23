@@ -15,7 +15,8 @@ type AuthFormProps = {
 };
 
 export function AuthForm({ mode, allowPhone = false }: AuthFormProps) {
-  const showPhone = mode === "register" && allowPhone;
+  const [addPhone, setAddPhone] = useState(false);
+  const showPhone = allowPhone && (mode === "register" || addPhone);
   const { locale, t } = useLocale();
   const ready = useSyncExternalStore(
     subscribeHydration,
@@ -38,7 +39,7 @@ export function AuthForm({ mode, allowPhone = false }: AuthFormProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name,
+          ...(mode === "register" ? { name } : {}),
           email,
           password,
           ...(showPhone && phone.trim() ? { phone: phone.trim() } : {}),
@@ -104,28 +105,6 @@ export function AuthForm({ mode, allowPhone = false }: AuthFormProps) {
           />
         </label>
 
-        {showPhone && (
-          <div lang={locale}>
-            <label className="block text-sm font-medium text-ink">
-              {t("auth.phone")}
-              <input
-                disabled={!ready}
-                type="tel"
-                autoComplete="off"
-                maxLength={32}
-                value={phone}
-                onChange={(event) => setPhone(event.target.value)}
-                aria-describedby="registration-phone-help"
-                className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
-                placeholder="+1 202 555 0142"
-              />
-            </label>
-            <p id="registration-phone-help" className="mt-1 text-sm text-muted">
-              {t("auth.phoneHelp")}
-            </p>
-          </div>
-        )}
-
         <label className="block text-sm font-medium text-ink">
           Password
           <input
@@ -141,6 +120,45 @@ export function AuthForm({ mode, allowPhone = false }: AuthFormProps) {
             required
           />
         </label>
+
+        {mode === "login" && allowPhone && (
+          <label lang={locale} className="flex min-h-11 cursor-pointer items-center gap-3 border-t border-line pt-2 text-sm font-medium text-ink">
+            <input
+              className="size-4 shrink-0 accent-brand"
+              type="checkbox"
+              disabled={!ready || loading}
+              checked={addPhone}
+              onChange={event => {
+                setAddPhone(event.target.checked);
+                if (!event.target.checked) setPhone("");
+                setError("");
+              }}
+            />
+            {t("auth.addPhone")}
+          </label>
+        )}
+
+        {showPhone && (
+          <div lang={locale}>
+            <label className="block text-sm font-medium text-ink">
+              {t("auth.phone")}
+              <input
+                disabled={!ready || loading}
+                type="tel"
+                autoComplete="off"
+                maxLength={32}
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                aria-describedby="registration-phone-help"
+                className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
+                placeholder="+1 202 555 0142"
+              />
+            </label>
+            <p id="registration-phone-help" className="mt-1 text-sm text-muted">
+              {t(mode === "login" ? "auth.loginPhoneHelp" : "auth.phoneHelp")}
+            </p>
+          </div>
+        )}
 
         {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
 

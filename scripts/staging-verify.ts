@@ -36,9 +36,12 @@ export async function verificationReady() {
         AND NOT has_any_column_privilege('manual_panel.return_case_event', 'SELECT,INSERT,UPDATE')
         AND has_column_privilege('manual_panel.registration_phone','encrypted_phone','INSERT')
         AND NOT has_any_column_privilege('manual_panel.registration_phone','SELECT,UPDATE')
+        AND NOT has_table_privilege('manual_panel.registration_phone','DELETE')
+        AND EXISTS (SELECT FROM pg_policies WHERE schemaname='manual_panel'
+          AND tablename='registration_phone' AND policyname='first_login_phone' AND cmd='INSERT')
         AND row_security_active('manual_panel.registration_phone') AS ready`;
     if (!features?.ready) throw new Error("Staging private contact and case permissions incomplete.");
-    console.log("Staging return case permissions verified. Optional signup phone field " +
+    console.log("Staging return case permissions verified. Optional signup and sign-in phone fields " +
       (registrationPhoneEnabled() ? "enabled." : "disabled."));
     if (globalChatEnabled()) {
       // Verify actual runtime privileges without reading or writing member data.

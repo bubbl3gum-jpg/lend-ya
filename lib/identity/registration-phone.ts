@@ -33,8 +33,7 @@ export async function registrationStart(tx: Prisma.TransactionClient) {
   return time.started;
 }
 
-// Called only inside account creation. No phone lookup, login or recovery path.
-export async function storeRegistrationPhone(tx: Prisma.TransactionClient, userId: number, phone: string) {
+async function encryptedContact(tx: Prisma.TransactionClient, userId: number, phone: string) {
   const key = registrationKey(process.env);
   if (!key || normalizeRegistrationPhone(phone) !== phone || !await verifiedStagingWorkspace(tx)) {
     throw new Error("Private contact storage unavailable.");
@@ -43,7 +42,23 @@ export async function storeRegistrationPhone(tx: Prisma.TransactionClient, userI
   const cipher = createCipheriv("aes-256-gcm", key, nonce);
   cipher.setAAD(Buffer.from(`registration-phone:v1:${userId}`));
   const encrypted = Buffer.concat([cipher.update(phone, "ascii"), cipher.final()]);
-  const payload = Buffer.concat([nonce, cipher.getAuthTag(), encrypted]);
+  return Buffer.concat([nonce, cipher.getAuthTag(), encrypted]);
+}
+
+export async function storeRegistrationPhone(tx: Prisma.TransactionClient, userId: number, phone: string) {
+  const payload = await encryptedContact(tx, userId, phone);
   await tx.$executeRaw`INSERT INTO manual_panel.registration_phone (user_id, encrypted_phone)
     VALUES (${userId}, ${payload})`;
+}
+
+// The user ID comes from the password-verified session. Never look up a
+// number, overwrite a prior entry, or disclose whether a contact exists.
+export async function addFirstLoginPhone(tx: Prisma.TransactionClient, userId: number, phone: string) {
+  const payload = await encryptedContact(tx, userId, phone);
+  await tx.$executeRaw`INSERT INTO manual_panel.registration_phone (user_id, encrypted_phone)
+    SELECT u.id, ${payload} FROM public."User" u
+    WHERE u.id = ${userId} AND u.role = 'USER' AND u."accountStatus" = 'ACTIVE'
+      AND NOT EXISTS (SELECT FROM public."StaffAccountAssociation" a WHERE a."userId" = u.id)
+      AND NOT EXISTS (SELECT FROM public."ChatReviewer" r WHERE r."userId" = u.id)
+    ON CONFLICT DO NOTHING`;
 }

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 export { hashPassword, verifyPassword } from "./password";
 import { lockPasswordAccount } from "./password-account";
+import { addFirstLoginPhone } from "./identity/registration-phone";
 export { lockPasswordAccount } from "./password-account";
 import { Prisma } from "@prisma/client";
 import { cookies } from "next/headers";
@@ -73,6 +74,7 @@ export async function persistVerifiedSession(
   verifiedHash: string,
   credential: SessionCredential,
   db = prisma,
+  phone?: string,
 ): Promise<void> {
   await db.$transaction(async (tx) => {
     await lockPasswordAccount(tx, userId);
@@ -83,14 +85,16 @@ export async function persistVerifiedSession(
     if (!current || current.passwordHash !== verifiedHash)
       throw new CredentialChangedError();
     await persistSession(userId, credential, tx);
+    if (phone) await addFirstLoginPhone(tx, userId, phone);
   });
 }
 export async function createSession(
   userId: number,
   verifiedHash: string,
+  phone?: string,
 ): Promise<void> {
   const credential = newSessionCredential();
-  await persistVerifiedSession(userId, verifiedHash, credential);
+  await persistVerifiedSession(userId, verifiedHash, credential, prisma, phone);
   await setSessionCookie(credential);
 }
 
