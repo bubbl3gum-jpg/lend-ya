@@ -1,22 +1,9 @@
-FROM node:24.19.0-bookworm-slim
+# One-off staging cutover only. No application build or database provisioning.
+FROM node:24.19.0-bookworm-slim AS runtime
+FROM postgres:17-bookworm
+COPY --from=runtime /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
-ENV NEXT_TELEMETRY_DISABLED=1 MALLOC_ARENA_MAX=2
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates openssl ffmpeg util-linux mount && rm -rf /var/lib/apt/lists/*
-COPY package*.json ./
-RUN npm ci --include=dev --no-audit --no-fund && npm cache clean --force
-# Cache the verified camera assets independently of application changes.
-COPY scripts/prepare-practice-face.mjs ./scripts/
-RUN npm run face:prepare
-COPY app/ ./app/
-COPY components/ ./components/
-COPY data/ ./data/
-COPY lib/ ./lib/
-COPY prisma/ ./prisma/
-COPY public/ ./public/
-COPY next.config.ts postcss.config.mjs prisma7.config.ts proxy.ts tsconfig.json ./
-COPY scripts/staging-*.ts scripts/staging-start.sh scripts/import-mrt.ts scripts/email-worker.ts scripts/signup-photo-match.mjs ./scripts/
-# Railway's private network and secrets are unnecessary during the build.
-RUN DATABASE_URL=postgresql://localhost/unused npm run db:generate
-RUN DATABASE_URL=postgresql://localhost/unused npm run build && mkdir -p .next/cache && chown -R node:node .next/cache
-ENV NODE_ENV=production
-CMD ["sh", "scripts/staging-start.sh"]
+COPY scripts/rollout-maintenance.mjs ./scripts/
+RUN node --check scripts/rollout-maintenance.mjs && pg_restore --version && pg_dump --version && psql --version
+ENTRYPOINT []
+CMD ["node","/app/scripts/rollout-maintenance.mjs"]

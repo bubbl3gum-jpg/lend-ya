@@ -1,11 +1,14 @@
 {
   "$schema": "https://railway.com/railway.schema.json",
-  "build": { "builder": "DOCKERFILE", "dockerfilePath": "Dockerfile.railway" },
+  "build": {
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "Dockerfile.railway"
+  },
   "deploy": {
-    "preDeployCommand": ["node --import tsx scripts/staging-database.ts"],
-    "startCommand": "sh scripts/staging-start.sh",
+    "preDeployCommand": [],
+    "startCommand": "node /app/scripts/rollout-maintenance.mjs",
     "healthcheckPath": "/_staging/health",
-    "healthcheckTimeout": 150,
+    "healthcheckTimeout": 240,
     "restartPolicyType": "ON_FAILURE",
     "restartPolicyMaxRetries": 3
   }
