@@ -41,8 +41,8 @@ export async function verificationReady() {
           AND tablename='registration_phone' AND policyname='first_login_phone' AND cmd='INSERT')
         AND row_security_active('manual_panel.registration_phone') AS ready`;
     if (!features?.ready) throw new Error("Staging private contact and case permissions incomplete.");
-    console.log("Staging return case permissions verified. Optional signup and sign-in phone fields " +
-      (registrationPhoneEnabled() ? "enabled." : "disabled."));
+    if (!registrationPhoneEnabled()) throw new Error("Private registration phone storage unavailable.");
+    console.log("Staging return case permissions and private signup storage verified.");
     if (globalChatEnabled()) {
       // Verify actual runtime privileges without reading or writing member data.
       const [grants] = await prisma.$queryRaw<{ ready: boolean }[]>`

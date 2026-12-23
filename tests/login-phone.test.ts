@@ -5,7 +5,7 @@ import { expect } from "playwright/test";
 import { localeCookie } from "../lib/i18n/core";
 import { launchBrowser } from "./support/browser";
 
-test("login only sends an optional private contact after opt-in", async t => {
+test("primary staging requires a private test phone on signup and omits it from login", async t => {
   // Mount the real forms independently of the deployment-only Railway gate.
   const bundle = await build({
     stdin: {
@@ -33,7 +33,7 @@ test("login only sends an optional private contact after opt-in", async t => {
     if (request.isNavigationRequest() && request.url().startsWith(origin + "/")) {
       return route.fulfill({ contentType: "text/html", body: "<!doctype html><main></main>" });
     }
-    if (request.method() === "POST" && request.url() === origin + "/api/auth/login") {
+    if (request.method() === "POST" && ["/api/auth/login", "/api/auth/register"].includes(new URL(request.url()).pathname)) {
       requests.push(request.postDataJSON());
       return route.fulfill({ status: 401, json: { error: "Test response" } });
     }
@@ -54,39 +54,46 @@ test("login only sends an optional private contact after opt-in", async t => {
   }
   await mount("/register?enabled");
   await expect(phone).toBeVisible();
-  await expect(phone).toHaveJSProperty("required", false);
+  await expect(phone).toHaveJSProperty("required", true);
+  await expect(optIn).toHaveJSProperty("required", true);
 
   const credentials = { email: "member@example.test", password: "synthetic-entry" };
   const number = "+1 202 555 0142";
   for (const locale of ["en", "zh-TW"]) {
     await page.context().addCookies([{ name: localeCookie, value: locale, url: origin }]);
-    await mount("/login?enabled");
-    await expect(optIn).toHaveAccessibleName(locale === "en" ? /phone/i : /手機|電話/);
-    await expect(optIn).not.toBeChecked();
-    await expect(phone).toHaveCount(0);
+    await mount("/register?enabled");
+    const submit = page.locator('button[type="submit"]');
     const email = page.locator('input[type="email"]');
     const password = page.locator('input[type="password"]');
-    await optIn.check();
-    await expect(email).toHaveJSProperty("required", true);
-    await expect(password).toHaveJSProperty("required", true);
-    await expect(phone).toHaveAccessibleName(locale === "en" ? /phone/i : /手機|電話/);
+    await expect(phone).toHaveAccessibleName(locale === "en" ? /required/i : /必填/);
     await expect(phone).toHaveAttribute("autocomplete", "off");
-    await expect(phone).toHaveJSProperty("required", false);
     await expect(phone).toHaveAccessibleDescription(locale === "en" ? /test number/i : /測試號碼/);
     await email.fill(credentials.email);
     await password.fill(credentials.password);
-    await phone.fill("  " + number + "  ");
-    await optIn.uncheck();
-    await expect(phone).toHaveCount(0);
-    const submit = page.locator('button[type="submit"]');
+    await page.getByLabel("Full name").fill("Test");
+    await submit.click();
+    await expect(phone).toBeFocused();
+    await optIn.check();
+    await phone.fill(" " + number + " ");
+    await expect(optIn).not.toBeChecked();
+    await submit.click();
+    await expect(optIn).toBeFocused();
+    assert.equal(requests.length, 0);
+    await optIn.check();
     await submit.click();
     await expect(page.getByRole("alert")).toContainText("Test response");
-    await optIn.check();
-    await expect(phone).toHaveValue("");
-    await phone.fill("  " + number + "  ");
+    assert.deepEqual(requests.splice(0), [{ ...credentials, name: "Test", phone: number, phoneConsent: "private-test-v1" }]);
+
+    await mount("/login?enabled");
+    await expect(optIn).toHaveCount(0);
+    await expect(phone).toHaveCount(0);
+    await expect(email).toHaveJSProperty("required", true);
+    await expect(password).toHaveJSProperty("required", true);
+    await email.fill(credentials.email);
+    await password.fill(credentials.password);
     await submit.click();
     await expect(page.getByRole("alert")).toContainText("Test response");
     assert.equal(page.url(), origin + "/login?enabled");
-    assert.deepEqual(requests.splice(0), [credentials, { ...credentials, phone: number }]);
+    assert.deepEqual(requests.splice(0), [credentials]);
   }
 });

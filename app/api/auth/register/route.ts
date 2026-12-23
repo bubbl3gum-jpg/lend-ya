@@ -1,4 +1,4 @@
-import { normalizeRegistrationPhone, registrationPhoneEnabled, registrationStart, storeRegistrationPhone } from "@/lib/identity/registration-phone";
+import { signupContact, registrationStart, storeRegistrationPhone } from "@/lib/identity/registration-phone";
 import { startPhotoOnboarding } from "@/lib/identity/professor-onboarding";
 import { authenticationRequestError } from "@/lib/auth-request";
 import { authenticationLimit } from "@/lib/auth-rate-limit";
@@ -48,13 +48,9 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  const phone = body.phone == null || body.phone === "" ? null : normalizeRegistrationPhone(body.phone);
-  if (body.phone != null && body.phone !== "" && !phone) {
-    return apiError("Enter a Taiwan mobile number or use + and the country code.", 400);
-  }
-  if (phone && !registrationPhoneEnabled()) {
-    return apiError("Private phone storage is unavailable. Leave the phone field blank to continue.", 503);
-  }
+  const contact = signupContact(request, body);
+  if ("error" in contact) return apiError(contact.error, contact.status);
+  const { phone } = contact;
 
   try {
     const limited = await authenticationLimit("register", email);

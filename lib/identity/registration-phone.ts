@@ -1,6 +1,6 @@
 import { createCipheriv, hkdfSync, randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { primaryStagingService } from "../staging-config";
+import { primaryStagingService, stagingOrigin } from "../staging-config";
 import { stagingDatabaseBinding, verifiedStagingWorkspace } from "../staging-workspace";
 
 // This is a self-reported contact, never an identifier or proof of ownership.
@@ -23,6 +23,25 @@ function registrationKey(env: NodeJS.ProcessEnv) {
 export function registrationPhoneEnabled(env = process.env): boolean {
   return primaryStagingService(env) && !!stagingDatabaseBinding(env) &&
     !env.STAGING_OWNER_DATABASE_URL && !!registrationKey(env);
+}
+
+// This primary-only release keeps the original write-only contact format.
+// Consent to private storage does not authorize disclosure for investigations.
+export function signupContact(request: Request, body: Record<string, unknown>, env = process.env):
+  { phone?: string } | { error: string; status: number } {
+  if (env.LENDYA_STAGING !== "1" && body.phone == null && body.phoneConsent == null) return {};
+  const origin = stagingOrigin(env);
+  if (!origin || !registrationPhoneEnabled(env)) {
+    return { error: "Private phone storage is unavailable. Try again later.", status: 503 };
+  }
+  if (request.headers.get("origin") !== origin || request.headers.get("host") !== new URL(origin).host ||
+      new URL(request.url).search || (request.headers.has("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin")) {
+    return { error: "Use the staging registration page.", status: 403 };
+  }
+  const phone = normalizeRegistrationPhone(body.phone);
+  if (!phone) return { error: "Enter a Taiwan mobile number or use + and the country code.", status: 400 };
+  if (body.phoneConsent !== "private-test-v1") return { error: "Agree to private storage of your test number.", status: 400 };
+  return { phone };
 }
 
 // Prisma can fill a default timestamp from the web clock after hashing the
@@ -49,16 +68,4 @@ export async function storeRegistrationPhone(tx: Prisma.TransactionClient, userI
   const payload = await encryptedContact(tx, userId, phone);
   await tx.$executeRaw`INSERT INTO manual_panel.registration_phone (user_id, encrypted_phone)
     VALUES (${userId}, ${payload})`;
-}
-
-// The user ID comes from the password-verified session. Never look up a
-// number, overwrite a prior entry, or disclose whether a contact exists.
-export async function addFirstLoginPhone(tx: Prisma.TransactionClient, userId: number, phone: string) {
-  const payload = await encryptedContact(tx, userId, phone);
-  await tx.$executeRaw`INSERT INTO manual_panel.registration_phone (user_id, encrypted_phone)
-    SELECT u.id, ${payload} FROM public."User" u
-    WHERE u.id = ${userId} AND u.role = 'USER' AND u."accountStatus" = 'ACTIVE'
-      AND NOT EXISTS (SELECT FROM public."StaffAccountAssociation" a WHERE a."userId" = u.id)
-      AND NOT EXISTS (SELECT FROM public."ChatReviewer" r WHERE r."userId" = u.id)
-    ON CONFLICT DO NOTHING`;
 }

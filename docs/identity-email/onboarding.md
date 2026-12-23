@@ -27,12 +27,8 @@ The normal camera UI sends a session-bound acknowledgment after comparison succe
 
 The browser can report completion without proving that a match occurred. No authentication, booking, payment or trust decision reads this receipt as evidence. A production verification decision would need independent validation of document authenticity, liveness and face match, bound to the proper account, attempt and approved document policy.
 
-## Optional test phone on primary staging
+## Private test number on primary staging
 
-New members can provide a fictional Taiwan mobile or international test number at registration. Existing members who skipped that field can select **Add a private phone number (optional)** on the sign-in page. Clearing the checkbox discards the entry. Leave it off to sign in normally. A previously saved number stays unchanged, including on retries and concurrent sign-ins.
+This compatibility release runs on the existing primary staging database. New members must enter a fictional Taiwan mobile or international test number and agree to private storage. The server checks the number, consent and origin before account creation. It uses the existing encrypted version 1 storage in the signup transaction. These records grant no investigator access. The phone is unverified and cannot be used for sign-in or password recovery.
 
-Email and password are still required. The number is an unverified contact, with no SMS, phone sign-in or phone recovery. Owners, other members and Admin case downloads receive no phone information. The login response includes neither the number nor its presence. The camera consent and device-only photo handling above are unchanged.
-
-Both forms require the primary service, restricted staging binding and a valid encryption key. The database allows the first encrypted insert during account creation or in the same transaction as a new, unexpired session for the same active member. The latter excludes administrators, staff and chat reviewers. The login handler checks origin and verifies the password before session creation. It rechecks the credential under the account lock. If a contact write fails, the new session rolls back. The runtime cannot read, replace or delete a phone record.
-
-The staging installer applies the two insert policies on each release. To roll back sign-in collection, redeploy the previous web revision and have the database owner remove the `first_login_phone` policy from `manual_panel.registration_phone`. Keep existing ciphertext and the original `RECOVERY_EMAIL_ENCRYPTION_KEY` version. Phone encryption uses a separate versioned HKDF context. Future password recovery needs proof of phone ownership and a separate access review.
+Login requires only email and password and rejects phone fields. Members with and without a saved number can sign in. The web process cannot read, edit or delete a saved phone. There are no shared database changes in this build. The existing database remains on the old policies until both sites can move to the coordinated release together. Do not use this build after that upgrade.

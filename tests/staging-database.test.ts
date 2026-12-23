@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import { GRACE_MINUTES, NO_SHOW_POINTS, REWARD_POINTS, scoreHistory } from "../lib/trust/policy";
-import { normalizeRegistrationPhone, registrationPhoneEnabled } from "../lib/identity/registration-phone";
+import { normalizeRegistrationPhone, registrationPhoneEnabled, signupContact } from "../lib/identity/registration-phone";
 import { setupBinding } from "../scripts/staging-database";
 import { stagingDatabaseBinding, stagingRole } from "../lib/staging-workspace";
 
@@ -76,6 +76,24 @@ test("staging signup normalizes test phones and requires the primary service and
     RECOVERY_EMAIL_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
   };
   assert.equal(registrationPhoneEnabled(env), true);
+  const origin = env.STAGING_ORIGIN!;
+  const req = new Request(origin + "/api/auth/register", {
+    method: "POST", headers: { origin, host: new URL(origin).host },
+  });
+  const phone = "+1 202 555 0142";
+  const approved = { phone, phoneConsent: "private-test-v1" };
+  for (const body of [{}, { phone }, { ...approved, phone: "" }, { ...approved, phone: "   " },
+    { ...approved, phoneConsent: "unresolved-return-v1" }]) {
+    const denied = signupContact(req, body, env);
+    assert.ok("error" in denied && denied.status === 400);
+  }
+  assert.deepEqual(signupContact(req, approved, env), { phone: "+12025550142" });
+  const unavailable = signupContact(req, approved, { ...env, RECOVERY_EMAIL_ENCRYPTION_KEY: "" });
+  assert.ok("error" in unavailable && unavailable.status === 503);
+  req.headers.set("origin", "https://wrong.example.test");
+  const rejected = signupContact(req, approved, env);
+  assert.ok("error" in rejected && rejected.status === 403);
+  assert.deepEqual(signupContact(req, {}, { NODE_ENV: "development" }), {});
   for (const change of [
     { RAILWAY_SERVICE_ID: randomUUID() }, { LENDYA_STAGING: "0" }, { NODE_ENV: "development" },
     { RECOVERY_EMAIL_ENCRYPTION_KEY: "" }, { RECOVERY_EMAIL_ENCRYPTION_KEY: "wrong" },

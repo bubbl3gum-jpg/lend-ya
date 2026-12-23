@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
+import { primaryStagingService } from "../lib/staging-config";
 import { stagingLocationOrigin } from "../lib/meetup/managed-location";
 import { stagingDatabase, stagingDatabaseBinding, stagingRole } from "../lib/staging-workspace";
 import { grantExistingStagingReviewer, reviewerReleaseTarget, verifyStagingReviewer } from "./staging-chat-reviewer";
@@ -211,6 +212,12 @@ export async function installStagingAccess(client: Client) {
 }
 
 async function deploy() {
+  // This authentication-only build must leave the shared database untouched
+  // even if Railway retains the previous primary pre-deploy command.
+  if (primaryStagingService(process.env)) {
+    console.log("Using existing primary staging permissions. Database setup skipped.");
+    return;
+  }
   const { owner, app } = setupBinding();
   const client = new Client({ connectionString: owner.toString(), connectionTimeoutMillis: 10_000 });
   try {

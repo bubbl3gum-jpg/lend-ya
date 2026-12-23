@@ -15,8 +15,8 @@ type AuthFormProps = {
 };
 
 export function AuthForm({ mode, allowPhone = false }: AuthFormProps) {
-  const [addPhone, setAddPhone] = useState(false);
-  const showPhone = allowPhone && (mode === "register" || addPhone);
+  const showPhone = allowPhone && mode === "register";
+  const [phoneConsent, setPhoneConsent] = useState(false);
   const { locale, t } = useLocale();
   const ready = useSyncExternalStore(
     subscribeHydration,
@@ -31,6 +31,10 @@ export function AuthForm({ mode, allowPhone = false }: AuthFormProps) {
   const [loading, setLoading] = useState(false);
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (showPhone && (!phone.trim() || !phoneConsent)) {
+      setError(locale === "zh-TW" ? "請輸入測試號碼並同意保密儲存。" : "Enter a test number and agree to private storage.");
+      return;
+    }
     setLoading(true);
     setError("");
 
@@ -42,7 +46,7 @@ export function AuthForm({ mode, allowPhone = false }: AuthFormProps) {
           ...(mode === "register" ? { name } : {}),
           email,
           password,
-          ...(showPhone && phone.trim() ? { phone: phone.trim() } : {}),
+          ...(showPhone ? { phone: phone.trim(), phoneConsent: "private-test-v1" } : {}),
         }),
       });
 
@@ -121,23 +125,6 @@ export function AuthForm({ mode, allowPhone = false }: AuthFormProps) {
           />
         </label>
 
-        {mode === "login" && allowPhone && (
-          <label lang={locale} className="flex min-h-11 cursor-pointer items-center gap-3 border-t border-line pt-2 text-sm font-medium text-ink">
-            <input
-              className="size-4 shrink-0 accent-brand"
-              type="checkbox"
-              disabled={!ready || loading}
-              checked={addPhone}
-              onChange={event => {
-                setAddPhone(event.target.checked);
-                if (!event.target.checked) setPhone("");
-                setError("");
-              }}
-            />
-            {t("auth.addPhone")}
-          </label>
-        )}
-
         {showPhone && (
           <div lang={locale}>
             <label className="block text-sm font-medium text-ink">
@@ -145,18 +132,36 @@ export function AuthForm({ mode, allowPhone = false }: AuthFormProps) {
               <input
                 disabled={!ready || loading}
                 type="tel"
+                required
                 autoComplete="off"
                 maxLength={32}
                 value={phone}
-                onChange={(event) => setPhone(event.target.value)}
+                onChange={(event) => {
+                  setPhone(event.target.value);
+                  setPhoneConsent(false);
+                  setError("");
+                }}
                 aria-describedby="registration-phone-help"
                 className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-emerald-500 focus:outline-none"
                 placeholder="+1 202 555 0142"
               />
             </label>
             <p id="registration-phone-help" className="mt-1 text-sm text-muted">
-              {t(mode === "login" ? "auth.loginPhoneHelp" : "auth.phoneHelp")}
+              {t("auth.phoneHelp")}
             </p>
+            <label className="mt-2 flex min-h-11 cursor-pointer items-start gap-3 text-sm text-ink">
+              <input
+                className="mt-1 size-4 shrink-0 accent-brand"
+                type="checkbox"
+                disabled={!ready || loading}
+                checked={phoneConsent}
+                onChange={event => setPhoneConsent(event.target.checked)}
+                required
+              />
+              {locale === "zh-TW"
+                ? "我同意 Hustlen’ 將這個測試號碼加密儲存在我的帳號中。其他會員無法查看。"
+                : "I agree to Hustlen’ storing this test number encrypted on my account. Other members cannot see it."}
+            </label>
           </div>
         )}
 

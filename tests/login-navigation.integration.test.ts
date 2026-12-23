@@ -31,6 +31,19 @@ test(
     const ordinary = await register("USER"),
       admin = await register("ADMIN");
     await readyAuthenticationRoutes(base);
+    await t.test("login rejects legacy phone fields before issuing a session", async () => {
+      const phone = "+12025550142";
+      const phoneConsent = "unresolved-return-v1";
+      for (const extra of [{ phone }, { phoneConsent }, { phone, phoneConsent }]) {
+        const response = await fetch(base + "/api/auth/login", {
+          method: "POST",
+          headers: { Origin: base, "Content-Type": "application/json" },
+          body: JSON.stringify({ email: ordinary.email, password, ...extra }),
+        });
+        assert.equal(response.status, 400);
+        assert.equal(response.headers.has("set-cookie"), false);
+      }
+    });
     const browser = await chromium.launch({
       executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium",
       headless: true,

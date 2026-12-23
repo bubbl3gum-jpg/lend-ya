@@ -1,5 +1,3 @@
-import { normalizeRegistrationPhone, registrationPhoneEnabled } from "@/lib/identity/registration-phone";
-import { stagingOrigin } from "@/lib/staging-config";
 import { authenticationRequestError } from "@/lib/auth-request";
 import { authenticationLimit } from "@/lib/auth-rate-limit";
 import {
@@ -33,25 +31,15 @@ export async function POST(request: Request): Promise<Response> {
     return apiError("Request body must be a valid JSON object.", 400);
   }
 
+  // Some older clients send a display name. Ignore it and reject any contact fields.
+  if (Object.keys(body).some((key) => !["email", "password", "name"].includes(key)) ||
+      (body.name !== undefined && typeof body.name !== "string")) {
+    return apiError("Provide a valid email and password.", 400);
+  }
   const email = parseEmail(body.email);
   const password = parsePassword(body.password, 1);
   if (!email || !password) {
     return apiError("Provide a valid email and password.", 400);
-  }
-
-  let phone: string | undefined;
-  if (body.phone != null && body.phone !== "") {
-    const origin = stagingOrigin();
-    if (!origin || !registrationPhoneEnabled()) {
-      return apiError("Private phone storage is unavailable. Leave the phone field blank to continue.", 503);
-    }
-    if (request.headers.get("origin") !== origin || request.headers.get("host") !== new URL(origin).host ||
-        (request.headers.has("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin")) {
-      return apiError("Sign in from the staging site to add a phone number.", 403);
-    }
-    const normalized = normalizeRegistrationPhone(body.phone);
-    if (!normalized) return apiError("Enter a Taiwan mobile number or use + and the country code.", 400);
-    phone = normalized;
   }
 
   try {
@@ -75,7 +63,7 @@ export async function POST(request: Request): Promise<Response> {
       process.env.HUSTLEN_SUPPORT_STAFF_CANDIDATE === "owned-synthetic-only"
     )
       await createOwnedSupportSession(email, password);
-    else await createSession(user.id, user.passwordHash, phone);
+    else await createSession(user.id, user.passwordHash);
     return Response.json({
       user: {
         id: user.id,
