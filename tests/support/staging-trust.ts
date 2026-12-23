@@ -546,6 +546,7 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
     const early = await testReturn(4);
     const id = await testReturn(8);
     const statements = await testReturn(30);
+    const fastDismissed = await testReturn(8);
     assert.deepEqual(await queue(beforeDue), []);
     const outstanding = [{ stage: "RETURN", outstanding: true, action: null, disputed: false }];
     assert.deepEqual(await queue(id), outstanding);
@@ -591,8 +592,17 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
       assert.deepEqual(actionable.rows, [{ booking_id: id }]);
       assert.equal(await submit(id, admin, "RETURN", "RENTER", "both:10"), "conflict");
       assert.equal(await submit(id, admin, "RETURN", "RENTER", "both:10:test"), "created");
+      assert.equal(await submit(fastDismissed, admin, "RETURN", "DISMISS"), "created");
     });
     await mode(false);
+    // The booking still offers chat. The new-thread gate must agree, while
+    // a dismissal neither penalizes a participant nor reopens the review.
+    const dismissedSchedule = await app.query(`SELECT s.reviewable, q.decision_ready
+      FROM manual_panel.attendance_schedule s JOIN manual_panel.attendance_queue q USING(booking_id,stage)
+      WHERE s.booking_id=$1 AND s.stage='RETURN' AND s.open_dispute_id IS NULL`, [fastDismissed]);
+    assert.deepEqual(dismissedSchedule.rows, [{ reviewable: true, decision_ready: false }]);
+    assert.equal(await submit(fastDismissed, renter, "RETURN", "NOTE"), "unavailable");
+    assert.deepEqual(await points(fastDismissed), []);
     assert.deepEqual(await opted(minutes), normal);
     assert.equal(await submit(id, admin, "RETURN", "RENTER", "both:10:test"), "replayed");
     assert.equal(await submit(statements, admin, "RETURN", "DISMISS"), "waiting");

@@ -48,9 +48,11 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
       SELECT b.id AS booking_id, phase.stage, phase.due_at,
         (phase.due_at + make_interval(mins => manual_panel.handoff_minutes(phase.stage)) <=
           statement_timestamp() AT TIME ZONE 'UTC'
-          -- Keep a confirmed case actionable if the switch is turned off.
+          -- A saved test decision keeps return coordination available after the
+          -- switch is turned off. Dismissal still closes the attendance review.
           OR EXISTS (SELECT FROM manual_panel.attendance_action a WHERE a.booking_id=b.id
-            AND a.stage=phase.stage AND a.developer_timing AND a.action IN ('OWNER','RENTER'))
+            AND a.stage=phase.stage AND a.developer_timing AND
+            (a.action IN ('OWNER','RENTER') OR (a.stage='RETURN' AND a.action='DISMISS')))
         ) AS reviewable,
         (SELECT d.id FROM public."Dispute" d WHERE d."bookingId"=b.id AND d.status='OPEN'
            ORDER BY d.id DESC LIMIT 1) AS open_dispute_id,

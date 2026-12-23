@@ -2,7 +2,7 @@
 
 ## Testing on the two staging sites
 
-Open **Admin → Overview → Developer Mode**. Both staging sites use the same database switch. Each site must run the unified build with its staging identity verified and `STAGING_DEVELOPER_MODE=1`. The switch applies to open handoffs, including existing bookings. A site without that opt-in uses normal timing for new decisions. Use synthetic rentals. Refresh an open booking and **Admin → Trust reviews** after changing modes. The meeting-point agreement is separate. Both people still need to agree to use a simulated meeting point and complete normal check-in, QR and receipt steps.
+Open **Admin → Overview → Developer Mode**. Both staging sites use the same database switch. Each site must run the unified build with its staging identity verified and `STAGING_DEVELOPER_MODE=1`. The switch applies to open handoffs, including existing bookings. A site without that opt-in uses normal timing for new decisions. Use synthetic rentals. Refresh an open booking and **Admin → Trust reviews** after changing modes. The meeting-point agreement is separate. Use the same site and running server for both participants because the simulated location and acknowledgements are held in memory. Both people still need to agree to use a simulated meeting point and complete normal check-in, QR and receipt steps.
 
 | Action | Developer Mode on | Off | Clock starts at |
 | --- | --- | --- | --- |
@@ -16,7 +16,7 @@ A return due at 12:32 appears in **Trust reviews → Overdue returns** at 12:32.
 
 If Admin reviews both sides and confirms the renter missed the return at 12:40, the simulated late-fee grace ends at 12:45. Refresh the estimate after 12:45. The bill still requires a receipt, inspection and approval. No finding means no separate no-show fee. The regular hourly rental rules still apply. An agreed replacement retains the normal 30-minute repeat review and the original 14-day limit.
 
-Switch off to restore the normal waits described below. The saved decision records the mode used and keeps its deadlines. Existing decisions, submitted statements and issued bills stay intact. Each service opts in only for the current database transaction. Both read the saved response period and use it when estimating late fees, even after switching off. The switch and the staging environment checks are both required. When rolling back code, preserve the decision timing column and calculator for any outstanding Developer Mode decisions.
+Switch off to restore the normal waits described below. The saved decision records the mode used and keeps its deadlines. Existing decisions, submitted statements and issued bills stay intact. Both participants can still arrange an outstanding return in chat after a test dismissal, subject to normal contact and dispute restrictions. Each service opts in only for the current database transaction. Both read the saved response period and use it when estimating late fees, even after switching off. The switch and the staging environment checks are both required. When rolling back code, preserve the decision timing column and calculator for any outstanding Developer Mode decisions.
 
 ## If a return is overdue with Developer Mode off
 
