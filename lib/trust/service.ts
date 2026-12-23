@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { stagingOrigin } from "@/lib/staging-config";
 import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
 import { handoffQuery } from "./timing";
-import { TEST_RETURN_MINUTES, recoveryWindow, scoreHistory, type MemberHandoff, type TrustRow, type TrustChange, type TrustSummary } from "./policy";
+import { TEST_RETURN_MINUTES, recoveryWindow, scoreHistory, type MemberHandoff, type ReturnCase, type TrustRow, type TrustChange, type TrustSummary } from "./policy";
 
 export const trustEnabled = cache(async () =>
   Boolean(stagingOrigin()) && await verifiedStagingWorkspace(prisma)
@@ -76,10 +76,27 @@ function displayFollowUp(history: TrustRow["followUp"]) {
   };
 }
 
+// Deliberately project only case timestamps and the message code. The private
+// investigation record and report reference belong to the Admin query only.
+function displayReturnCase(value: ReturnCase | null | undefined): ReturnCase | null {
+  if (!value) return null;
+  const iso = (date: string | null) => date ? new Date(date).toISOString() : null;
+  return {
+    confirmedAt: new Date(value.confirmedAt).toISOString(),
+    requestedAt: iso(value.requestedAt),
+    contactedAt: iso(value.contactedAt),
+    investigatedAt: iso(value.investigatedAt),
+    reportedAt: iso(value.reportedAt),
+    update: value.update ? { code: value.update.code, at: new Date(value.update.at).toISOString() } : null,
+    canRequest: value.canRequest,
+  };
+}
+
 async function handoffs(ids: number[], withEstimate = false) {
   if (!ids.length || !(await trustEnabled())) return [];
   const user = await getCurrentUser();
   if (user?.role !== "USER") return [];
+  const token = withEstimate ? await currentSessionToken() : null;
   // Only the viewing participant's statement and individual outcome leave the database.
   const rows = await handoffQuery(prisma.$queryRaw<(Dated<MemberHandoff, "asOf" | "dueAt"> & { confirmedAt: Date | null })[]>`
     SELECT b.id AS "bookingId", h.stage, manual_panel.handoff_minutes(h.stage) AS "reviewMinutes",
@@ -91,6 +108,10 @@ async function handoffs(ids: number[], withEstimate = false) {
       CASE WHEN h.stage='RETURN' AND h.action IN ('OWNER','RENTER') THEN h.action END AS "returnMissedBy",
       plan.details AS reschedule,
       CASE WHEN h.stage='RETURN' AND h.action='RENTER' THEN h.recorded_at END AS "confirmedAt",
+      ${token ? Prisma.sql`
+        CASE WHEN b."ownerId"=${user.id} AND h.stage='RETURN' AND h.action='RENTER'
+          THEN manual_panel.return_case_status(${token}::text,${user.id}::int,b.id)
+        END AS "returnCase",` : Prisma.empty}
       ${withEstimate ? Prisma.sql`
         CASE WHEN h.stage='RETURN' AND h.action='RENTER' AND h.active AND NOT h.disputed THEN (
           SELECT json_build_object('hours',calc.hours,'fee',calc.fee::text,'capped',calc.fee=r.deposit)
@@ -123,7 +144,8 @@ async function handoffs(ids: number[], withEstimate = false) {
     WHERE b.id IN (${Prisma.join(ids)}) AND ${user.id} IN (b."ownerId", b."renterId")
     ORDER BY b.id, h.stage DESC`);
   return rows.map(({ confirmedAt, ...row }) => ({
-    ...row, ...recoveryWindow(confirmedAt, row.fastRecovery), reschedule: displayPlan(row.reschedule),
+    ...row, returnCase: displayReturnCase(row.returnCase),
+    ...recoveryWindow(confirmedAt, row.fastRecovery), reschedule: displayPlan(row.reschedule),
     dueAt: row.dueAt.toISOString(), asOf: row.asOf.toISOString(),
   }));
 }
@@ -151,26 +173,51 @@ export async function fastHandoffsActive() {
   return timing.minutes === TEST_RETURN_MINUTES;
 }
 
+// The dashboard count and queue prioritize requests with no later reply.
+function caseQueue(token: string, adminId: number, bookingId?: number) {
+  return Prisma.sql`WITH cases AS MATERIALIZED (
+    SELECT q.*, CASE WHEN q.outstanding AND q.action='RENTER'
+      THEN manual_panel.return_case_status(${token}::text,${adminId}::int,q.booking_id)
+      END AS "returnCase"
+    FROM manual_panel.attendance_queue q
+    ${bookingId === undefined ? Prisma.empty : Prisma.sql`WHERE q.booking_id=${bookingId}::int`}
+  ), eligible AS MATERIALIZED (
+    SELECT *, (("returnCase"->>'requestedAt')::timestamptz >=
+      COALESCE(("returnCase"#>>'{update,at}')::timestamptz,'-infinity'::timestamptz)) IS TRUE AS requested
+    FROM cases
+  )`;
+}
+
 export async function pendingTrustCount() {
-  await requireAdminPage();
+  const admin = await requireAdminPage();
   if (!(await trustEnabled())) return null;
-  const [row] = await handoffQuery(prisma.$queryRaw<{ count: number; returns: number }[]>`
+  const token = await currentSessionToken();
+  if (!token) return null;
+  const [row] = await handoffQuery(prisma.$queryRaw<{ count: number; returns: number; requested: number }[]>`
+    ${caseQueue(token, admin.id)}
     SELECT count(*) FILTER (WHERE action IS NULL AND open_dispute_id IS NULL)::int AS count,
-           count(*) FILTER (WHERE outstanding)::int AS returns
-    FROM manual_panel.attendance_queue`);
+           count(*) FILTER (WHERE outstanding)::int AS returns,
+           count(*) FILTER (WHERE requested)::int AS requested
+    FROM eligible`);
   return row;
 }
 
-export async function adminTrustQueue(page = 1) {
+export async function adminReturnCase(bookingId: number) {
+  if (!(await trustEnabled())) return null;
+  const { outstanding } = await adminTrustQueue(1, bookingId);
+  return outstanding.find(row => row.decision === "RENTER") ?? null;
+}
+
+export async function adminTrustQueue(page = 1, bookingId?: number) {
   const admin = await requireAdminPage();
   const token = await currentSessionToken();
   if (!token || !(await trustEnabled())) throw new Error("Attendance review unavailable.");
   const size = 40;
   const offset = (page - 1) * size;
   const rows = await handoffQuery(prisma.$queryRaw<Dated<TrustRow & { asOf: string }, "asOf" | "dueAt" | "decidedAt" | "ownerCheckIn" | "renterCheckIn">[]>`
-    WITH eligible AS MATERIALIZED (SELECT * FROM manual_panel.attendance_queue), queue AS (
+    ${caseQueue(token, admin.id, bookingId)}, queue AS (
       (SELECT * FROM eligible WHERE outstanding
-         ORDER BY due_at, booking_id LIMIT ${size + 1} OFFSET ${offset})
+         ORDER BY requested DESC, due_at, booking_id LIMIT ${size + 1} OFFSET ${offset})
       UNION ALL
       (SELECT * FROM eligible WHERE NOT outstanding AND action IS NULL
          ORDER BY due_at, booking_id LIMIT ${size + 1} OFFSET ${offset})
@@ -204,7 +251,7 @@ export async function adminTrustQueue(page = 1) {
         AND q.action='RENTER') AS "fastRecovery",
       CASE WHEN q.stage='RETURN' AND q.action IN ('RENTER','REVERSE') THEN
         manual_panel.return_follow_up_status(${token}::text,${admin.id}::int,b.id)
-      END AS "followUp",
+      END AS "followUp", q."returnCase",
       plan.details AS reschedule, q.outstanding AS "returnOutstanding", q.open_dispute_id AS "openDisputeId",
       CASE WHEN q.stage='PICKUP' THEN b."startAt" ELSE b."endAt" END AS "dueAt",
       o.name AS owner, r.name AS renter, q.action AS decision, q.note AS reason, q.recorded_at AS "decidedAt",
@@ -219,10 +266,11 @@ export async function adminTrustQueue(page = 1) {
       AND onote.action='NOTE' AND onote.actor_id=o.id
     LEFT JOIN manual_panel.attendance_action rnote ON rnote.booking_id=b.id AND rnote.stage=q.stage
       AND rnote.action='NOTE' AND rnote.actor_id=r.id
-    ORDER BY q.outstanding DESC, CASE WHEN q.outstanding THEN q.due_at END,
+    ORDER BY q.outstanding DESC, q.requested DESC, CASE WHEN q.outstanding THEN q.due_at END,
       q.recorded_at DESC NULLS FIRST, q.due_at, b.id, q.stage`);
   const items = rows.map(row => ({
     ...row, asOf: row.asOf.toISOString(),
+    returnCase: displayReturnCase(row.returnCase),
     reschedule: displayPlan(row.reschedule), followUp: displayFollowUp(row.followUp),
     ...recoveryWindow(row.stage === "RETURN" && row.decision === "RENTER" ? row.decidedAt : null, row.fastRecovery),
     dueAt: row.dueAt.toISOString(), decidedAt: row.decidedAt?.toISOString() ?? null,

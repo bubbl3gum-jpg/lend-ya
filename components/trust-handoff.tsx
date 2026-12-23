@@ -42,20 +42,24 @@ function useAttendance({ dueAt, asOf, decision, stage, disputeOpen, returnOutsta
   }, [snapshot, decision, due, review, graceEnd, limit]);
 
   const label = stage === "PICKUP" ? "Pickup" : "Return";
+  // CLEARED is the viewer’s outcome. A confirmed absence on the other
+  // side is distinct from an unassigned or reversed finding.
+  const otherMissed = stage === "RETURN" && decision === "CLEARED" && returnMissedBy;
   const title = disputeOpen && !decision ? (now >= due ? "Return overdue · Dispute open" : null)
     : decision === "MISSED" ? `Missed ${label.toLowerCase()}`
-    : decision === "CLEARED" ? (returnOutstanding ? "Return still due · No penalty" : "No penalty")
+    : otherMissed ? `${otherMissed === "RENTER" ? "Renter" : "Owner"} missed the return${returnOutstanding ? " · Item still due" : ""}`
+    : decision === "CLEARED" ? (returnOutstanding ? "Return still due · Your score is unchanged" : "Your score is unchanged")
     : decision === "REVERSED" ? "Points restored"
     : now >= due ? `${label} overdue` : null;
-  return { title, label, review, canSubmit: !decision && !disputeOpen && now >= review,
+  const caution = !decision || decision === "MISSED" || !!(otherMissed && returnOutstanding);
+  return { title, label, review, caution, canSubmit: !decision && !disputeOpen && now >= review,
     gracePassed: now >= graceEnd, windowClosed: now >= limit };
 }
 
 // Keep private statements out of the dashboard's client props.
 export function HandoffBadge(timing: Timing) {
-  const { title, canSubmit, windowClosed } = useAttendance(timing);
+  const { title, caution, canSubmit, windowClosed } = useAttendance(timing);
   if (!title) return null;
-  const caution = !timing.decision || timing.decision === "MISSED";
   const arrange = timing.stage === "RETURN" && timing.returnOutstanding && timing.returnMissedBy === "RENTER";
   let action = timing.decision ? "View decision" : canSubmit ? "Review options" : "Open handoff";
   if (arrange) {
@@ -277,7 +281,7 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
   returnOptions?: ReturnOptions;
   children?: ReactNode;
 }) {
-  const { title, label, review, canSubmit, gracePassed, windowClosed } = useAttendance(handoff);
+  const { title, label, review, caution, canSubmit, gracePassed, windowClosed } = useAttendance(handoff);
   const router = useRouter();
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
@@ -317,7 +321,6 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
 
   if (!title) return null;
   const { decision } = handoff;
-  const caution = !decision || decision === "MISSED";
   const missedBy = handoff.stage === "RETURN" && (decision === "MISSED" || decision === "CLEARED")
     ? handoff.returnMissedBy : null;
   const points = noShowPoints(handoff.stage, missedBy ?? (returnOptions?.owner ? "OWNER" : "RENTER"));
@@ -327,7 +330,9 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
   const reviewMinutes = handoff.reviewMinutes ?? GRACE_MINUTES;
   const responsePrompt = returnOptions?.owner
     ? gracePassed
-      ? `The renter’s response period of ${responseWindow} has passed. Use the dispute options if you need help.`
+      ? `The renter’s response period of ${responseWindow} has passed. ${handoff.returnCase
+        ? "See Return case below for Admin updates and follow-up options."
+        : "Use the dispute options if you need help."}`
       : `The renter has ${responseWindow} from Admin confirmation to respond with a new return plan.`
     : gracePassed
       ? `The response period of ${responseWindow} has passed. Send the owner a new return plan now.`
@@ -339,14 +344,16 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
         <h3 className="text-base font-semibold">{title}</h3>
         {(!decision && reviewMinutes < GRACE_MINUTES || handoff.fastRecovery) && (
           <p className="font-medium">Developer Mode · {handoff.fastRecovery
-            ? `${responseWindow} to respond after Admin confirmation`
+            ? `Renter response period · ${responseWindow} from Admin confirmation`
             : `${reviewMinutes}-minute wait for ${label.toLowerCase()} review`}</p>
         )}
         <p>{label} {missedBy ? "originally scheduled" : "scheduled"} for <time dateTime={handoff.dueAt}>{formatRentalTime(handoff.dueAt)}</time></p>
         {decision === "MISSED" ? (
           <p>An Admin recorded a missed handoff. A {points}-point trust penalty applies.</p>
         ) : decision === "CLEARED" ? (
-          <p>An Admin reviewed your attendance and left your trust score unchanged.</p>
+          <p>{missedBy
+            ? "Admin confirmed the missed handoff. Your trust score is unchanged."
+            : "Admin reviewed your attendance and left your trust score unchanged."}</p>
         ) : decision === "REVERSED" ? (
           <p>An Admin reversed the missed handoff decision. The trust penalty no longer applies.</p>
         ) : handoff.disputeOpen ? (
@@ -376,6 +383,9 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
         ) : decision && <p>Any remaining handoff steps still apply.</p>}
         {missedBy && disputeOpen && handoff.returnOutstanding && !windowClosed && <p>Rescheduling is paused while the dispute is open.</p>}
       </div>
+      {handoff.returnCase && children && (
+        <a href="#return-case" className="action-secondary">View return case and Admin updates ↓</a>
+      )}
       {missedBy === "RENTER" && !disputeOpen && <LateEstimate handoff={handoff} />}
       {missedBy === "RENTER" && <LateReturnFees handoff={handoff} deposit={returnOptions?.deposit} />}
       {handoff.stage === "RETURN" && handoff.returnOutstanding && returnOptions && (

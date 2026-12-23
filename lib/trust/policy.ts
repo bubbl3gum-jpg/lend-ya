@@ -31,7 +31,27 @@ export function recoveryWindow(confirmedAt: Date | null, fast = false): Recovery
   };
 }
 
+// Presets prevent case notes or personal contact details reaching a participant.
+export const returnUpdateText = {
+  REVIEWING: "Admin is reviewing the return records and both participants’ accounts.",
+  CONTACTING: "Admin is trying to reach the renter. Keep return arrangements in the booking chat.",
+  ARRANGE_RETURN: "Check the proposed handoff time with the renter. Confirm receipt only when you have the item.",
+  SUPPORT: "Contact customer service with your booking number if you have more information.",
+  OUTSTANDING: "Recovery is still open. Keep your handoff records and tell Admin if the item is returned.",
+} as const;
+export type ReturnUpdateCode = keyof typeof returnUpdateText;
+export type ReturnCase = {
+  confirmedAt: string;
+  requestedAt: string | null;
+  contactedAt: string | null;
+  investigatedAt: string | null;
+  reportedAt: string | null;
+  update: { code: ReturnUpdateCode; at: string } | null;
+  canRequest: boolean;
+};
+
 export type MemberHandoff = RecoveryWindow & {
+  returnCase?: ReturnCase | null;
   lateEstimate?: { hours: number; fee: string; capped: boolean } | null;
   bookingId: number;
   stage: Stage;
@@ -45,6 +65,7 @@ export type MemberHandoff = RecoveryWindow & {
   note: string | null;
 };
 export type TrustRow = RecoveryWindow & {
+  returnCase?: ReturnCase | null;
   checkOn?: "OWNER" | "RENTER" | "BOTH" | null;
   asOf?: string;
   followUp?: {

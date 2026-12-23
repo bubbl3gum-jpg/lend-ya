@@ -28,6 +28,7 @@ import { RentalCharges } from "@/components/rental-charges";
 import { REWARD_POINTS } from "@/lib/trust/policy";
 import { bookingTrust, bookingHandoffs } from "@/lib/trust/service";
 import { TrustHandoff } from "@/components/trust-handoff";
+import { ReturnCase } from "@/components/return-case";
 import { chatAvailable } from "@/lib/chat/config";
 import { StartConversation } from "@/components/chat/participant";
 
@@ -343,30 +344,23 @@ export default async function BookingPage({
                       : ["IN_USE", "RETURN_PENDING", "INSPECTION"].includes(booking.status) ? "available" : null,
                   } : undefined}
                 >
-                  {ownerView && handoff.stage === "RETURN" && handoff.returnMissedBy === "RENTER" && handoff.decision === "CLEARED" && (
-                    <Disclosure title="Return incident summary">
-                      <dl className="space-y-2">
-                        <div>
-                          <dt className="font-medium">Booking #{booking.id} · Original rental</dt>
-                          <dd>{formatRentalPeriod(booking.startAt, booking.endAt)}</dd>
-                        </div>
-                        <div>
-                          <dt className="font-medium">Pickup receipt</dt>
-                          <dd>{custody.pickupAt ? formatRentalTime(custody.pickupAt) : "No receipt recorded"}</dd>
-                        </div>
-                        <div>
-                          <dt className="font-medium">Confirmed new return time</dt>
-                          <dd>{handoff.reschedule?.accepted ? formatRentalTime(handoff.reschedule.at) : "No new time confirmed"}</dd>
-                        </div>
-                        <div>
-                          <dt className="font-medium">Return receipt</dt>
-                          <dd>{custody.receivedAt ? formatRentalTime(custody.receivedAt) : "No receipt recorded"}</dd>
-                        </div>
-                      </dl>
-                      <p className="mt-3">Use the booking dispute for help from our team. Admin investigations stay private.</p>
-                      <p className="mt-2">You can report the incident directly to police. The app won’t file a report for you. Don’t try to locate or confront the renter.</p>
-                    </Disclosure>
-                  )}
+                  {ownerView && handoff.stage === "RETURN" && handoff.returnMissedBy === "RENTER" &&
+                    handoff.decision === "CLEARED" && handoff.returnCase && (
+                      <ReturnCase
+                        bookingId={booking.id}
+                        details={handoff.returnCase}
+                        asOf={handoff.asOf}
+                        scheduledPickupAt={booking.startAt.toISOString()}
+                        dueAt={handoff.dueAt}
+                        pickupAt={custody.pickupAt?.toISOString() ?? null}
+                        receivedAt={custody.receivedAt?.toISOString() ?? null}
+                        reschedule={handoff.reschedule}
+                        graceEndsAt={handoff.graceEndsAt}
+                        returnLimitAt={handoff.returnLimitAt}
+                        returnOutstanding={handoff.returnOutstanding}
+                        disputeOpen={handoff.disputeOpen || openDispute >= 0}
+                      />
+                    )}
                 </TrustHandoff>
               ))}
               <BookingActions

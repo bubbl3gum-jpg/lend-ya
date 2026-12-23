@@ -5,6 +5,7 @@ import { parseRequiredString } from "@/lib/api-validation";
 import { prisma } from "@/lib/prisma";
 import { stagingOrigin } from "@/lib/staging-config";
 import { handoffQuery } from "./timing";
+import { returnUpdateText } from "./policy";
 import { trustEnabled } from "./service";
 
 export async function checkAttendanceRequest(request: Request) {
@@ -97,5 +98,30 @@ export async function recordReturnFollowUp(actor: number, id: number, body: Reco
   if (row.result === "denied") throw new AdminInputError("You can’t review this return.", 403);
   if (row.result !== "created" && row.result !== "replayed")
     throw new AdminInputError("Refresh and check the return and investigation status before continuing.", 409);
+  return { ok: true, replayed: row.result === "replayed" };
+}
+
+export async function recordReturnCase(actor: number, id: number, body: Record<string, unknown>, role: "admin" | "owner") {
+  let kind = "REQUEST_HELP";
+  let previous = "";
+  if (role === "admin") {
+    const fields = ["bookingId", "stage", "decision", "update", "previous"];
+    if (Object.keys(body).some(key => !fields.includes(key)) || body.stage !== "RETURN" ||
+        body.decision !== "OWNER_UPDATE" || typeof body.update !== "string" || !Object.hasOwn(returnUpdateText, body.update) ||
+        typeof body.previous !== "string" || (body.previous !== "" && new Date(body.previous).toJSON() !== body.previous))
+      throw new AdminInputError("Choose an update from the return case.");
+    kind = body.update;
+    previous = body.previous;
+  } else if (body.action !== kind || Object.keys(body).length !== 1) {
+    throw new AdminInputError("Use the follow-up request on your booking.");
+  }
+  const token = await currentSessionToken();
+  if (!token) throw new AdminInputError("Sign in again.", 401);
+  const [row] = await handoffQuery(prisma.$queryRaw<{ result: string }[]>`
+    SELECT manual_panel.record_return_case(${token}::text,${actor}::int,${id}::int,
+      ${kind}::text,${previous}::text) AS result`);
+  if (row.result === "denied") throw new AdminInputError("You can’t update this case.", 403);
+  if (row.result !== "created" && row.result !== "replayed")
+    throw new AdminInputError("Refresh and check the current case before trying again.", 409);
   return { ok: true, replayed: row.result === "replayed" };
 }

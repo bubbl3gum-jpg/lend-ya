@@ -1,3 +1,4 @@
+import { installReturnCases } from "./staging-return-case";
 import { installReturnFollowUp } from "./staging-return-follow-up";
 import { installStagingReturnPlan } from "./staging-return-plan";
 import type { Client } from "pg";
@@ -210,4 +211,5 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
   `);
   await installStagingReturnPlan(client);
   await installReturnFollowUp(client);
+  await installReturnCases(client);
 }

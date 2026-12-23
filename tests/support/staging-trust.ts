@@ -548,7 +548,34 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
     await mode(false);
     assert.deepEqual(await opted(minutes), normal);
     assert.equal(await opted(() => submit(pickupId, owner, "PICKUP", "NOTE")), "unavailable");
+    const returnCase = async (actor: Actor, booking = id) =>
+      (await app.query("SELECT manual_panel.return_case_status($1,$2,$3) AS state",
+        [actor.token, actor.id, booking])).rows[0].state;
+    const send = async (actor: Actor, kind: string, previous = "", booking = id) =>
+      (await app.query("SELECT manual_panel.record_return_case($1,$2,$3,$4,$5) AS result",
+        [actor.token, actor.id, booking, kind, previous])).rows[0].result;
+    await assert.rejects(app.query("SELECT * FROM manual_panel.return_case_event"), { code: "42501" });
+    await assert.rejects(app.query("INSERT INTO manual_panel.return_case_event DEFAULT VALUES"), { code: "42501" });
+    assert.equal(await returnCase(owner, early), null);
+    assert.equal(await send(owner, "REQUEST_HELP", "", early), "unavailable");
+    for (const actor of [renter, stranger, { ...owner, token: renter.token }]) {
+      assert.equal(await returnCase(actor), null);
+      assert.equal(await send(actor, "REQUEST_HELP"), "denied");
+      assert.equal(await send(actor, "REVIEWING"), "denied");
+    }
+    assert.equal(await send(owner, "REVIEWING"), "denied");
+    assert.equal(await send(admin, "REQUEST_HELP"), "denied");
+    assert.equal(await send(admin, "free form contact"), "invalid");
+    assert.equal((await returnCase(owner)).canRequest, false);
+    assert.equal(await send(owner, "REQUEST_HELP"), "unavailable");
     assert.equal(await followUp(admin, id, "CONTACTED"), "created");
+    assert.equal(await followUp(admin, id, "INVESTIGATE"), "created");
+    assert.equal(await followUp(admin, id, "REPORTED", reference), "created");
+    const progress = await returnCase(owner);
+    assert.ok(progress.contactedAt && progress.investigatedAt && progress.reportedAt);
+    assert.deepEqual(Object.keys(progress).sort(),
+      ["canRequest","confirmedAt","contactedAt","investigatedAt","reportedAt","requestedAt","update"]);
+    assert.ok(!JSON.stringify(progress).includes(reference));
     assert.deepEqual(await points(id), loss);
     const boundaries = await app.query(`SELECT x, charge.hours, charge.fee::text AS fee
       FROM (VALUES (300000),(300001)) AS instants(x)
@@ -560,6 +587,24 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
     const receipt = new Date(Date.now() - minute);
     await clockOwner.query(`UPDATE manual_panel.attendance_action SET recorded_at=$2
       WHERE booking_id=$1 AND action='RENTER'`, [id,new Date(+receipt - 6 * minute)]);
+    assert.equal((await returnCase(owner)).canRequest, true);
+    assert.equal(await send(owner, "REQUEST_HELP"), "created");
+    assert.equal(await send(owner, "REQUEST_HELP"), "replayed");
+    assert.equal((await returnCase(owner)).canRequest, false);
+    const requestTime = (await returnCase(admin)).requestedAt;
+    assert.ok(requestTime);
+    assert.equal(await send(admin, "REVIEWING"), "created");
+    assert.equal(await send(admin, "REVIEWING"), "replayed");
+    assert.equal(await send(admin, "CONTACTING"), "conflict");
+    const published = (await returnCase(owner)).update;
+    assert.equal(published.code, "REVIEWING");
+    assert.ok(Date.parse(published.at) > Date.parse(requestTime));
+    assert.equal(await send(admin, "CONTACTING", new Date(published.at).toISOString()), "created");
+    assert.equal((await returnCase(owner)).update.code, "CONTACTING");
+    assert.equal(await returnCase(renter), null);
+    assert.equal((await app.query(`SELECT count(*)::int AS n FROM "AdminAuditLog"
+      WHERE "targetId"=$1 AND action='RETURN_OWNER_UPDATE'`,[id])).rows[0].n, 2);
+    assert.deepEqual(await points(id), loss);
     await evidence(id, renterId, "RETURN_BORROWER");
     await db.return.create({ data: {
       bookingId: id, timestamp: new Date(+receipt - minute), initiatedBy: renterId, returnConfirmed: true,
@@ -568,6 +613,10 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
     await historicalMeetupProof(app, id, ownerId, renterId, "RETURN", pgClock(receipt));
     await db.booking.update({ where: { id }, data: { status: "INSPECTION" } });
     await inspect(id, receipt);
+    assert.equal(await send(owner, "REQUEST_HELP"), "unavailable");
+    assert.equal(await send(admin, "OUTSTANDING"), "unavailable");
+    assert.equal((await returnCase(owner)).canRequest, false);
+    assert.equal((await returnCase(owner)).update.code, "CONTACTING");
     assert.deepEqual((await app.query(`SELECT late_hours, late_fee::text AS fee,
       late_start_at = late_confirmed_at + interval '5 minutes' AS pinned
       FROM manual_panel.rental_state WHERE booking_id=$1`,[id])).rows,

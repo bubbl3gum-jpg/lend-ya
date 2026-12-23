@@ -342,7 +342,7 @@ export async function AdminBookingDetail({
     <>
       <AdminTitle
         title={`Booking #${record.id} · ${record.listing.title}`}
-        description="Read-only rental monitoring. Private condition evidence can be inspected from a related dispute investigation."
+        description="Review the rental agreement and recorded handoffs. Private condition evidence can be inspected from a related dispute investigation."
       />
       {investigationContext}
       {billing && (

@@ -54,7 +54,12 @@ export default async function Overview() {
                 {trust.returns} overdue {trust.returns === 1 ? "return needs" : "returns need"} follow-up
               </p>
             )}
-            <h2 className="text-xl font-semibold">Trust reviews · {trust.count} pending</h2>
+            <h2 className="text-xl font-semibold">Trust reviews · {trust.count} attendance {trust.count === 1 ? "decision" : "decisions"} pending</h2>
+            {trust.requested > 0 && (
+              <p className="my-1 font-semibold text-caution">
+                {trust.requested} owner {trust.requested === 1 ? "request needs" : "requests need"} an update
+              </p>
+            )}
             <p className="text-sm text-muted">
               {trust.returns > 0
                 ? "Check who has each item. Overdue returns stay visible even after an attendance decision."
@@ -62,7 +67,7 @@ export default async function Overview() {
             </p>
           </div>
           <Link href="/admin/trust" prefetch={false} className={trust.returns ? "action-primary" : "action-secondary"}>
-            Review attendance
+            {trust.requested > 0 ? "Review owner requests" : "Review attendance"}
           </Link>
         </section>
       )}
