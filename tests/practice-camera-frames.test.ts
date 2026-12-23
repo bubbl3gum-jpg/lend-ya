@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { build } from "esbuild";
-import { faceRect, guides, photoDocuments } from "../lib/identity/practice-camera-frames";
+import { faceRect, guides, heldPortraitRect, photoDocuments } from "../lib/identity/practice-camera-frames";
 import { launchBrowser } from "./support/browser";
 
 test("selfies give the face more space while keeping both guides separate and preserving ID proportions", () => {
@@ -11,7 +11,11 @@ test("selfies give the face more space while keeping both guides separate and pr
       assert.ok(faceRect.w >= 1.5 * Math.max(held.w, held.h));
       assert.ok(faceRect.x + faceRect.w < held.x);
       assert.ok(Math.abs((held.w / held.h) / (card.w / card.h) - 1) < 0.01);
-      for (const box of [faceRect, card, held]) {
+      const padded = heldPortraitRect(held);
+      assert.ok(padded.x < held.x && padded.x + padded.w > held.x + held.w);
+      assert.ok(padded.y < held.y && padded.y + padded.h > held.y + held.h);
+      assert.ok(faceRect.x + faceRect.w < padded.x);
+      for (const box of [faceRect, card, held, padded]) {
         assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.w <= 800 && box.y + box.h <= 600);
       }
     }
@@ -29,7 +33,7 @@ test("the portrait crops match the unmirrored guide on landscape and portrait ca
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const results = await page.evaluate(() => {
     const frames = (window as unknown as { Frames: typeof import("../lib/identity/practice-camera-frames") }).Frames;
-    return [[1600, 900], [900, 1600]].map(([w, h]) => {
+    return [[1600, 900], [900, 1600], [640, 480], [480, 640], [1920, 1440], [2560, 1920], [901, 1600]].map(([w, h]) => {
       const sensor = document.createElement("canvas");
       sensor.width = w; sensor.height = h;
       Object.assign(sensor, { videoWidth: w, videoHeight: h });
@@ -64,10 +68,17 @@ test("the portrait crops match the unmirrored guide on landscape and portrait ca
           return Array.from(data.slice((width * row + p) * 4, (width * row + p) * 4 + 3));
         });
       });
+      const size = [shot.width, shot.height];
       frames.clearFrame(shot);
-      return { colors, released: shot.width === 0 && shot.height === 0 };
+      frames.clearFrame(sensor);
+      return { size, colors, released: shot.width === 0 && shot.height === 0 };
     });
   });
+  // Preserve native pixels on both sides of the reference size, bound larger
+  // sensors, and round odd dimensions down to an exact 4:3 without stretching.
+  assert.deepEqual(results.map(result => result.size), [
+    [1200, 900], [900, 675], [640, 480], [480, 360], [1920, 1440], [1920, 1440], [900, 675],
+  ]);
   for (const result of results) {
     assert.deepEqual(result.colors, [[[255, 0, 0], [255, 0, 0]], [[0, 255, 0], [0, 255, 0]]]);
     assert.equal(result.released, true);

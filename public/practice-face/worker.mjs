@@ -1,4 +1,4 @@
-import { evaluate, guide } from "./model.mjs";
+import { checkHeldPortrait, evaluate, guide } from "./model.mjs";
 
 // Models and WASM are static, same-origin assets. The preview worker keeps one
 // detector for its camera session. The client terminates each evaluation worker.
@@ -23,7 +23,7 @@ function validRequest({ mode, step, direction, images }) {
     if (step === "card" || step === "selfie") return images.length === 1;
     if (step === "follow") return ["left", "right"].includes(direction) && images.length === 1;
     if (step !== "movement") return false;
-  } else if (mode === "document") return images.length === 1;
+  } else if (mode === "document" || mode === "held") return images.length === 1;
   else if (mode === "compare") return images.length === 3;
   else if (mode !== "challenge") return false;
   return ["left", "right"].includes(direction) && images.length === 2;
@@ -43,6 +43,8 @@ self.onmessage = async ({ data }) => {
       const { ort, detector, load } = session;
       if (data.mode === "guide") {
         result = await guide(data, detector, ort, anchor);
+      } else if (data.mode === "held") {
+        result = await checkHeldPortrait(data.images[0], detector, ort);
       } else {
         const recognizer = await load("recognizer.onnx");
         result = await evaluate(data, detector, recognizer, ort);

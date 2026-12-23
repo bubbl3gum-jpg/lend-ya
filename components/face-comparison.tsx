@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useLocale } from "@/components/i18n/locale";
+import { FaceCheckDetails } from "./face-check-details";
 import { LivePracticeCamera } from "./live-practice-camera";
 import { documentInFrame } from "@/lib/identity/document-continuity";
 import { comparisonText } from "@/lib/i18n/face-comparison";
 import {
-  clearFrame, cropFrame, faceRect, guides, photoDocuments,
+  clearFrame, cropFrame, faceRect, guides, heldPortraitRect, photoDocuments,
   portraitPixels, type PhotoDocument,
 } from "@/lib/identity/practice-camera-frames";
 
@@ -65,7 +66,7 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
   const boxes = guides(kind ?? "national", vertical);
   const [direction, setDirection] = useState<Direction | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [busy, setBusy] = useState<"checking" | "motionBusy" | "comparing" | null>(null);
+  const [busy, setBusy] = useState<"checking" | "checkingHeld" | "motionBusy" | "comparing" | null>(null);
   const card = useRef<HTMLCanvasElement | null>(null);
   const selfie = useRef<HTMLCanvasElement | null>(null);
   const center = useRef<HTMLCanvasElement | null>(null);
@@ -169,9 +170,18 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
         return;
       }
       if (!current()) return;
-      const { evaluatePracticeChallenge, randomPracticeDirection } = await import("@/lib/identity/practice-face-comparison");
+      const { checkHeldPortrait, evaluatePracticeChallenge, randomPracticeDirection } =
+        await import("@/lib/identity/practice-face-comparison");
       if (!current()) return;
       if (!direction || !center.current) {
+        // Check the actual selfie before asking for movement, even on a manual shot.
+        setBusy("checkingHeld");
+        const image = portraitPixels(frame, heldPortraitRect(boxes.held));
+        let portrait;
+        try { portrait = await checkHeldPortrait(image, controller.signal); }
+        finally { releasePixels(image); }
+        if (!current()) return;
+        if (portrait !== "portrait") { setFeedback(portrait); return; }
         clearFrame(center.current);
         center.current = frame;
         frame = null;
@@ -215,7 +225,7 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
       if (controller.signal.aborted) return;
       inputs.push(portraitPixels(card.current, boxes.card));
       inputs.push(portraitPixels(selfie.current, faceRect));
-      inputs.push(portraitPixels(selfie.current, boxes.held));
+      inputs.push(portraitPixels(selfie.current, heldPortraitRect(boxes.held)));
       const verdict = await comparePracticePortraits(inputs[0], inputs[1], controller.signal, inputs[2]);
       if (controller.signal.aborted) return;
       if (verdict === "similar") {
@@ -256,7 +266,10 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
       <p>{t.intro}</p>
       <p className="text-sm text-[var(--muted-ink)]">{t.limits}</p>
     </>}
-    {stage === "complete" && <p role="status">{t.success}</p>}
+    {stage === "complete" && <>
+      <p role="status">{t.success}</p>
+      <FaceCheckDetails t={t} result="similar" />
+    </>}
     {stage === "complete" && onboardingStep && <>
       {progress === "saving" && <p role="status">{locale === "zh-TW" ? "儲存中…" : "Saving your progress…"}</p>}
       {progress === "retry" && <div role="alert">
@@ -305,7 +318,7 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
         action={stage === "card" ? t.cardTake : direction ? t.move : t.neutral} />
     </div>}
     {stage === "review" && <>
-      <p>{t.review}</p>
+      <p>{feedback && feedback !== "unavailable" ? t.reviewRetry : t.review}</p>
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <PhotoPreview frame={card} label={t.card} /><PhotoPreview frame={selfie} label={t.selfie} />
       </div>
@@ -317,6 +330,7 @@ export function FaceComparison({ onboardingStep }: { onboardingStep?: string }) 
     </>}
     {!usingCamera && busy && <p role="status">{t[busy]}</p>}
     {!usingCamera && feedback && <p className="font-medium text-danger" role="alert">{t[feedback]}</p>}
+    {stage === "review" && feedback && <FaceCheckDetails t={t} result={feedback} />}
     {stage !== "idle" && stage !== "complete" && <button type="button" className="min-h-10 justify-self-start text-sm underline" onClick={() => leave("idle")}>{t.exit}</button>}
   </section>;
 }

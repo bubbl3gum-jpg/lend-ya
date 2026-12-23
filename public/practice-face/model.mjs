@@ -118,6 +118,18 @@ export function similar(a, b) {
   const cosine = dot / Math.sqrt(aa * bb);
   return Number.isFinite(cosine) && cosine >= cosineCutoff;
 }
+// Keep the primary check first. Both smaller-portrait comparisons must
+// pass independently. Only categorical results leave this worker.
+export function compareFeatures(card, selfie, held) {
+  if (!similar(card, selfie)) return "different";
+  const matchesCard = similar(card, held);
+  const matchesSelfie = similar(selfie, held);
+  if (!matchesCard && !matchesSelfie) return "held-both";
+  if (!matchesCard) return "held-id";
+  if (!matchesSelfie) return "held-selfie";
+  return "similar";
+}
+
 // Share the exact same YuNet decoding and evidence bounds with camera hints.
 // A preview never aligns the face or extracts an SFace embedding.
 async function detect(image, detector, ort) {
@@ -150,6 +162,23 @@ async function detect(image, detector, ort) {
     height: face.h / detectorSize,
     center: (face.x + face.w / 2) / detectorSize,
   };
+}
+
+// Run once on the actual shutter frame before asking the user to move.
+// Reject a portrait crossing the image boundary or a landmark in the
+// transparent letterbox around the card. Never run recognition here.
+export async function checkHeldPortrait(image, detector, ort) {
+  if (!(image instanceof ImageData) || image.width !== detectorSize || image.height !== detectorSize)
+    return "unavailable";
+  const { issue, face } = await detect(image, detector, ort);
+  if (issue) return issue + "-held";
+  const { x, y, w, h, points } = face;
+  if (
+    ![x, y, w, h].every(Number.isFinite) ||
+    x < 0 || y < 0 || x + w > detectorSize || y + h > detectorSize ||
+    points.some(([px, py]) => !image.data[(Math.floor(py) * detectorSize + Math.floor(px)) * 4 + 3])
+  ) return "clipped-held";
+  return "portrait";
 }
 
 function oversizedPortrait(result) {
@@ -223,10 +252,7 @@ export async function evaluate(request, detector, recognizer, ort) {
         ? "moved"
         : "retry";
     }
-    if (!similar(a.feature, b.feature)) return "different";
-    if (!similar(a.feature, held.feature) || !similar(b.feature, held.feature))
-      return "different-held";
-    return "similar";
+    return compareFeatures(a.feature, b.feature, held.feature);
   } finally {
     for (const { feature } of features) feature.fill(0);
   }
