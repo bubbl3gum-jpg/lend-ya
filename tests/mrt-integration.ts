@@ -1,3 +1,4 @@
+import { selectRentalPeriod } from "./support/booking-calendar";
 import {browserMeetupFixture} from "./support/meetup-fixture";
 import sharp from "sharp";
 import { checklistItems } from "../lib/rental-checklist";
@@ -292,13 +293,12 @@ async function main() {
       fullPage: true,
     });
     await bd.getByRole("button", { name: "Confirm meeting station" }).click();
-    await bp.getByLabel("Start date", { exact: true }).fill("2027-01-02T10:00");
-    await bp.getByLabel("End date", { exact: true }).fill("2027-01-03T10:00");
+    await selectRentalPeriod(bp);
     await bp
       .getByLabel("Notes", { exact: true })
       .fill("Agree on the exact exit before handoff.");
     await bp
-      .getByRole("button", { name: "Review quotation", exact: true })
+      .getByRole("button", { name: "Review request", exact: true })
       .click();
     await bp
       .getByRole("button", { name: "Confirm and submit request", exact: true })

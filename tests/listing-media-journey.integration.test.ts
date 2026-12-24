@@ -1,3 +1,4 @@
+import { selectRentalPeriod } from "./support/booking-calendar";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -200,7 +201,7 @@ test("owners publish and replace real media; renters inspect the persisted listi
         await page.getByRole("link", { name: message(locale, "listing.options"), exact: true }).click();
         await expect(page).toHaveURL(base + listingRoute + "#rental-options");
       }
-      await page.getByLabel("Start date").click({ trial: true });
+      await page.locator('button[data-endpoint="pickup"]').click({ trial: true });
     }
   }
   step = "renter video playback and quote";
@@ -211,9 +212,8 @@ test("owners publish and replace real media; renters inspect the persisted listi
   assert.equal(range.status(), 206);
   assert.equal((await range.body()).length, 16);
   await chooseStation(page, false);
-  await page.getByLabel("Start date").fill("2035-01-02T10:00");
-  await page.getByLabel("End date").fill("2035-01-03T10:00");
-  await page.getByRole("button", { name: "Review quotation", exact: true }).click();
+  await selectRentalPeriod(page);
+  await page.getByRole("button", { name: "檢視租借申請", exact: true }).click();
   await expect(page.getByText(/Rental fee:/)).toBeVisible();
   step = "bilingual playback recovery";
   // Exercise the player’s recovery UI with an undecodable response after real playback passes.

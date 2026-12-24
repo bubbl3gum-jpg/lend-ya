@@ -1,3 +1,4 @@
+import { nextTaipeiMonth, selectRentalPeriod } from "./support/booking-calendar";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -233,7 +234,10 @@ test(
         page.getByText("customField", { exact: true }),
       ).toBeVisible();
       await expect(page.locator('div[lang="en"] form')).toBeVisible();
-      // Existing rental form is explicitly English and remains mounted across discovery-language changes.
+      // The localized calendar and the existing rental inputs keep the same draft.
+      const pickup = nextTaipeiMonth(7), handback = nextTaipeiMonth(8);
+      const form = page.locator(".rental-request");
+      await selectRentalPeriod(page, pickup + "T10:15", handback + "T13:45");
       const notes = page.locator('div[lang="en"] form textarea');
       await notes.fill("Unsaved rental notes 不變");
       const reportListing = page.getByRole("button", {
@@ -253,6 +257,14 @@ test(
         .first()
         .selectOption(locale === "en" ? "zh-TW" : "en");
       await expect(notes).toHaveValue("Unsaved rental notes 不變");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(form.getByRole("heading", { name: locale === "en" ? "什麼時候需要？" : "When do you need it?" })).toBeVisible();
+      await expect(form.locator(`[data-date="${pickup}"]`)).toHaveAttribute("aria-pressed", "true");
+      await expect(form.locator(`[data-date="${handback}"]`)).toHaveAttribute("aria-pressed", "true");
+      await expect(form.locator('[data-endpoint="pickup"]')).toContainText("10:15");
+      await expect(form.locator('[data-endpoint="return"]')).toContainText(locale === "en" ? "13:45" : "1:45 PM");
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.setViewportSize({ width: 1440, height: 1100 });
       await page
         .locator(".heritage-preferences select")
         .first()

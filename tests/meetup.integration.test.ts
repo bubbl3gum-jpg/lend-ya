@@ -1,3 +1,4 @@
+import { selectRentalPeriod } from "./support/booking-calendar";
 import { withPreparationPhoto } from "./support/preparation-photo";
 import { browserDiagnostics } from "./support/browser-diagnostics";
 import { observeCamera } from "./support/camera-diagnostics";
@@ -1663,9 +1664,8 @@ test(
           await bpage.getByRole("button", { name: "Choose meeting station", exact: true }).click();
           await bpage.getByRole("dialog").locator('[data-station-id="taipei-main"] .station-hit').click();
           await bpage.getByRole("button", { name: "Confirm meeting station", exact: true }).click();
-          await bpage.getByLabel("Start date").fill("2038-01-01T10:00");
-          await bpage.getByLabel("End date").fill("2038-01-02T10:00");
-          await bpage.getByRole("button", { name: "Review quotation" }).click();
+          await selectRentalPeriod(bpage);
+          await bpage.getByRole("button", { name: "Review request" }).click();
           await bpage.getByRole("button", { name: "Confirm and submit request" }).click();
           await bpage.waitForURL(/\/bookings\/\d+$/);
           const id = Number(new URL(bpage.url()).pathname.split("/").pop());

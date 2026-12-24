@@ -1,0 +1,228 @@
+.form {
+  container-type: inline-size;
+  color: var(--ink);
+  background: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+.listing {
+  margin-bottom: .75rem;
+  font: 650 .8rem/1.45 var(--support);
+  color: var(--accent);
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.form > h3:lang(en) { font-size: clamp(1.5rem, 9.2cqi, 2.25rem); }
+.month {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  margin-top: .65rem;
+  font-size: clamp(1rem, 5.4cqi, 1.2rem);
+  text-align: center;
+}
+.month button {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border-radius: 50%;
+}
+.month button:disabled { opacity: .32; }
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  margin-bottom: .75rem;
+}
+.days > span {
+  font-size: .875rem;
+  color: var(--muted-ink);
+  line-height: 2.15rem;
+}
+.days button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  font-size: clamp(.95rem, 4.8cqi, 1.075rem);
+}
+.days button:disabled {
+  opacity: 1;
+  color: color-mix(in srgb, var(--muted-ink) 48%, var(--paper));
+}
+.days button:focus-visible { outline-offset: -2px; border-radius: 50%; }
+.days button > span {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: min(100%, 2.45rem);
+  aspect-ratio: 1;
+}
+.days button[data-band]::before {
+  content: "";
+  position: absolute;
+  inset: 2px 0;
+  background: var(--wash);
+}
+.days button[data-band="start"]::before { left: 50%; }
+.days button[data-band="end"]::before { right: 50%; }
+.days [data-endpoint-day] {
+  color: var(--on-accent);
+  background: var(--accent);
+  font-weight: 700;
+}
+.endpoints {
+  display: grid;
+  grid-template-columns: 44% 56%;
+  background: var(--wash);
+  border-radius: 1.15rem;
+}
+.endpoints button {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: .4rem;
+  padding: .62rem .85rem;
+  min-height: 72px;
+  text-align: left;
+  border-radius: 1rem;
+}
+.endpoints button:first-child { gap: clamp(.5rem, 9cqi, 2rem); padding-right: .35rem; }
+.endpoints button:last-child { justify-content: space-between; padding-left: .55rem; }
+.endpoints button[aria-expanded="true"] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.endpoints svg { flex-shrink: 0; }
+.endpoints span > span,
+.endpoints small { display: block; font-size: .875rem; line-height: 1.45; }
+.endpoints span > span:first-child { color: var(--muted-ink); }
+.endpoints small { text-align: right; }
+.endpoints strong { display: block; font-weight: 650; margin-block: .1em; }
+.editor,
+.editor > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .45rem;
+}
+.editor {
+  margin-top: .5rem;
+  justify-content: space-between;
+  font-size: .9rem;
+}
+.editor > span, .editor > small { flex-basis: 100%; }
+.editor input {
+  width: 3.2rem;
+  min-height: 44px;
+  text-align: center;
+  border-radius: .7rem;
+  font-size: 1rem;
+  border: 1px solid var(--rule);
+}
+.editor input[aria-invalid="true"] { border-color: var(--error); }
+.details {
+  margin-block: .15rem 0;
+  font-size: .875rem;
+  border-bottom: 1px solid var(--rule);
+}
+.details :global(.mrt-trigger) {
+  width: 100%;
+  min-height: 44px;
+  justify-content: space-between;
+  padding: 0;
+  color: var(--accent);
+  font-weight: 600;
+  background: transparent;
+  margin-bottom: 0;
+  border-radius: 0;
+  border: 0;
+}
+.details :global(.mrt-trigger)::after {
+  content: "";
+  width: .5rem;
+  height: .5rem;
+  margin-right: .45rem;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.details :global(.mrt-selector) > :is(p, ul) {
+  color: var(--muted-ink);
+  margin-bottom: .45rem;
+}
+.details > label {
+  display: flex;
+  align-items: baseline;
+  gap: .5rem;
+  padding-block: .15rem;
+  border-top: 1px solid var(--rule);
+  font-weight: 600;
+}
+.details textarea {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  min-height: 44px;
+  max-height: 9rem;
+  background: transparent;
+  font-size: 1rem;
+  line-height: 1.375;
+  font-weight: 400;
+  padding: .7rem .3rem;
+  resize: vertical;
+  field-sizing: content;
+}
+.details textarea::placeholder { color: var(--muted-ink); }
+.details > p { padding: .3rem 0 .65rem; }
+.details:has(textarea:placeholder-shown) > p {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.amount {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .25rem .65rem;
+  flex-wrap: wrap;
+  min-height: 4rem;
+  padding-block: .65rem;
+}
+.amount > small { color: var(--muted-ink); font-size: .875rem; }
+.amount > strong { font: 600 1.65rem/1.2 var(--display); letter-spacing: -.035em; }
+.form .action { min-height: 54px; font-size: 1.05rem; }
+@container (max-width: 20rem) {
+  .endpoints button { padding-inline: .65rem; }
+  .endpoints button:first-child { gap: .65rem; }
+  .endpoints small { font-size: .8rem; }
+}
+@container (max-width: 18rem) {
+  .endpoints { grid-template-columns: 42% 58%; }
+  .endpoints svg { display: none; }
+  .endpoints button { padding-inline: .45rem; }
+  .endpoints strong { font-size: .9rem; }
+  .details textarea { padding-inline: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .days button > span, .endpoints button {
+    transition: color var(--motion-fast) var(--ease-transition),
+      background-color var(--motion-fast) var(--ease-transition),
+      box-shadow var(--motion-hover) var(--ease-settle);
+  }
+}
+@media (hover: hover) {
+  .days button:enabled:hover > span:not([data-endpoint-day]), .month button:enabled:hover {
+    background: color-mix(in srgb, var(--wash) 80%, var(--accent));
+  }
+  .endpoints button:hover { background: color-mix(in srgb, var(--wash) 90%, var(--accent)); }
+  .details :global(.mrt-trigger):hover { text-decoration: underline; }
+}
+@media (forced-colors: active) {
+  .days button:disabled { color: GrayText; }
+  .days button[aria-pressed="true"] > span { text-decoration: underline; }
+  .days [data-endpoint-day] { border: 2px solid Highlight; }
+}

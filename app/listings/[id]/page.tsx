@@ -19,6 +19,7 @@ import { ListingVideoPlayer } from "@/components/listing-video-player";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BookingForm } from "@/components/booking-form";
+import { bookingCalendar } from "@/lib/booking-calendar";
 import { resolveBookingPolicy } from "@/lib/booking-policy";
 import { ListingReportButton } from "@/components/listing-report-button";
 import { ListingStatusBadge } from "@/components/listing-status-badge";
@@ -73,6 +74,7 @@ export default async function ListingDetailPage({
         where: {
           status: {
             in: [
+              "CONFIRMED",
               "HANDOFF_PENDING",
               "IN_USE",
               "RETURN_PENDING",
@@ -81,7 +83,7 @@ export default async function ListingDetailPage({
             ],
           },
         },
-        select: { status: true },
+        select: { status: true, startAt: true, endAt: true },
       },
       reports: { where: { status: "OPEN" }, select: { id: true }, take: 1 },
     },
@@ -299,12 +301,16 @@ export default async function ListingDetailPage({
                 </p>
                 <div lang="en">
                   <BookingForm
+                    key={listing.id}
+                    calendar={bookingCalendar(listing.bookings, new Date())}
+                    rented={availability === "RENTED"}
                     walletBilling={walletBilling}
                     policy={resolveBookingPolicy(process.env)}
                     documentationPilot={agreementEnabled()}
                     listing={{
                       id: listing.id,
                       title: listing.title,
+                      dailyPrice: listing.price.toString(),
                       supportedStations: listing.supportedStations,
                     }}
                   />

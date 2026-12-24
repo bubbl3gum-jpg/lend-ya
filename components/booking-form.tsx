@@ -1,9 +1,13 @@
 "use client";
 
-import {DocumentLedger,type DocumentationReview} from "@/components/documentation-agreement";
-import {useLocale} from "@/components/i18n/locale";
-import {agreementText} from "@/lib/i18n/agreement";
-import { useRef, useState, type MouseEvent } from "react";
+import { DocumentLedger, type DocumentationReview } from "@/components/documentation-agreement";
+import { useLocale } from "@/components/i18n/locale";
+import { agreementText } from "@/lib/i18n/agreement";
+import { useEffect, useRef, useState } from "react";
+import { calendarText } from "@/lib/i18n/booking-calendar";
+import { formatMoney } from "@/lib/i18n/core";
+import { BookingCalendar, type CalendarAvailability, type RentalRange } from "./booking-calendar";
+import styles from "./booking-calendar.module.css";
 import { useRouter } from "next/navigation";
 import { taipeiInputInstant, formatRentalTime, formatRentalPeriod } from "@/lib/booking-time";
 import { bookingPolicyError, type BookingPolicy } from "@/lib/booking-policy";
@@ -17,36 +21,33 @@ import { stationLabel, type DatabaseStation } from "@/lib/mrt/network";
 
 type BookingFormProps = {
   policy: BookingPolicy;
+  calendar: CalendarAvailability;
+  rented: boolean;
   walletBilling?: boolean;
-  documentationPilot?:boolean;
+  documentationPilot?: boolean;
   listing: {
     id: number;
     title: string;
+    dailyPrice: string;
     supportedStations: Array<{
       station: DatabaseStation;
     }>;
   };
 };
 
-// Opening is a pointer action. Keyboard focus and editing keep the native input behavior.
-function openDatePicker(event: MouseEvent<HTMLLabelElement>) {
-  const input = event.currentTarget.control;
-  if (!(input instanceof HTMLInputElement) || typeof input.showPicker !== "function") return;
-  try {
-    input.focus();
-    input.showPicker();
-    event.preventDefault();
-  } catch {
-    // Browsers without an available picker retain their normal date editor.
-  }
-}
-
-export function BookingForm({ listing, policy, walletBilling = false, documentationPilot=false }: BookingFormProps) {
-  const {locale}=useLocale(),docText=agreementText(locale);
-  const [documentation,setDocumentation]=useState<DocumentationReview|null>(null),[ack,setAck]=useState("");
+export function BookingForm({ listing, policy, calendar, rented, walletBilling = false, documentationPilot = false }: BookingFormProps) {
+  const { locale, t } = useLocale();
+  const docText = agreementText(locale);
+  const text = calendarText(locale);
+  const [documentation, setDocumentation] = useState<DocumentationReview | null>(null);
+  const [ack, setAck] = useState("");
   const router = useRouter();
-  const [startAt, setStartAt] = useState("");
-  const [endAt, setEndAt] = useState("");
+  const [dates, setDates] = useState<RentalRange>({
+    pickup: { day: "", time: calendar.initialTime },
+    return: { day: "", time: calendar.initialTime },
+  });
+  const startAt = dates.pickup.day + "T" + dates.pickup.time;
+  const endAt = dates.return.day + "T" + dates.return.time;
   const [meetingStationId, setMeetingStationId] = useState("");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
@@ -61,16 +62,43 @@ export function BookingForm({ listing, policy, walletBilling = false, documentat
     walletEstimate?: { fee: string; days: number; extraHours: number };
   } | null>(null);
   const [reviewed, setReviewed] = useState("");
-  const selection = JSON.stringify({ startAt, endAt, meetingStationId, notes });
-  const [loading, setLoading] = useState(false);
   const selectedStation = listing.supportedStations.find(({ station }) => String(station.id) === meetingStationId)?.station;
   const requestIdentity = useRef<{ selection: string; key: string; submitted: boolean } | null>(null);
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const selection = JSON.stringify({
+    listingId: listing.id, startAt, endAt, meetingStationId, notes,
+    canonicalStationId: selectedStation?.canonicalId, walletBilling,
+  });
+  const hasReview = !!quote && reviewed === selection;
+  const needsAck = !!documentation && ack !== selection + documentation.contextId;
+  const [pending, setPending] = useState<"review" | "confirm" | null>(null);
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+
+  function clearReview() {
+    setQuote(null);
+    setDocumentation(null);
+    setReviewed("");
+    setAck("");
+  }
+
+  function edit() {
+    // A quote may arrive after another edit, including a change back to the
+    // original values. Abort it and also check its identity after awaiting.
+    active.current?.abort();
+    active.current = null;
+    setPending(null);
     setError("");
-    if(documentation&&reviewed===selection&&ack!==selection+documentation.contextId)return;
-    setLoading(true);
+    clearReview();
+  }
+
+  async function request(confirm: boolean) {
+    if (active.current || (confirm && (!hasReview || needsAck))) return;
+    const operation = new AbortController();
+    let navigating = false;
+    active.current = operation;
+    setError("");
+    setPending(confirm ? "confirm" : "review");
 
     try {
       const startInstant = taipeiInputInstant(startAt);
@@ -81,24 +109,35 @@ export function BookingForm({ listing, policy, walletBilling = false, documentat
       // Let the server resolve a same-key retry before applying current limits.
       if (invalid && !(requestIdentity.current?.selection === selection && requestIdentity.current.submitted))
         throw new Error(invalid);
-      if (!meetingStationId)
+      if (!selectedStation)
         throw new Error("Choose and confirm a meeting station.");
       if (requestIdentity.current?.selection !== selection)
         requestIdentity.current = { selection, key: crypto.randomUUID(), submitted: false };
-      if (reviewed === selection) requestIdentity.current.submitted = true;
+      if (confirm) requestIdentity.current.submitted = true;
       const response = await fetch("/api/bookings", {
         method: "POST",
-        headers: { ...(documentationPilot?{"X-Hustlen-Documentation-Agreement":"1"}:{}),"Content-Type": "application/json", "Idempotency-Key": requestIdentity.current.key },
+        signal: operation.signal,
+        headers: {
+          ...(documentationPilot ? { "X-Hustlen-Documentation-Agreement": "1" } : {}),
+          "Content-Type": "application/json",
+          "Idempotency-Key": requestIdentity.current.key,
+        },
         body: JSON.stringify({
           listingId: listing.id,
           startAt: startInstant,
           endAt: endInstant,
           meetingStationId: Number(meetingStationId),
-          canonicalStationId: selectedStation?.canonicalId,
+          canonicalStationId: selectedStation.canonicalId,
           notes,
-          quote: reviewed !== selection,
-          ...(reviewed===selection&&documentation?{documentation:{contextId:documentation.contextId,versionId:documentation.document.versionId,acknowledged:true}}:{}),
-          ...(reviewed === selection && quote
+          quote: !confirm,
+          ...(confirm && documentation ? {
+            documentation: {
+              contextId: documentation.contextId,
+              versionId: documentation.document.versionId,
+              acknowledged: true,
+            },
+          } : {}),
+          ...(confirm && quote
             ? {
                 expectedQuote: `${quote.dailyPrice}:${quote.totalPrice}:${quote.deposit}`,
               }
@@ -107,106 +146,102 @@ export function BookingForm({ listing, policy, walletBilling = false, documentat
       });
 
       const result = await response.json();
+      if (active.current !== operation) return;
       if (!response.ok) {
         // A definitive client error permits a new quote. Network/5xx failures
         // can hide a committed write, so retain the exact submission for replay.
         if (response.status < 500 && requestIdentity.current)
           requestIdentity.current.submitted = false;
-        if(result.code?.startsWith("DOCUMENTATION_")){setDocumentation(null);setAck("");setReviewed("");throw new Error(docText.changed);}
+        if (result.code?.startsWith("DOCUMENTATION_")) throw new Error(docText.changed);
         if (result.code === "STATION_UNAVAILABLE") {
           setMeetingStationId("");
-          setQuote(null);
           router.refresh();
         }
         throw new Error(result.error || "Unable to create booking request.");
       }
 
-      if (result.quote) {
+      if (!confirm) {
+        if (!result.quote || result.quote.startAt !== startInstant || result.quote.endAt !== endInstant ||
+            result.quote.meetingStationId !== selectedStation.id)
+          throw new Error("These terms do not match your selection. Review the request again.");
         if (Boolean(walletBilling) !== !!result.quote.walletEstimate)
           throw new Error("Billing availability changed. Refresh the listing and try again.");
         setQuote(result.quote);
-        setDocumentation(result.documentationReview??null);setAck("");
+        setDocumentation(result.documentationReview ?? null);
+        setAck("");
         setReviewed(selection);
         return;
       }
+      if (!result.booking?.id) throw new Error("Unable to confirm the booking. Retry this request.");
       router.push(`/bookings/${result.booking.id}`);
       router.refresh();
+      // Keep confirmation locked until navigation finishes.
+      navigating = true;
     } catch (err) {
+      if (active.current !== operation) return;
       const message =
         err instanceof Error
           ? err.message
           : "Unable to create booking request.";
       setError(message);
-      if(!documentation && !requestIdentity.current?.submitted)setReviewed("");
+      if (!requestIdentity.current?.submitted) clearReview();
     } finally {
-      setLoading(false);
+      if (!navigating && active.current === operation) {
+        active.current = null;
+        setPending(null);
+      }
     }
   }
 
+  const money = (value: string) => walletBilling
+    ? t("wallet.amount", { amount: formatCredits(value, locale) })
+    : formatMoney(locale, value);
+  const daily = money(hasReview ? quote.dailyPrice : listing.dailyPrice);
+
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="rental-request rounded-2xl border border-line bg-surface"
-    >
-      <h3 className="section-title mb-3 text-ink">
-        Request this rental
-      </h3>
-
-      <p className="mb-5 text-sm text-muted">
-        All rental times are Asia/Taipei (UTC+08:00). Maximum {policy.maxDurationDays} days.{" "}
-        {walletBilling ? "Each started hour costs 1/24 of the daily price." : "Partial days round up."}
-      </p>
-      <div className="rental-fields space-y-4">
-        <label onClick={openDatePicker} className="block cursor-pointer text-sm font-medium text-ink">
-          Start date
-          <input
-            type="datetime-local"
-            value={startAt}
-            onChange={(event) => setStartAt(event.target.value)}
-            className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-action"
-            required
+    <form onSubmit={event => event.preventDefault()}
+      className={`rental-request rounded-2xl border border-line ${styles.form}`}>
+      <p className={styles.listing}><bdi>{listing.title}</bdi></p>
+      <h3 className="section-title" lang={locale}>{text.question}</h3>
+      <fieldset disabled={pending === "confirm"} className="rental-fields">
+        <BookingCalendar calendar={calendar} rented={rented} value={dates}
+          onChange={next => { edit(); setDates(next); }} />
+        <div className={styles.details}>
+          <MRTStationSelector
+            mode="borrower"
+            stations={listing.supportedStations.map((s) => s.station)}
+            selectedIds={meetingStationId ? [Number(meetingStationId)] : []}
+            onChange={ids => {
+              const next = ids[0] ? String(ids[0]) : "";
+              if (next !== meetingStationId) { edit(); setMeetingStationId(next); }
+            }}
           />
-        </label>
-
-        <label onClick={openDatePicker} className="block cursor-pointer text-sm font-medium text-ink">
-          End date
-          <input
-            type="datetime-local"
-            value={endAt}
-            onChange={(event) => setEndAt(event.target.value)}
-            className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-action"
-            required
-          />
-        </label>
-
-        <MRTStationSelector
-          mode="borrower"
-          stations={listing.supportedStations.map((s) => s.station)}
-          selectedIds={meetingStationId ? [Number(meetingStationId)] : []}
-          onChange={(ids) => setMeetingStationId(ids[0] ? String(ids[0]) : "")}
-        />
-
-        <label className="block text-sm font-medium text-ink">
-          Notes
-          <textarea
-            value={notes}
-            onChange={(event) => setNotes(event.target.value)}
-            rows={3}
-            maxLength={policy.maxNotesUnits}
-            aria-describedby="booking-notes-limit"
-            className="mt-1 w-full rounded-xl border border-line px-3 py-2 focus:border-action"
-            placeholder="Any pickup notes or preferences"
-          />
-        </label>
-        <p id="booking-notes-limit" className="text-sm text-muted">
-          Notes: {notes.length}/{policy.maxNotesUnits} text units. Spaces count; an emoji may use two.
-        </p>
+          <label>
+            Notes
+            <textarea value={notes} onChange={event => { edit(); setNotes(event.target.value); }}
+              rows={1} maxLength={policy.maxNotesUnits} aria-describedby="booking-notes-limit"
+              placeholder="Optional pickup details" />
+          </label>
+          <p id="booking-notes-limit" className="text-sm text-muted">
+            Notes: {notes.length}/{policy.maxNotesUnits} text units. Spaces count; an emoji may use two.
+          </p>
+        </div>
+      </fieldset>
+      <div className={styles.amount} lang={locale} aria-live="polite">
+        {hasReview ? <>
+          <span>{quote.walletEstimate ? text.estimate :
+            locale === "zh-TW" ? `${quote.days} 天 × ${daily}` :
+              `${quote.days} ${quote.days === 1 ? "day" : "days"} × ${daily}`}</span>
+          <strong>{money(quote.walletEstimate?.fee ?? quote.totalPrice)}</strong>
+        </> : <>
+          <span>{daily} / {text.daily}</span>
+          <small>{text.total}</small>
+        </>}
       </div>
-
-      {quote && reviewed === selection ? (
+      {hasReview ? (
         <div
           data-motion="enter"
-          className="mt-4 rounded-xl bg-wash p-4 text-sm tabular-nums"
+          className="mb-4 rounded-xl bg-wash p-4 text-sm tabular-nums"
           aria-live="polite"
         >
           <h4 className="mb-2 font-semibold">Request summary</h4>
@@ -250,21 +285,33 @@ export function BookingForm({ listing, policy, walletBilling = false, documentat
           )}
         </div>
       ) : null}
-      {documentation&&reviewed===selection&&<div lang={locale}><p>{docText.expiry}: {formatRentalTime(documentation.expiresAt, locale)}</p><DocumentLedger document={documentation.document} digest={documentation.contentDigest} mediaQuery={`contextId=${documentation.contextId}`}/><label><input type="checkbox" checked={ack===selection+documentation.contextId} onChange={e=>setAck(e.target.checked?selection+documentation.contextId:"")}/>{docText.ack}</label></div>}
-      {error ? <p role="alert" className="mt-4 text-sm text-danger">{error}</p> : null}
+      {documentation && hasReview && (
+        <div lang={locale}>
+          <p>{docText.expiry}: {formatRentalTime(documentation.expiresAt, locale)}</p>
+          <DocumentLedger document={documentation.document} digest={documentation.contentDigest}
+            mediaQuery={`contextId=${documentation.contextId}`} />
+          <label className="flex gap-2 py-3">
+            <input type="checkbox" checked={!needsAck} disabled={pending === "confirm"}
+              onChange={e => setAck(e.target.checked ? selection + documentation.contextId : "")} />
+            {docText.ack}
+          </label>
+        </div>
+      )}
+      {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
 
-      <button
-        type="submit"
-        data-motion={loading ? "progress" : undefined}
-        disabled={loading||(reviewed===selection&&!!documentation&&ack!==selection+documentation.contextId)}
-        className="action-primary mt-5 w-full disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        {loading
-          ? "Loading..."
-          : reviewed === selection
-            ? "Confirm and submit request"
-            : "Review quotation"}
+      <button key={hasReview ? "confirm" : "review"} type="button"
+        data-motion={pending ? "progress" : undefined}
+        disabled={!!pending || (hasReview && needsAck)}
+        onClick={() => request(hasReview)}
+        className={`action-primary w-full disabled:cursor-not-allowed disabled:opacity-60 ${styles.action}`}>
+        {pending ? "Loading..." : hasReview
+          ? "Confirm and submit request"
+          : <span lang={locale}>{text.review}</span>}
       </button>
+      <p className="mt-3 text-sm text-muted">
+        All rental times are Asia/Taipei (UTC+08:00). Maximum {policy.maxDurationDays} days.{" "}
+        {walletBilling ? "Each started hour costs 1/24 of the daily price." : "Partial days round up."}
+      </p>
     </form>
   );
 }

@@ -1,12 +1,12 @@
 @media (prefers-reduced-motion: no-preference) {
-  /* Keep the native date picker, map and focus outline in control. */
-  .rental-request input[type="datetime-local"],
+  /* Keep time input, map and focus feedback consistent. */
+  .rental-request input[inputmode="numeric"],
   .rental-actions select:required {
     transition: border-color var(--motion-fast) var(--ease-transition),
       background-color var(--motion-hover) var(--ease-transition);
   }
 
-  .rental-request input[type="datetime-local"]:focus,
+  .rental-request input[inputmode="numeric"]:focus,
   .rental-actions select:required:focus {
     border-color: var(--accent);
     background-color: color-mix(in srgb, var(--wash) 45%, var(--sheet));

@@ -1,3 +1,4 @@
+import { editRentalTime, nextTaipeiMonth, selectRentalPeriod } from "./support/booking-calendar";
 import { captureReview, captureRoute } from "./support/contextual-review";
 import { founderFixture } from "./support/founder-fixture";
 import { developmentNavigation } from "./support/dev-navigation";
@@ -176,7 +177,9 @@ test(
       stationId = (
         await pool.query("SELECT id FROM \"MrtStation\" WHERE code='TPE'")
       ).rows[0].id;
-      const bookViaUi = async () => {
+      const pickupDay = nextTaipeiMonth(7);
+      const returnDay = nextTaipeiMonth(8);
+      const openUiListing = async () => {
         const listing = await owner.request.post(`${base}/api/listings`, {
           multipart: {
             title: "Browser test rental",
@@ -224,10 +227,13 @@ test(
         await borrower
           .getByRole("button", { name: "Confirm meeting station", exact: true })
           .click();
-        await borrower.getByLabel("Start date").fill("2035-01-01T10:00");
-        await borrower.getByLabel("End date").fill("2035-01-02T10:01");
+        return data;
+      };
+      const bookViaUi = async () => {
+        const data = await openUiListing();
+        await selectRentalPeriod(borrower, pickupDay + "T10:00", returnDay + "T10:01");
         await borrower
-          .getByRole("button", { name: "Review quotation" })
+          .getByRole("button", { name: "Review request" })
           .click();
         await expect(borrower.getByText(/Rental fee: \$24.68/)).toBeVisible();
         const submitted = borrower.waitForRequest((request) =>
@@ -236,16 +242,18 @@ test(
         );
         let lostStatus: number | undefined;
         const loseResponse = !completedId;
+        let writes = 0;
         if (loseResponse) await borrower.route(`${base}/api/bookings`, async (route) => {
           if (route.request().method() === "POST" && route.request().postDataJSON()?.quote === false) {
+            writes++;
             const committed = await route.fetch();
             lostStatus = committed.status();
             await route.abort("failed");
           } else await route.continue();
         });
-        await borrower
-          .getByRole("button", { name: "Confirm and submit request" })
-          .click();
+        const submit = borrower.getByRole("button", { name: "Confirm and submit request" });
+        if (loseResponse) await submit.dblclick();
+        else await submit.click();
         const request = await submitted;
         if (!completedId) {
           const key = request.headers()["idempotency-key"];
@@ -255,8 +263,9 @@ test(
         if (loseResponse) {
           await expect.poll(() => lostStatus, { message: "Drop only the response of a real committed write." }).toBe(201);
           await expect(borrower.locator("form").filter({
-            has: borrower.getByRole("heading", { name: "Request this rental", exact: true }),
+            has: borrower.getByRole("heading", { name: "When do you need it?", exact: true }),
           }).getByRole("alert")).toBeVisible();
+          assert.equal(writes, 1, "A double tap sends only one request.");
           await borrower.unroute(`${base}/api/bookings`);
           assert.equal((await pool.query('SELECT count(*)::int n FROM "Booking" WHERE "listingId"=$1', [data.id])).rows[0].n, 1);
           const retried = borrower.waitForRequest(r => r.url() === `${base}/api/bookings` && r.method() === "POST");
@@ -436,7 +445,7 @@ test(
           assert.equal(row.status, "COMPLETED");
           assert.equal(row.totalPrice, "24.68");
           assert.equal(row.deposit, "25.67");
-          await expect(owner.getByText(formatRentalPeriod("2035-01-01T02:00Z", "2035-01-02T02:01Z"), { exact: true })).toBeVisible();
+          await expect(owner.getByText(formatRentalPeriod(pickupDay + "T02:00Z", returnDay + "T02:01Z"), { exact: true })).toBeVisible();
           await expect(owner.getByText(/\$12\.34 per day/)).toBeHidden();
           await owner.getByText("Daily rate breakdown", { exact: true }).click();
           await expect(owner.getByText(/2 billable days at \$12\.34 per day/)).toBeVisible();
@@ -455,10 +464,10 @@ test(
           assert.ok(submittedRequest, "Capture the actual booking submission");
           assert.equal(submittedRequest.key, original.requestKey);
           assert.equal(submittedRequest.body.listingId, original.listingId);
-          assert.equal(submittedRequest.body.startAt, "2035-01-01T02:00:00.000Z");
-          assert.equal(submittedRequest.body.endAt, "2035-01-02T02:01:00.000Z");
+          assert.equal(submittedRequest.body.startAt, pickupDay + "T02:00:00.000Z");
+          assert.equal(submittedRequest.body.endAt, returnDay + "T02:01:00.000Z");
           const stored = (await pool.query(`SELECT to_char("startAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS') instant FROM "Booking" WHERE id=$1`, [completedId])).rows[0];
-          assert.equal(stored.instant, "2035-01-01T02:00:00.000");
+          assert.equal(stored.instant, pickupDay + "T02:00:00.000");
           // Listing changes cannot change the committed price snapshot or invalidate a retry.
           await pool.query('UPDATE "Listing" SET price=99.99 WHERE id=$1', [original.listingId]);
           const replay = await borrower.request.post(`${base}/api/bookings`, {
@@ -471,7 +480,7 @@ test(
           assert.equal(replayed.totalPrice, original.totalPrice);
           assert.equal(replayed.dailyPrice, original.dailyPrice);
           assert.equal(replayed.deposit, original.deposit);
-          const legacyBody = { ...submittedRequest.body, startAt: "2035-01-01T10:00", endAt: "2035-01-02T10:01" };
+          const legacyBody = { ...submittedRequest.body, startAt: pickupDay + "T10:00", endAt: returnDay + "T10:01" };
           const legacyReplay = await borrower.request.post(`${base}/api/bookings`, {
             headers: { "Idempotency-Key": original.requestKey }, data: legacyBody,
           });
@@ -482,7 +491,7 @@ test(
           })).status(), 400, "Legacy fallback cannot create a new request.");
           for (const change of [
             { notes: "different request" },
-            { startAt: "2035-01-01T11:00+08:00" },
+            { startAt: pickupDay + "T11:00+08:00" },
             { meetingStationId: Number(submittedRequest.body.meetingStationId) + 1 },
             { canonicalStationId: "different-station" },
             { expectedQuote: "stale" },
@@ -791,6 +800,101 @@ test(
           await expect(entries.filter({ hasText: "Return inspected and confirmed" })).toContainText(formatRentalTime("1979-07-16T01:02Z"));
         }
         assert.deepEqual(await snapshot(), before, "Rendering must not rewrite historical instants, amounts or relationships.");
+      });
+      await t.test("calendar keeps Taipei dates, fences late quotes and recovers from price and availability changes", async () => {
+        const listing = await openUiListing();
+        const api = base + "/api/bookings";
+        const form = borrower.locator(".rental-request");
+        const button = (name: string) => form.getByRole("button", { name, exact: true });
+        const review = button("Review request");
+        const confirm = button("Confirm and submit request");
+        const notes = form.locator("textarea");
+        const sent: { quote: boolean; startAt: string; endAt: string }[] = [];
+        borrower.on("request", request => {
+          if (request.method() === "POST" && request.url() === api) sent.push(request.postDataJSON());
+        });
+        await borrower.setViewportSize({ width: 320, height: 750 });
+        await expect(form.getByText("Total at review", { exact: true })).toBeVisible();
+        await expect(confirm).toHaveCount(0);
+        await expect(form.locator('input[type="datetime-local"],input[type="date"],input[type="time"]')).toHaveCount(0);
+        const boundary = new Date(pickupDay);
+        boundary.setUTCMonth(boundary.getUTCMonth() + 1, 0);
+        const day = (offset: number) => new Date(boundary.getTime() + offset * 86400000).toISOString().slice(0, 10);
+        const cell = (offset: number) => form.locator(`button[data-date="${day(offset)}"]`);
+        await button("Next month").click();
+        await cell(-1).press("ArrowRight");
+        await expect(cell(0)).toBeFocused();
+        await borrower.keyboard.press("Enter");
+        await button("Next month").click();
+        await cell(2).press("Enter");
+        await editRentalTime(borrower, "pickup", "10:15");
+        await editRentalTime(borrower, "return", "10:15");
+        assert.ok(await borrower.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        assert.equal(sent.length, 0, "Keyboard selection and time editing never submit.");
+        await review.click();
+        await expect(form.getByText(/Rental fee: \$24.68/)).toBeVisible();
+        assert.equal(sent.length, 1);
+        assert.equal(sent[0].quote, true);
+        assert.equal(sent[0].startAt, day(0) + "T02:15:00.000Z");
+        assert.equal(sent[0].endAt, day(2) + "T02:15:00.000Z");
+
+        // Hold a real two-day quote until after the new one-minute quote.
+        await notes.fill("Meet at the station");
+        await expect(confirm).toHaveCount(0);
+        let release: (() => Promise<void>) | undefined;
+        await borrower.route(api, async route => {
+          const response = await route.fetch();
+          assert.equal(response.status(), 200);
+          release = () => route.fulfill({ response });
+        }, { times: 1 });
+        await review.click();
+        await expect.poll(() => !!release).toBe(true);
+        await cell(2).click();
+        await cell(2).click();
+        await editRentalTime(borrower, "return", "10:16");
+        await review.click();
+        await expect(form.getByText(/Rental fee: \$12.34/)).toBeVisible();
+        await release!();
+        await expect(form.getByText(/Rental fee: \$12.34/)).toBeVisible();
+        assert.ok(sent.every(request => request.quote), "Reviews cannot create a request.");
+        assert.equal(sent.at(-1)?.startAt, day(2) + "T02:15:00.000Z");
+        assert.equal(sent.at(-1)?.endAt, day(2) + "T02:16:00.000Z");
+
+        await pool.query('UPDATE "Listing" SET price=14.55 WHERE id=$1', [listing.id]);
+        await confirm.click();
+        await expect(form.getByRole("alert")).toContainText("price changed");
+        await expect(confirm).toHaveCount(0);
+        await expect(notes).toHaveValue("Meet at the station");
+        await review.click();
+        await expect(form.getByText(/Rental fee: \$14.55/)).toBeVisible();
+
+        // A competing request is allowed while pending, then blocks exactly the
+        // confirmed interval. The earlier time on this same date remains usable.
+        const competing = await borrower.request.post(api, { data: {
+          listingId: listing.id, meetingStationId: stationId,
+          startAt: day(2) + "T10:15+08:00", endAt: day(2) + "T11:00+08:00",
+        } });
+        assert.equal(competing.status(), 201);
+        const otherId = (await competing.json()).booking.id;
+        await editRentalTime(borrower, "return", "10:17");
+        await expect(confirm).toHaveCount(0);
+        await review.click();
+        await expect(confirm).toBeEnabled();
+        const accepted = await owner.request.patch(api + "/" + otherId, { data: { action: "accept" } });
+        assert.equal(accepted.status(), 200);
+        await confirm.click();
+        await expect(form.getByRole("alert")).toContainText("already booked");
+        await expect(confirm).toHaveCount(0);
+        await expect(notes).toHaveValue("Meet at the station");
+        await review.click();
+        await expect(form.getByRole("alert")).toContainText("already booked");
+        await editRentalTime(borrower, "pickup", "09:15");
+        await editRentalTime(borrower, "return", "10:15");
+        await review.click();
+        await expect(confirm).toBeEnabled();
+        await expect(form.getByText(/Rental fee: \$14.55/)).toBeVisible();
+        const bookings = await pool.query('SELECT id FROM "Booking" WHERE "listingId"=$1', [listing.id]);
+        assert.deepEqual(bookings.rows, [{ id: otherId }]);
       });
       // Functional UI assertions must not certify a run with a recovered hydration failure.
       diagnostics.assertNoHydrationErrors();

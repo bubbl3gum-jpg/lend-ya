@@ -1,3 +1,4 @@
+import { bookingCalendar, shiftDays, shiftMonths } from "../lib/booking-calendar";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -219,4 +220,29 @@ test("rental summaries show Taipei wall times and preserve historical clock chan
   assert.match(formatRentalPeriod("1979-07-15T01:00Z", "1979-12-01T02:00Z"), /10:00.*UTC\+09:00.*10:00.*UTC\+08:00/);
   assert.equal(formatRentalPeriod("2035-01-01T10:00", "2035-01-02T02:00Z"), "Time unavailable");
   assert.equal(formatRentalPeriod("2035-01-02T02:00Z", "2035-01-01T02:00Z"), "Time unavailable");
+});
+
+test("calendar navigation keeps civil dates across short months, leap years and New Year", () => {
+  assert.equal(shiftMonths("2028-01-31", 1), "2028-02-29");
+  assert.equal(shiftMonths("2028-02-29", 12), "2029-02-28");
+  assert.equal(shiftMonths("2027-01-30", -1), "2026-12-30");
+  assert.equal(shiftDays("2028-01-01", -1), "2027-12-31");
+  assert.equal(shiftDays("2028-02-28", 2), "2028-03-01");
+});
+
+test("calendar blocks whole confirmed Taipei days without hiding partial or pending days", () => {
+  const window = (status: string, start: string, end: string) => ({
+    status, startAt: new Date(start + "+08:00"), endAt: new Date(end + "+08:00"),
+  });
+  const { today, blocked } = bookingCalendar([
+    window("PENDING", "2030-01-05T00:00", "2030-01-07T00:00"),
+    window("CONFIRMED", "2030-01-07T00:01", "2030-01-07T23:59"),
+    window("CONFIRMED", "2030-01-08T00:00", "2030-01-09T00:00"),
+    window("CONFIRMED", "2030-01-30T13:00", "2030-02-02T15:00"),
+  ], new Date("2029-12-31T16:01:00Z"));
+  assert.equal(today, "2030-01-01");
+  assert.deepEqual(blocked, [
+    { from: "2030-01-08", until: "2030-01-09", atMidnight: true },
+    { from: "2030-01-31", until: "2030-02-02", atMidnight: false },
+  ]);
 });

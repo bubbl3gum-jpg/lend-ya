@@ -1,3 +1,4 @@
+import { selectRentalPeriod } from "./support/booking-calendar";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
@@ -162,32 +163,23 @@ test(
       await renter.goBack();
       await expect(renter).toHaveURL(listingUrl);
 
-      // Chromium exposes the native picker in a browser surface outside the document.
-      // Count trusted pointer invocations while still calling the real browser picker.
-      for (const label of ["Start date", "End date"]) {
-        const field = renter.getByLabel(label);
-        await field.evaluate((input: HTMLInputElement) => {
-          const realShow = input.showPicker.bind(input);
-          input.showPicker = () => {
-            realShow();
-            input.dataset.pickerCalls = String(Number(input.dataset.pickerCalls ?? 0) + 1);
-          };
-        });
-        const bounds = await field.boundingBox();
+      // Both the center and the far edge of each time area open the inline
+      // editor. Editing with a keyboard must stay in the page and never send.
+      const rentalForm = renter.locator(".rental-request");
+      for (const endpoint of ["Pickup", "Return"]) {
+        const button = rentalForm.locator(`button[data-endpoint="${endpoint.toLowerCase()}"]`);
+        const bounds = await button.boundingBox();
         assert.ok(bounds);
-        for (const x of [bounds.width / 2, bounds.width - 15]) {
-          await field.click({ position: { x, y: bounds.height / 2 } });
-          await renter.keyboard.press("Escape");
+        for (const x of [bounds.width / 2, bounds.width - 10]) {
+          await button.click({ position: { x, y: bounds.height / 2 } });
+          const minute = rentalForm.getByLabel(endpoint + " minute", { exact: true });
+          await expect(minute).toBeVisible();
+          await minute.fill("22");
+          await minute.press("ArrowUp");
+          await expect(minute).toHaveValue("23");
+          await rentalForm.getByRole("button", { name: "Done", exact: true }).click();
+          await expect(minute).toBeHidden();
         }
-        assert.equal(await field.getAttribute("data-picker-calls"), "2");
-        const beforeKeyboardEdit = "2035-01-13T09:22";
-        await field.fill(beforeKeyboardEdit);
-        await field.focus();
-        await renter.keyboard.press("ArrowUp");
-        const edited = await field.inputValue();
-        assert.match(edited, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Keyboard entry retains a complete date and time");
-        assert.notEqual(edited, beforeKeyboardEdit, "Arrow keys change the focused native date or time segment");
-        assert.equal(await field.getAttribute("data-picker-calls"), "2", "Keyboard editing must not open the popup");
       }
       // The inputs represent Taipei wall time, irrespective of the test machine.
       const taipeiTomorrow = new Date(Date.now() + 32 * 3600000);
@@ -195,8 +187,7 @@ test(
       const endAt = new Date(taipeiTomorrow.getTime() + 86400000)
         .toISOString()
         .slice(0, 16);
-      await renter.getByLabel("Start date").fill(startAt);
-      await renter.getByLabel("End date").fill(endAt);
+      await selectRentalPeriod(renter, startAt, endAt);
       await renter
         .getByRole("button", { name: "Choose meeting station" })
         .click();
@@ -206,10 +197,14 @@ test(
       await renter
         .getByRole("button", { name: "Confirm meeting station" })
         .click();
-      await renter.getByRole("button", { name: "Review quotation" }).click();
+      const quoted = renter.waitForRequest(request =>
+        request.url() === origin + "/api/bookings" && request.method() === "POST" && request.postDataJSON().quote === true,
+      );
+      await renter.getByRole("button", { name: "Review request" }).click();
       await expect(renter.getByRole("heading", { name: "Request summary" })).toBeVisible();
-      await expect(renter.getByLabel("Start date")).toHaveValue(startAt);
-      await expect(renter.getByLabel("End date")).toHaveValue(endAt);
+      const request = (await quoted).postDataJSON();
+      assert.equal(request.startAt, new Date(startAt + "+08:00").toISOString());
+      assert.equal(request.endAt, new Date(endAt + "+08:00").toISOString());
       await expect(renter.getByText(/billable days ×/)).toBeHidden();
       await renter.getByText("Daily rate breakdown", { exact: true }).click();
       await expect(renter.getByText(/billable days ×/)).toBeVisible();
