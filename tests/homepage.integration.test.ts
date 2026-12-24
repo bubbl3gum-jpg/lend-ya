@@ -3,10 +3,122 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { expect } from "playwright/test";
+import { expect, type Browser } from "playwright/test";
 import { launchBrowser, collectBrowserErrors } from "./support/browser";
 import { connectTestDatabase } from "./support/test-database";
 import { cataloguePlate } from "../lib/heritage/plates";
+
+// Exercise the opening with the first two real, eligible fixture rows before
+// adding the remaining catalogue entries. The clock belongs to this page only.
+async function checkOpening(browser: Browser, base: string, camera: number, tool: number) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+  });
+  const errors: string[] = [];
+  collectBrowserErrors(context, errors);
+  try {
+    const page = await context.newPage();
+    await page.clock.install();
+    await page.goto(base + "/");
+    const hero = page.locator(".market-feature");
+    const current = hero.locator("img[data-active=true]");
+    const view = hero.getByRole("link", { name: "View listing" });
+    const next = hero.getByRole("button", { name: "Next listing" });
+    const previous = hero.getByRole("button", { name: "Previous listing" });
+    const pause = hero.getByRole("button", { name: "Pause slideshow" });
+    const resume = hero.getByRole("button", { name: "Resume slideshow" });
+    const outside = page.getByLabel("Appearance", { exact: true });
+    const cards = page.locator(".market-grid article h3");
+    const titles = ["Design fixture — Tools", "Design fixture — Cameras"];
+    async function checkSlide(id: number) {
+      const title = titles[id === tool ? 0 : 1];
+      await expect(current).toHaveAttribute("alt", title);
+      const expected = new URL(cataloguePlate(id === tool ? "Tools" : "Cameras")!, base);
+      await expect.poll(() => current.evaluate((img: HTMLImageElement) => img.currentSrc)).toBe(expected.href);
+      await expect(hero).toContainText(title);
+      await expect(hero).toContainText(id === tool ? "$112.50" : "$100.00");
+      await expect(view).toHaveAttribute("href", `/listings/${id}`);
+    }
+    await expect(pause).toBeEnabled();
+    await expect(hero.locator('[data-plane="next"] img')).toHaveAttribute("data-shape", /.+/);
+    await expect(hero.getByRole("link", { name: "Explore items" })).toHaveAttribute("href", "#records");
+    await expect(page.locator("#records h2")).toBeInViewport();
+    await expect(cards).toHaveText(titles);
+    await checkSlide(tool);
+    await page.clock.fastForward(6_100);
+    await checkSlide(camera);
+    await expect(cards).toHaveText(titles);
+
+    await pause.tap();
+    await expect(resume).toBeVisible();
+    await outside.focus();
+    await page.clock.fastForward(7_000);
+    await checkSlide(camera);
+    await resume.tap();
+    await expect(pause).toBeVisible();
+    await view.focus();
+    await page.clock.fastForward(7_000);
+    await checkSlide(camera);
+    await outside.focus();
+    await page.clock.fastForward(6_100);
+    await checkSlide(tool);
+
+    await previous.focus();
+    await page.keyboard.press("Enter");
+    await expect(previous).toBeFocused();
+    await expect(resume).toBeVisible();
+    await outside.focus();
+    await page.clock.fastForward(7_000);
+    await checkSlide(camera);
+
+    // Dispatch a real touchscreen gesture through Chromium so default
+    // scrolling, pointer capture and click suppression are all exercised.
+    const touch = await context.newCDPSession(page);
+    for (const x of [310, 230, 110]) {
+      await touch.send("Input.dispatchTouchEvent", {
+        type: x === 310 ? "touchStart" : "touchMove", touchPoints: [{ x, y: 200 }],
+      });
+    }
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await touch.detach();
+    await checkSlide(tool);
+    await expect(resume).toBeVisible();
+    // Wait for the swipe to finish. A tap while Chromium is still ending
+    // the gesture can stop the fling without dispatching a click.
+    await expect(hero.locator('[data-plane="leaving"]')).toHaveCount(0);
+    await view.tap();
+    await expect(page).toHaveURL(base + "/listings/" + tool);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(base + "/catalogue");
+    await expect(next).toBeEnabled();
+    await expect(pause.or(resume)).toHaveCount(0);
+    await page.clock.fastForward(7_000);
+    await checkSlide(tool);
+    await next.tap();
+    await checkSlide(camera);
+    assert.equal(await current.evaluate(image => image.getAnimations().length), 0);
+    await page.locator('#discovery a[href*="category=Cameras"]').tap();
+    await expect(cards).toHaveText([titles[1]]);
+    await checkSlide(camera);
+    await expect(next.or(previous)).toHaveCount(0);
+
+    // Return undecodable bytes with 200 to test failure recovery while keeping
+    // the browser's unexpected HTTP/console error collector strict.
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.route("**/plate-tool.webp", route =>
+      route.fulfill({ contentType: "image/webp", body: "invalid" }));
+    await page.goto(base + "/");
+    await checkSlide(camera);
+    await expect(next.or(previous).or(pause).or(resume)).toHaveCount(0);
+    await page.clock.fastForward(7_000);
+    await checkSlide(camera);
+    await expect(cards).toHaveText(titles);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
 
 test(
   "11B actual homepage: eligible data, real browse/category/listing/MRT navigation, shared preferences and protected sessions",
@@ -30,6 +142,8 @@ test(
       await expect(
         page.getByText("No active item listings yet."),
       ).toBeVisible();
+      await expect(page.locator(".market-feature").getByRole("button")).toHaveCount(0);
+      await expect(page.locator(".market-feature").getByRole("link", { name: "View listing" })).toHaveCount(0);
       const categoryNavigation = page.getByRole("navigation", { name: "Category", exact: true });
       await expect(categoryNavigation.getByRole("link")).toHaveCount(1);
       await expect(categoryNavigation.getByRole("link", { name: "All categories" })).toHaveAttribute("href", "/listings");
@@ -155,13 +269,14 @@ test(
       ] as const) {
         const id = (
           await db.query(
-            `INSERT INTO "Listing" ("ownerId",title,description,category,price,condition,status,"adminRestricted","updatedAt") VALUES ($1,$2,'Owned development fixture; not a real product.',$3,100,'Synthetic fixture',$4,$5,now()) RETURNING id`,
+            `INSERT INTO "Listing" ("ownerId",title,description,category,price,condition,status,"adminRestricted","updatedAt") VALUES ($1,$2,'Owned development fixture; not a real product.',$3,$6,'Synthetic fixture',$4,$5,now()) RETURNING id`,
             [
               ownerId,
               `Design fixture — ${category}`,
               category,
               status,
               restricted,
+              category === "Tools" ? 112.50 : 100,
             ],
           )
         ).rows[0].id;
@@ -183,6 +298,8 @@ test(
             `INSERT INTO "ListingStation" ("listingId","stationId") VALUES ($1,$2)`,
             [id, station.id],
           );
+          if (visible.length === 2)
+            await checkOpening(browser, base, visible[0], visible[1]);
         }
       }
       await page.reload();

@@ -35,7 +35,8 @@ function paintedArea(image: HTMLImageElement) {
 }
 
 export function photoAt(link: Element | null, path: string): Photo | undefined {
-  const image = link?.querySelector<HTMLImageElement>("img[data-listing-cover]");
+  const cover = link?.hasAttribute("data-feature-link") ? link.closest(".market-feature") : link;
+  const image = cover?.querySelector<HTMLImageElement>("img[data-listing-cover]");
   if (!image || !visible(image)) return;
   const url = new URL(image.currentSrc);
   if (url.origin !== location.origin || !/^\/(api\/listing-media|heritage)\//.test(url.pathname)) return;

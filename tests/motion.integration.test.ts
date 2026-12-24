@@ -1,3 +1,4 @@
+import { prepareMotionCovers } from "./support/motion-covers";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { expect } from "playwright/test";
@@ -7,19 +8,7 @@ import { connectTestDatabase } from "./support/test-database";
 test("Dusk discovery, interruptions and accessible fallbacks", { timeout: 180_000 }, async (t) => {
   const db = await connectTestDatabase();
   t.after(() => db.end());
-  // Only on the runner's own disposable seed. Reuse the existing artwork.
-  for (const [title, plate] of [
-    ["Sony A7 III Camera", "camera"],
-    ["Three-Person Camping Tent", "tent"],
-    ["Cordless Drill Driver", "tool"],
-  ]) {
-    const result = await db.query(
-      `INSERT INTO "ListingMedia" ("listingId",url,kind,"mimeType")
-       SELECT id,$1,'PHOTO','image/webp' FROM "Listing" WHERE title=$2`,
-      ["/heritage/plate-" + plate + ".webp", title],
-    );
-    assert.equal(result.rowCount, 1);
-  }
+  await prepareMotionCovers(db);
   const browser = await launchBrowser();
   t.after(() => browser.close());
   const page = await browser.newPage({ baseURL: process.env.TEST_BASE_URL, viewport: { width: 1320, height: 740 } });
@@ -71,10 +60,18 @@ test("Dusk discovery, interruptions and accessible fallbacks", { timeout: 180_00
   await page.locator(".browse-layout select").first().selectOption("Camping");
   await expect(page.locator(".discovery-card")).toHaveCount(1);
   await firstCard.evaluate((img: HTMLImageElement) => img.decode());
-  // Compile the destination in dev before measuring a warm shared transition.
-  // A cold page that outlasts the handoff window must use the normal reveal.
-  const detail = await firstCard.evaluate(img => img.closest("a")!.href);
-  assert.ok((await page.request.get(detail)).ok());
+  // Warm the actual client route, including its RSC payload and browser chunks.
+  // Fetching the HTML alone leaves a cold compile inside the 1.6s flight window.
+  await firstCard.click();
+  await expect(gallery).toBeVisible({ timeout: 30_000 });
+  await page.goBack();
+  await expect(search).toHaveValue("tent");
+  await firstCard.evaluate((img: HTMLImageElement) => img.decode());
+  await expect(live).toHaveCount(0);
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.testFlight;
+    delete document.documentElement.dataset.testTravelMs;
+  });
   await firstCard.click();
   await expect(gallery).toBeVisible({ timeout: 30_000 });
   await expect(page.locator("html")).toHaveAttribute("data-test-flight", "/heritage/plate-tent.webp");
@@ -146,8 +143,8 @@ test("Dusk discovery, interruptions and accessible fallbacks", { timeout: 180_00
   await page.emulateMedia({ reducedMotion: "no-preference" });
   try {
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(page.locator("#catalogue-content .action-primary")).toBeEnabled();
-    await page.locator("#catalogue-content .action-primary").focus();
+    await expect(page.getByRole("link", { name: "Explore items" })).toBeEnabled();
+    await page.getByRole("link", { name: "Explore items" }).focus();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/#records$/);
   } finally { release(); }

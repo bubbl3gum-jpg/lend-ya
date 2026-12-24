@@ -16,7 +16,7 @@ test("USD display retains zero, fractional and DECIMAL(12,2) maximum values in e
   }
 });
 test("exact locales, complete typed catalogues and matching interpolation contracts", () => {
-  assert.equal(Object.keys(en).length, 459);
+  assert.equal(Object.keys(en).length, 465);
   assert.equal(message("en", "install.link"), "Install Hustlen’");
   assert.equal(message("zh-TW", "install.link"), "安裝 Hustlen’");
   assert.equal(message("en", "install.iphone"), "Install on iPhone");

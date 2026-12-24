@@ -21,7 +21,7 @@ export async function MarketplaceHome({
       <a className="catalogue-skip" href="#catalogue-content">
         <T id="home.skip" />
       </a>
-      <SiteHeader catalogue />
+      <div className="opening-header"><SiteHeader catalogue /></div>
       <MarketplaceHomeView
         data={{
           ...data,

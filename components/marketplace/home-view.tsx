@@ -1,9 +1,8 @@
 "use client";
-import { useState } from "react";
+import { Opening } from "./opening";
 import Link from "next/link";
 import { CardPhoto } from "./card-photo";
 import { InstallEntry } from "./install-entry";
-import Image from "next/image";
 import { DiscoveryLink } from "@/components/heritage/experience";
 import { useLocale } from "@/components/i18n/locale";
 import { categoryLabel } from "@/lib/i18n/listings";
@@ -20,69 +19,6 @@ export type HomeData = {
     media: { url: string }[];
   }[];
 };
-// Sample only the corners of a public, same-origin, wide listing cover.
-// No saved image, extra request or background layer. Uncertain framing
-// keeps the full product alongside the copy.
-function allowsBackdrop(image: HTMLImageElement) {
-  const ratio = image.naturalWidth / image.naturalHeight;
-  if (ratio < 1.48 || ratio > 3.2 || image.naturalWidth < 800) return false;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 6;
-  const context = canvas.getContext("2d");
-  if (!context) return false;
-  try {
-    context.drawImage(image, 0, 0, 6, 6);
-    const pixels = context.getImageData(0, 0, 6, 6).data;
-    return [0, 5, 30, 35].filter((corner) => {
-      const i = corner * 4;
-      return pixels[i + 3] < 245 ||
-        Math.min(pixels[i], pixels[i + 1], pixels[i + 2]) > 218;
-    }).length < 2;
-  } catch {
-    return false;
-  }
-}
-
-function Opening({ feature }: { feature?: HomeData["listings"][number] }) {
-  const { locale, t } = useLocale();
-  const photo = feature?.media[0];
-  const [layout, setLayout] = useState(photo ? "contained" : "empty");
-  const question = t("home.headline");
-  const emphasis = locale === "en" ? question.indexOf("like to borrow?") : -1;
-  return (
-    <section className="market-feature" data-framing={layout}>
-      <div className="market-feature-copy">
-        <h1 className="page-title">
-          {emphasis < 0 ? question : (
-            <>{question.slice(0, emphasis)}<em>{question.slice(emphasis)}</em></>
-          )}
-        </h1>
-        <p>{t("home.stationCopy")}</p>
-        <DiscoveryLink href="#records" className="action-primary">
-          {t("home.explore")} <span aria-hidden="true">→</span>
-        </DiscoveryLink>
-      </div>
-      {feature && photo && (
-        <Link href={`/listings/${feature.id}`} className="market-feature-photo" aria-label={feature.title}>
-          {layout !== "empty" && (
-            <Image
-              fill
-              priority
-              sizes="100vw"
-              data-listing-cover="hero"
-              src={photo.url}
-              alt={feature.title}
-              onLoad={(event) => setLayout(allowsBackdrop(event.currentTarget) ? "wide" : "contained")}
-              onError={() => setLayout("empty")}
-            />
-          )}
-          <span>{feature.title}</span>
-        </Link>
-      )}
-    </section>
-  );
-}
-
 export function MarketplaceHomeView({
   data,
   study,
@@ -91,11 +27,11 @@ export function MarketplaceHomeView({
   study: boolean;
 }) {
   const { locale, t } = useLocale();
-  const feature = data.listings[0];
+  const covers = data.listings.filter((item) => item.media[0]?.url);
   return (
     <main id="catalogue-content" className="frame task-stack market-home">
       {study && <p className="kicker">{t("home.study")}</p>}
-      <Opening key={feature?.media[0]?.url} feature={feature} />
+      <Opening key={JSON.stringify([data.category, covers.map(item => [item.id, item.media[0].url])])} covers={covers} />
       <section id="records">
         <div className="title-row">
           <h2 className="section-title">
@@ -153,7 +89,7 @@ export function MarketplaceHomeView({
             </article>
           ))}
         </div>
-        {!feature && <p className="surface">{t("home.noListings")}</p>}
+        {!data.listings.length && <p className="surface">{t("home.noListings")}</p>}
       </section>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
         <Link className="text-brand underline" href="/listings/new">
