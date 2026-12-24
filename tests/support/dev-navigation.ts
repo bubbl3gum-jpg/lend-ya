@@ -21,7 +21,25 @@ export function developmentNavigation() {
       }
     });
     const finished=(request:Request)=>{if(state.pending.delete(request))state.changed=Date.now();};
-    page.on("requestfinished",finished);page.on("requestfailed",finished);
+    page.on("requestfinished",request=>{
+      if(state.pending.has(request) && request.isNavigationRequest()){
+        // The old page can start one last RSC refresh while reload waits
+        // for HTML. Chromium can abandon it without a terminal event.
+        // Only discard streams known to predate the new document's first
+        // byte. Hydration and later refreshes still have to finish.
+        const {startTime,responseStart}=request.timing();
+        if(startTime>0 && responseStart>0){
+          for(const stream of state.pending){
+            const began=stream.timing().startTime;
+            if(!stream.isNavigationRequest() && began>0 && began<startTime+responseStart){
+              state.pending.delete(stream);
+            }
+          }
+        }
+      }
+      finished(request);
+    });
+    page.on("requestfailed",finished);
     page.on("domcontentloaded",()=>{state.changed=Date.now();state.rebuilding=false;});
     page.on("load",()=>{state.changed=Date.now();});
     page.on("console",message=>{

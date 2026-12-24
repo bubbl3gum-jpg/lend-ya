@@ -71,23 +71,40 @@ async function checkOpening(browser: Browser, base: string, camera: number, tool
     await page.clock.fastForward(7_000);
     await checkSlide(camera);
 
-    // Dispatch a real touchscreen gesture through Chromium so default
-    // scrolling, pointer capture and click suppression are all exercised.
-    const touch = await context.newCDPSession(page);
-    for (const x of [310, 230, 110]) {
-      await touch.send("Input.dispatchTouchEvent", {
-        type: x === 310 ? "touchStart" : "touchMove", touchPoints: [{ x, y: 200 }],
-      });
+    // Follow the active link without mixing the fast-forwarded clock and
+    // keyboard events with Chromium's real-time touchscreen gesture state.
+    await view.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(base + "/listings/" + camera);
+
+    const phone = await browser.newContext({
+      viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+    });
+    collectBrowserErrors(phone, errors);
+    try {
+      const screen = await phone.newPage();
+      await screen.goto(base + "/");
+      const opening = screen.locator(".market-feature");
+      const destination = opening.getByRole("link", { name: "View listing" });
+      await expect(opening.locator('[data-plane="next"] img')).toHaveAttribute("data-shape", /.+/);
+      await expect(destination).toHaveAttribute("href", "/listings/" + tool);
+      const touch = await phone.newCDPSession(screen);
+      for (const x of [310, 230, 110]) {
+        await touch.send("Input.dispatchTouchEvent", {
+          type: x === 310 ? "touchStart" : "touchMove", touchPoints: [{ x, y: 200 }],
+        });
+      }
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await expect(opening.getByRole("button", { name: "Resume slideshow" })).toBeVisible();
+      await expect(opening.locator('[data-plane="leaving"]')).toHaveCount(0);
+      await expect(opening.locator("img[data-active=true]")).toHaveAttribute("alt", titles[1]);
+      await expect(destination).toHaveAttribute("href", "/listings/" + camera);
+      await expect(screen).toHaveURL(base + "/");
+      await destination.tap();
+      await expect(screen).toHaveURL(base + "/listings/" + camera);
+    } finally {
+      await phone.close();
     }
-    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await touch.detach();
-    await checkSlide(tool);
-    await expect(resume).toBeVisible();
-    // Wait for the swipe to finish. A tap while Chromium is still ending
-    // the gesture can stop the fling without dispatching a click.
-    await expect(hero.locator('[data-plane="leaving"]')).toHaveCount(0);
-    await view.tap();
-    await expect(page).toHaveURL(base + "/listings/" + tool);
 
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(base + "/catalogue");
