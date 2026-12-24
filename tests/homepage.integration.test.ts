@@ -89,7 +89,11 @@ async function checkOpening(browser: Browser, base: string, camera: number, tool
       await expect(opening.locator('[data-plane="next"] img')).toHaveAttribute("data-shape", /.+/);
       await expect(destination).toHaveAttribute("href", "/listings/" + tool);
       const touch = await phone.newCDPSession(screen);
-      for (const x of [310, 230, 110]) {
+      // A frame-by-frame drag with a decelerating release. Two instant
+      // jumps synthesize a fling, where Chromium consumes the next tap
+      // to stop inertial scrolling before the page receives a click.
+      for (const x of [310, 299, 280, 251, 212, 175, 144, 128, 122, 121, 120, 119]) {
+        await screen.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
         await touch.send("Input.dispatchTouchEvent", {
           type: x === 310 ? "touchStart" : "touchMove", touchPoints: [{ x, y: 200 }],
         });
