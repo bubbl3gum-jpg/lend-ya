@@ -11,7 +11,7 @@ const clientReady = () => true;
 const serverNotReady = () => false;
 
 type BookingActionsProps = {
-  acceptanceDeposit?: string;
+  acceptanceDeposit?: { amount: string; held: boolean };
   documentationPilot?: boolean;
   meetupRequired?: boolean;
   automaticMeetup?: boolean;
@@ -75,9 +75,12 @@ export function BookingActions({
       ? "Open a dispute for administrative review?"
       : `Confirm ${action} booking?`;
     if (action === "accept" && acceptanceDeposit !== undefined) {
-      const deposit = Number(acceptanceDeposit) > 0
-        ? `We’ll hold ${formatCredits(acceptanceDeposit)} credits from the renter’s wallet until Admin approval or cancellation.`
-        : "No deposit is required.";
+      const { amount, held } = acceptanceDeposit;
+      const deposit = Number(amount) === 0
+        ? "No deposit is required."
+        : held
+          ? `The renter’s deposit of ${formatCredits(amount)} credits is already held.`
+          : `We’ll hold ${formatCredits(amount)} credits from the renter’s wallet when you accept.`;
       confirmation = `Accept this rental? ${deposit} The fee covers verified pickup to return receipt. You receive it after completion and Admin approval.`;
     }
     if (!window.confirm(confirmation)) return false;

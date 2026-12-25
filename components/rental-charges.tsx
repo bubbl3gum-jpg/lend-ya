@@ -3,9 +3,13 @@ import { formatRentalTime } from "@/lib/booking-time";
 import { Disclosure } from "./contextual-ui";
 
 function depositStatus(bill: RentalBilling) {
+  if (bill.state === "REQUESTED") {
+    return bill.held
+      ? "Held since request · Released if declined or cancelled"
+      : "Not yet held · This earlier request reserves the deposit on acceptance";
+  }
   if (bill.held) return bill.state === "REVIEW" ? "Held for review" : "Held until Admin approval";
   switch (bill.state) {
-    case "REQUESTED": return "Hold starts on acceptance and ends on Admin approval or cancellation";
     case "HELD": return "Check wallet activity";
     case "CANCELLED": return "No active hold";
     case "REVIEW": return "Under review";

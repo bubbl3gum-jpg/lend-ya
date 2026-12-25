@@ -8,6 +8,7 @@ import { calendarText } from "@/lib/i18n/booking-calendar";
 import { formatMoney } from "@/lib/i18n/core";
 import { BookingCalendar, type CalendarAvailability, type RentalRange } from "./booking-calendar";
 import styles from "./booking-calendar.module.css";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { taipeiInputInstant, formatRentalTime, formatRentalPeriod } from "@/lib/booking-time";
 import { bookingPolicyError, type BookingPolicy } from "@/lib/booking-policy";
@@ -62,7 +63,13 @@ export function BookingForm({ counters = [], listing, policy, calendar, rented, 
     totalPrice: string;
     deposit: string;
     standardDeposit?: string;
-    walletEstimate?: { fee: string; days: number; extraHours: number };
+    walletEstimate?: {
+      fee: string;
+      days: number;
+      extraHours: number;
+      requiredBalance: string;
+      canRequest: boolean;
+    };
   } | null>(null);
   const [reviewed, setReviewed] = useState("");
   const selectedStation = listing.supportedStations.find(({ station }) => String(station.id) === meetingStationId)?.station;
@@ -77,6 +84,8 @@ export function BookingForm({ counters = [], listing, policy, calendar, rented, 
     canonicalStationId: selectedStation?.canonicalId, walletBilling, counterId:point?.id,
   });
   const hasReview = !!quote && reviewed === selection;
+  const insufficient = hasReview && quote.walletEstimate?.canRequest === false;
+  const canConfirm = hasReview && !insufficient;
   const needsAck = !!documentation && ack !== selection + documentation.contextId;
   const [pending, setPending] = useState<"review" | "confirm" | null>(null);
   const active = useRef<AbortController | null>(null);
@@ -100,7 +109,7 @@ export function BookingForm({ counters = [], listing, policy, calendar, rented, 
   }
 
   async function request(confirm: boolean) {
-    if (active.current || (confirm && (!hasReview || needsAck))) return;
+    if (active.current || (confirm && (!canConfirm || needsAck))) return;
     const operation = new AbortController();
     let navigating = false;
     active.current = operation;
@@ -173,7 +182,10 @@ export function BookingForm({ counters = [], listing, policy, calendar, rented, 
         if (!result.quote || result.quote.startAt !== startInstant || result.quote.endAt !== endInstant ||
             result.quote.meetingStationId !== selectedStation.id)
           throw new Error("These terms do not match your selection. Review the request again.");
-        if (Boolean(walletBilling) !== !!result.quote.walletEstimate)
+        const estimate = result.quote.walletEstimate;
+        if (walletBilling !== !!estimate || (estimate &&
+            (typeof estimate.canRequest !== "boolean" || typeof estimate.requiredBalance !== "string" ||
+              !/^\d+(?:\.\d{1,2})?$/.test(estimate.requiredBalance))))
           throw new Error("Billing availability changed. Refresh the listing and try again.");
         setQuote(result.quote);
         setDocumentation(result.documentationReview ?? null);
@@ -254,10 +266,10 @@ export function BookingForm({ counters = [], listing, policy, calendar, rented, 
       </fieldset>
       <div className={styles.amount} lang={locale} aria-live="polite">
         {hasReview ? <>
-          <span>{quote.walletEstimate ? text.estimate :
+          <span>{quote.walletEstimate ? text.requiredBalance :
             locale === "zh-TW" ? `${quote.days} 天 × ${daily}` :
               `${quote.days} ${quote.days === 1 ? "day" : "days"} × ${daily}`}</span>
-          <strong>{money(quote.walletEstimate?.fee ?? quote.totalPrice)}</strong>
+          <strong>{money(quote.walletEstimate?.requiredBalance ?? quote.totalPrice)}</strong>
         </> : <>
           <span>{daily} / {text.daily}</span>
           <small>{text.total}</small>
@@ -276,26 +288,31 @@ export function BookingForm({ counters = [], listing, policy, calendar, rented, 
           <p>Meeting station: {selectedStation ? stationLabel(selectedStation) : "Station unavailable"}</p>
           {quote.walletEstimate ? (
             <div className="mt-3 space-y-2 border-t border-line py-3">
-              <p className="font-semibold">Simulated wallet · No charge now</p>
+              <p className="font-semibold">{text.walletSummary}</p>
               {Number(quote.deposit) > 0 ? (
                 <p>
-                  <strong>Deposit: {formatCredits(quote.deposit)} credits.</strong>{" "}
+                  <strong>{zh ? "押金" : "Deposit"} · {money(quote.deposit)}</strong>{" "}
                   {quote.standardDeposit && (
                     <span className="font-medium text-brand">
-                      Your trust score reduced the deposit by {DEPOSIT_DISCOUNT_PERCENT}% from {formatCredits(quote.standardDeposit)} credits.{" "}
+                      {zh ? `依信任分數折抵 ${DEPOSIT_DISCOUNT_PERCENT}%，原押金為 ${money(quote.standardDeposit)}。`
+                        : `Your trust score reduced the deposit by ${DEPOSIT_DISCOUNT_PERCENT}% from ${money(quote.standardDeposit)}.`}{" "}
                     </span>
                   )}
-                  The hold starts when the owner accepts. We release it on
-                  Admin approval or cancellation. Disputes pause billing.
+                  {text.hold}
                 </p>
               ) : (
-                <p>No deposit required.</p>
+                <p>{zh ? "無須押金。" : "No deposit required."}</p>
               )}
               <p>
-                <strong>Estimated rental fee: {formatCredits(quote.walletEstimate.fee)} credits.</strong>{" "}
-                We count time from verified pickup to verified return receipt.
-                After completion, Admin approval pays the owner from your wallet.
+                <strong>{zh ? "預估租金" : "Estimated rental fee"} · {money(quote.walletEstimate.fee)}</strong>{" "}
+                {text.rent}
               </p>
+              {insufficient && (
+                <p role="alert" className="text-danger">
+                  {text.insufficient}{" "}
+                  <Link className="underline" href="/account/wallet">{text.viewWallet}</Link>
+                </p>
+              )}
             </div>
           ) : (
             <>
@@ -312,7 +329,7 @@ export function BookingForm({ counters = [], listing, policy, calendar, rented, 
           )}
         </div>
       ) : null}
-      {documentation && hasReview && (
+      {documentation && canConfirm && (
         <div lang={locale}>
           <p>{docText.expiry}: {formatRentalTime(documentation.expiresAt, locale)}</p>
           <DocumentLedger document={documentation.document} digest={documentation.contentDigest}
@@ -326,12 +343,12 @@ export function BookingForm({ counters = [], listing, policy, calendar, rented, 
       )}
       {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
 
-      <button key={hasReview ? "confirm" : "review"} type="button"
+      <button key={canConfirm ? "confirm" : "review"} type="button"
         data-motion={pending ? "progress" : undefined}
-        disabled={!!pending || (hasReview && needsAck)}
-        onClick={() => request(hasReview)}
+        disabled={!!pending || (canConfirm && needsAck)}
+        onClick={() => request(canConfirm)}
         className={`action-primary w-full disabled:cursor-not-allowed disabled:opacity-60 ${styles.action}`}>
-        {pending ? "Loading..." : hasReview
+        {pending ? "Loading..." : insufficient ? text.recheck : hasReview
           ? "Confirm and submit request"
           : <span lang={locale}>{text.review}</span>}
       </button>

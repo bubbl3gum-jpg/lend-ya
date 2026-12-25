@@ -19,6 +19,8 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
       deposit numeric(12,2) NOT NULL CHECK (deposit >= 0),
       CHECK (owner_id <> renter_id)
     );
+    -- NULL means a legacy request. Never debit those members retroactively.
+    ALTER TABLE manual_panel.rental_terms ADD COLUMN IF NOT EXISTS requested_at timestamptz;
     CREATE INDEX IF NOT EXISTS rental_terms_renter ON manual_panel.rental_terms(renter_id);
     CREATE INDEX IF NOT EXISTS rental_terms_owner ON manual_panel.rental_terms(owner_id);
     CREATE TABLE IF NOT EXISTS manual_panel.rental_bill (
@@ -106,12 +108,36 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
          AND NOT EXISTS (SELECT FROM public."StaffAccountAssociation" a WHERE a."userId" = u.id)
          AND NOT EXISTS (SELECT FROM public."ChatReviewer" r WHERE r."userId" = u.id);
 
+    -- The advisory lock orders READ COMMITTED wallet operations. The row write
+    -- also rejects stale SERIALIZABLE snapshots after a concurrent wallet change.
+    -- This table holds no balance. The ledger remains the only source of funds.
+    CREATE TABLE IF NOT EXISTS manual_panel.wallet_fence (
+      member_id integer PRIMARY KEY REFERENCES public."User"(id),
+      version bigint NOT NULL DEFAULT 1
+    );
+    REVOKE ALL ON manual_panel.wallet_fence FROM PUBLIC, ${runtime};
+    CREATE OR REPLACE FUNCTION manual_panel.lock_wallet(p_member integer)
+    RETURNS void LANGUAGE plpgsql STRICT SET search_path=pg_catalog, pg_temp AS $lock$
+    BEGIN
+      -- Acquire the fence's foreign-key lock in the same order as grants.
+      PERFORM 1 FROM public."User" WHERE id=p_member FOR KEY SHARE;
+      PERFORM pg_advisory_xact_lock(182421,p_member);
+      INSERT INTO manual_panel.wallet_fence AS f(member_id) VALUES (p_member)
+        ON CONFLICT (member_id) DO UPDATE SET version=f.version+1;
+    END $lock$;
+    REVOKE ALL ON FUNCTION manual_panel.lock_wallet(integer) FROM PUBLIC, ${runtime};
+
     -- An approval is a single immutable event projected onto both wallets.
     -- No separate payout task can fail or run twice after a successful debit.
     CREATE OR REPLACE VIEW manual_panel.wallet_movement AS
       SELECT g.id::text AS id, g.user_id, 'GRANT'::text AS kind, g.amount, g.recorded_at,
              g.actor_id, g.reason, NULL::int AS booking_id
         FROM manual_panel.wallet_grant g
+      UNION ALL
+      SELECT t.booking_id || '-REQUESTED', t.renter_id, 'DEPOSIT_HOLD', -t.deposit,
+             t.requested_at, NULL::integer, 'Refundable deposit held', t.booking_id
+        FROM manual_panel.rental_terms t
+       WHERE t.requested_at IS NOT NULL AND t.deposit > 0
       UNION ALL
       SELECT t.booking_id || '-' || e.kind, t.renter_id,
              CASE e.kind WHEN 'ACCEPTED' THEN 'DEPOSIT_HOLD' WHEN 'RELEASED' THEN 'DEPOSIT_RELEASE' ELSE 'RENTAL_FEE' END,
@@ -121,7 +147,8 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
              t.booking_id
         FROM manual_panel.rental_terms t JOIN manual_panel.rental_event e USING (booking_id)
         LEFT JOIN manual_panel.rental_bill i USING (booking_id)
-       WHERE e.kind = 'APPROVED' OR (e.kind IN ('ACCEPTED','RELEASED') AND t.deposit > 0)
+       WHERE e.kind = 'APPROVED' OR (t.deposit > 0 AND
+         (e.kind = 'RELEASED' OR (e.kind = 'ACCEPTED' AND t.requested_at IS NULL)))
       UNION ALL
       SELECT t.booking_id || '-PAYOUT', t.owner_id, 'OWNER_PAYOUT', i.fee, e.recorded_at, e.actor_id,
              'Rental income', t.booking_id
@@ -144,7 +171,7 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
          AND (i.booking_id IS NULL OR (i.pickup_at = c."pickupAt" AND i.received_at = c."receivedAt"))
          AND b."renterId" = t.renter_id AND b."ownerId" = t.owner_id) AS clean,
         a.recorded_at IS NOT NULL AS accepted,
-        a.recorded_at IS NOT NULL AND t.deposit > 0 AND r.recorded_at IS NULL AS held,
+        (t.requested_at IS NOT NULL OR a.recorded_at IS NOT NULL) AND t.deposit > 0 AND r.recorded_at IS NULL AS held,
         coalesce(i.fee,t.quoted_fee) AS fee, coalesce(i.days,t.quoted_hours / 24) AS days,
         coalesce(i.extra_hours,mod(t.quoted_hours,24)) AS extra_hours, i.pickup_at, i.received_at,
         i.completed_at, p.recorded_at AS approved_at, p.actor_id AS approved_by
@@ -164,6 +191,7 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
     RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog, pg_temp AS $record$
     DECLARE
       terms manual_panel.rental_terms%ROWTYPE;
+      available numeric;
       pickup timestamp;
       receipt timestamp;
       base_end timestamp;
@@ -180,13 +208,22 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
       ` : ""}
     BEGIN
       IF TG_OP = 'INSERT' THEN
-        IF NEW.status = 'PENDING' AND (SELECT count(*) FROM manual_panel.wallet_member
-              WHERE id IN (NEW."ownerId", NEW."renterId")) = 2 THEN
-          INSERT INTO manual_panel.rental_terms(booking_id, owner_id, renter_id, daily_price, quoted_hours, quoted_fee, deposit${staging ? ", scheduled_end_at" : ""})
+        IF NEW.status = 'PENDING' THEN
+          IF (SELECT count(*) FROM manual_panel.wallet_member
+              WHERE active AND id IN (NEW."ownerId", NEW."renterId")) <> 2
+          THEN RAISE EXCEPTION 'Rental wallet unavailable' USING ERRCODE='23514'; END IF;
+          PERFORM manual_panel.lock_wallet(NEW."renterId");
+          available := manual_panel.wallet_available(NEW."renterId");
+          -- The terms row itself records the hold. Read available credit before
+          -- inserting it and roll back the entire request if it cannot be funded.
+          INSERT INTO manual_panel.rental_terms(booking_id, owner_id, renter_id, daily_price, quoted_hours, quoted_fee, deposit, requested_at${staging ? ", scheduled_end_at" : ""})
             SELECT NEW.id, NEW."ownerId", NEW."renterId", NEW."dailyPrice",
-                   charge.days * 24 + charge.extra_hours, charge.fee, coalesce(NEW.deposit, 0)${staging ? ', NEW."endAt"' : ""}
-              FROM manual_panel.rental_charge(NEW."dailyPrice",NEW."endAt"-NEW."startAt") charge;
+                   charge.days * 24 + charge.extra_hours, charge.fee, coalesce(NEW.deposit, 0), clock_timestamp()${staging ? ', NEW."endAt"' : ""}
+              FROM manual_panel.rental_charge(NEW."dailyPrice",NEW."endAt"-NEW."startAt") charge
+            RETURNING * INTO terms;
           IF NOT FOUND THEN RAISE EXCEPTION 'Invalid rental terms'; END IF;
+          IF available < terms.deposit + terms.quoted_fee
+          THEN RAISE EXCEPTION 'Insufficient simulated credits for request' USING ERRCODE='23514'; END IF;
         END IF;
         RETURN NEW;
       END IF;
@@ -198,12 +235,17 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
         IF (terms.owner_id,terms.renter_id) <> (NEW."ownerId",NEW."renterId") OR
            (SELECT count(*) FROM manual_panel.wallet_member WHERE active AND id IN (terms.renter_id,terms.owner_id)) <> 2
         THEN RAISE EXCEPTION 'Rental wallet unavailable' USING ERRCODE='23514'; END IF;
-        -- Every spend, refund and grant takes this member lock before
-        -- reading available credit in a fresh READ COMMITTED statement.
-        PERFORM pg_advisory_xact_lock(182421,terms.renter_id);
-        IF manual_panel.wallet_available(terms.renter_id) < terms.deposit
-        THEN RAISE EXCEPTION 'Insufficient simulated credits for deposit' USING ERRCODE='23514'; END IF;
+        IF terms.requested_at IS NULL THEN
+          PERFORM manual_panel.lock_wallet(terms.renter_id);
+          IF manual_panel.wallet_available(terms.renter_id) < terms.deposit
+          THEN RAISE EXCEPTION 'Insufficient simulated credits for deposit' USING ERRCODE='23514'; END IF;
+        END IF;
         INSERT INTO manual_panel.rental_event(booking_id,kind) VALUES (NEW.id,'ACCEPTED');
+      ELSIF OLD.status = 'PENDING' AND NEW.status = 'CANCELLED'
+            AND terms.requested_at IS NOT NULL AND terms.deposit > 0 THEN
+        -- Owner rejection and renter withdrawal share this transition.
+        PERFORM manual_panel.lock_wallet(terms.renter_id);
+        INSERT INTO manual_panel.rental_event(booking_id,kind) VALUES (NEW.id,'RELEASED');
       ELSIF (OLD.status = 'CONFIRMED' AND NEW.status = 'CANCELLED'
               AND NOT EXISTS (SELECT FROM public."Dispute" WHERE "bookingId"=NEW.id AND status='OPEN'))
          OR (OLD.status = 'INSPECTION' AND NEW.status = 'COMPLETED'
@@ -211,7 +253,7 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
         IF NOT EXISTS (SELECT FROM manual_panel.rental_event WHERE booking_id=NEW.id AND kind='ACCEPTED')
           THEN RETURN NEW; END IF;
         IF NEW.status = 'CANCELLED' AND terms.deposit > 0 THEN
-          PERFORM pg_advisory_xact_lock(182421,terms.renter_id);
+          PERFORM manual_panel.lock_wallet(terms.renter_id);
           INSERT INTO manual_panel.rental_event(booking_id,kind) VALUES (NEW.id,'RELEASED');
         END IF;
         IF NEW.status = 'COMPLETED' THEN
@@ -280,8 +322,8 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
       SELECT * INTO bill FROM manual_panel.rental_state WHERE booking_id=p_booking;
       IF FOUND THEN
         PERFORM 1 FROM public."User" WHERE id IN (bill.renter_id,bill.owner_id) ORDER BY id FOR UPDATE;
-        PERFORM pg_advisory_xact_lock(182421,least(bill.renter_id,bill.owner_id));
-        PERFORM pg_advisory_xact_lock(182421,greatest(bill.renter_id,bill.owner_id));
+        PERFORM manual_panel.lock_wallet(least(bill.renter_id,bill.owner_id));
+        PERFORM manual_panel.lock_wallet(greatest(bill.renter_id,bill.owner_id));
       END IF;
       SELECT s."expiresAt" INTO session_expiry FROM public."AuthSession" s
         WHERE s."userId" = p_actor AND s."tokenHash" = encode(sha256(convert_to(p_token, 'UTF8')), 'hex')

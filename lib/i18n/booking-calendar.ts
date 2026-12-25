@@ -22,7 +22,13 @@ const en = {
   awaitingReturn: "This item is still out. Check again after its return.",
   daily: "day",
   total: "Total at review",
-  estimate: "Estimated fee",
+  requiredBalance: "Required balance",
+  walletSummary: "Simulated wallet · Deposit + estimated rental fee",
+  hold: "Hustlen’ holds the deposit when you submit. You can’t reuse it until the request is declined, the booking is cancelled or Admin approves the final bill.",
+  rent: "The estimate stays available. Your final fee uses verified pickup and return times. We charge it after Admin approval. Disputes pause billing.",
+  insufficient: "Insufficient available balance. No request was sent.",
+  viewWallet: "View wallet",
+  recheck: "Recheck balance",
   review: "Review request",
 };
 
@@ -48,7 +54,13 @@ const zh: typeof en = {
   awaitingReturn: "此物品尚未歸還，請於歸還後再試。",
   daily: "天",
   total: "檢視申請時顯示總額",
-  estimate: "預估費用",
+  requiredBalance: "所需可用餘額",
+  walletSummary: "模擬錢包 · 押金與預估租金",
+  hold: "送出申請時，系統會立即凍結押金，無法用於其他預訂。若申請遭拒、預訂取消或管理員核准最終帳單，押金就會解凍。",
+  rent: "預估租金仍可使用。實際租金依雙方確認的取件與歸還時間計算，經管理員核准後扣款。如有爭議，將暫停結算。",
+  insufficient: "可用餘額不足，尚未送出申請。",
+  viewWallet: "查看錢包",
+  recheck: "重新確認餘額",
   review: "檢視租借申請",
 };
 

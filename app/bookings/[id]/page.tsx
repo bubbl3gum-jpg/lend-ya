@@ -387,7 +387,9 @@ export default async function BookingPage({
               ))}
               <LocaleProvider initialLocale={await readLocale()}>
                 <BookingActions
-                  acceptanceDeposit={billing?.state === "REQUESTED" ? billing.deposit : undefined}
+                  acceptanceDeposit={billing?.state === "REQUESTED"
+                    ? { amount: billing.deposit, held: billing.held }
+                    : undefined}
                   physicalStage={physicalStage}
                   documentationPilot={agreementEnabled()}
                   meetupRequired={!!booking.meetup}

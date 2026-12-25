@@ -83,7 +83,9 @@ export function ParticipantBookings({ bookings, currentUserId, role, zh }: {
                     {role === "owner" && booking.status === "PENDING" && !booking.documentationContextId ? (
                       <div className="mt-3">
                         <BookingActions physicalStage={booking.status} bookingId={booking.id} currentUserId={currentUserId} ownerId={booking.ownerId} renterId={booking.renterId} status={booking.status}
-                          acceptanceDeposit={booking.billing?.state === "REQUESTED" ? booking.billing.deposit : undefined}
+                          acceptanceDeposit={booking.billing?.state === "REQUESTED"
+                            ? { amount: booking.billing.deposit, held: booking.billing.held }
+                            : undefined}
                           meetupRequired={!!booking.meetup} automaticMeetup={!!booking.meetup?.events.length} />
                       </div>
                     ) : null}

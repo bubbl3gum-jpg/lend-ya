@@ -6,6 +6,7 @@ import { expect, type Page, type APIResponse } from "playwright/test";
 import { checklistItems } from "../lib/rental-checklist";
 import { withPreparationPhoto } from "./support/preparation-photo";
 import { professorApp } from "./support/professor-app";
+import { nextTaipeiMonth, selectRentalPeriod } from "./support/booking-calendar";
 import { launchBrowser } from "./support/browser";
 
 test("Admin location mode preserves both handoffs, deposit safety and separate approval of a completed rental", async t => {
@@ -47,19 +48,43 @@ test("Admin location mode preserves both handoffs, deposit safety and separate a
   const station = (await workspace.db.query('SELECT "stationId" FROM "ListingStation" WHERE "listingId"=$1', [listing])).rows[0].stationId;
   // The same daily rate also supports a short booking and partial hours.
   for (const [endAt, expected] of [
-    ["2038-01-01T12:00+08:00", { fee: "25.00", days: 0, extraHours: 2 }],
-    ["2038-01-02T11:01+08:00", { fee: "325.00", days: 1, extraHours: 2 }],
+    ["2038-01-01T12:00+08:00", { fee: "25.00", days: 0, extraHours: 2, requiredBalance: "525.00", canRequest: false }],
+    ["2038-01-02T11:01+08:00", { fee: "325.00", days: 1, extraHours: 2, requiredBalance: "825.00", canRequest: false }],
   ] as const) {
     const { quote } = await ok(await renter.request.post("/api/bookings", { data: {
       listingId: listing, meetingStationId: station, startAt: "2038-01-01T10:00+08:00", endAt, quote: true,
     } }));
     assert.deepEqual(quote.walletEstimate, expected);
   }
-  // Request three days. Our pickup and return receipts will be less than an hour apart.
-  const { booking } = await ok(await renter.request.post("/api/bookings", { data: {
+  const wallet = "/api/admin/wallet";
+  const postWallet = (page: Page, body: object, origin = base) =>
+    page.request.post(wallet, { headers: { Origin: origin }, data: body });
+  // The request needs 500 deposit + 900 for the requested three days.
+  // The two receipts later show less than an hour of actual usage.
+  const rental = {
     listingId: listing, meetingStationId: station, startAt: "2038-01-01T10:00+08:00", endAt: "2038-01-04T10:00+08:00",
-  } }), 201);
+  };
+  const requestKey = randomUUID();
+  const request = (key = requestKey) => renter.request.post("/api/bookings", {
+    headers: { "Idempotency-Key": key }, data: rental,
+  });
+  assert.equal((await request()).status(), 409);
+  assert.deepEqual((await ok(await renter.request.get("/api/bookings"))).bookings, []);
+  await ok(await postWallet(admin, {
+    userId: ids.RENTER, amount: "1400", reason: "Tent rental", requestId: randomUUID(),
+  }));
+  const quote = async () => (await ok(await renter.request.post("/api/bookings", {
+    data: { ...rental, quote: true },
+  }))).quote.walletEstimate;
+  assert.deepEqual(await quote(), { fee: "900.00", days: 3, extraHours: 0, requiredBalance: "1400.00", canRequest: true });
+  const { booking } = await ok(await request(), 201);
+  assert.equal(booking.status, "PENDING");
   assert.equal(Number(booking.totalPrice), 900);
+  // A lost response can be replayed, but a new request can't reuse the hold.
+  assert.equal((await ok(await request(), 201)).booking.id, booking.id);
+  assert.equal((await quote()).canRequest, false);
+  assert.equal((await request(randomUUID())).status(), 409);
+  assert.equal((await ok(await renter.request.get("/api/bookings"))).bookings.length, 1);
   const api = "/api/bookings/" + booking.id;
   const shot = (name: string) => path.join(workspace.dir, name + ".png");
   const captureWallet = async (page: Page, name: string) => {
@@ -68,9 +93,6 @@ test("Admin location mode preserves both handoffs, deposit safety and separate a
     }
   };
   const accept = () => owner.request.patch(api, { data: { action: "accept" } });
-  const wallet = "/api/admin/wallet";
-  const postWallet = (page: Page, body: object, origin = base) =>
-    page.request.post(wallet, { headers: { Origin: origin }, data: body });
   const approval = { action: "approveRental", bookingId: booking.id };
   const available = (page: Page) => page.locator("dt").filter({ hasText: /^Available balance$/ }).locator("..").locator("dd");
   const held = renter.locator("dt").filter({ hasText: /^Held deposits$/ }).locator("..").locator("dd");
@@ -80,19 +102,15 @@ test("Admin location mode preserves both handoffs, deposit safety and separate a
     await expect(row).toContainText("Booking #" + booking.id);
     await expect(row).toContainText(amount + " credits");
   };
-  // Requesting is free. An unsuccessful acceptance must leave it possible to fund and retry.
-  assert.equal((await accept()).status(), 409);
-  assert.equal((await workspace.db.query('SELECT status FROM "Booking" WHERE id=$1', [booking.id])).rows[0].status, "PENDING");
-  assert.deepEqual(await grants(), []);
-  await ok(await postWallet(admin, {
-    userId: ids.RENTER, amount: "1000", reason: "Tent rental", requestId: randomUUID(),
-  }));
   await renter.goto("/account/wallet");
-  await expect(available(renter)).toHaveText("1,000.00 credits");
+  await expect(available(renter)).toHaveText("900.00 credits");
+  await expect(held).toHaveText("500.00 credits");
+  await entry(renter, "Deposit held", "-500.00");
+  await expect(renter.getByText("Rental fee paid", { exact: true })).toHaveCount(0);
   assert.equal((await ok(await accept())).booking.status, "CONFIRMED");
   assert.equal((await accept()).status(), 409);
   await renter.reload();
-  await expect(available(renter)).toHaveText("500.00 credits");
+  await expect(available(renter)).toHaveText("900.00 credits");
   await expect(held).toHaveText("500.00 credits");
   await entry(renter, "Deposit held", "-500.00");
   await captureWallet(renter, "renter-wallet-held");
@@ -226,7 +244,7 @@ test("Admin location mode preserves both handoffs, deposit safety and separate a
   await expect(review).toHaveCount(0);
   assert.equal((await postWallet(desk, approval)).status(), 409);
   await renter.goto("/account/wallet");
-  await expect(available(renter)).toHaveText("500.00 credits");
+  await expect(available(renter)).toHaveText("900.00 credits");
   const inspect = () => owner.request.post(api + "/inspection", { data: { ...evidence, acceptable: true } });
   assert.equal((await ok(await inspect())).status, "COMPLETED");
   assert.equal((await inspect()).status(), 409);
@@ -271,7 +289,7 @@ test("Admin location mode preserves both handoffs, deposit safety and separate a
   await captureWallet(desk, "rental-bill-review-narrow");
   await desk.setViewportSize({ width: 1380, height: 910 });
   await renter.reload();
-  await expect(available(renter)).toHaveText("500.00 credits");
+  await expect(available(renter)).toHaveText("900.00 credits");
   await expect(held).toHaveText("500.00 credits");
   await expect(renter.getByText("Deposit released", { exact: true })).toHaveCount(0);
   await expect(renter.getByText("Rental fee paid", { exact: true })).toHaveCount(0);
@@ -310,7 +328,7 @@ test("Admin location mode preserves both handoffs, deposit safety and separate a
   await expect(bills).toContainText("Approved by Admin #" + ids.ADMIN);
   await captureWallet(desk, "rental-bill-paid");
   await renter.reload();
-  await expect(available(renter)).toHaveText("987.50 credits");
+  await expect(available(renter)).toHaveText("1,387.50 credits");
   await expect(held).toHaveCount(0);
   await entry(renter, "Deposit released", "+500.00");
   await entry(renter, "Rental fee paid", "-12.50");
@@ -324,15 +342,15 @@ test("Admin location mode preserves both handoffs, deposit safety and separate a
   await expect(ownerBill).toContainText("Returned to the renter");
   assert.equal(Number((await ok(await renter.request.get(api))).booking.totalPrice), 900);
 
-  // Bob can cover the 500 deposit but not a 1,200 estimated fee. Before pickup
-  // only the deposit is due. Cancelling this booking releases it exactly once.
-  const { booking: second } = await ok(await renter.request.post("/api/bookings", { data: {
-    listingId: listing, meetingStationId: station, startAt: "2038-01-05T10:00+08:00", endAt: "2038-01-09T10:00+08:00",
-  } }), 201);
-  assert.equal(Number(second.totalPrice), 1200);
+  // Enough for the deposit and the four-day rental individually, but not together.
+  const next = { ...rental, startAt: "2038-01-05T10:00+08:00", endAt: "2038-01-09T10:00+08:00" };
+  assert.equal((await renter.request.post("/api/bookings", { data: next })).status(), 409);
+  const shorter = { ...next, endAt: "2038-01-07T10:00+08:00" };
+  const { booking: second } = await ok(await renter.request.post("/api/bookings", { data: shorter }), 201);
+  assert.equal(Number(second.totalPrice), 600);
   const secondApi = "/api/bookings/" + second.id;
   await owner.goto("/bookings/" + second.id);
-  await expect(ownerBill).toContainText("Estimated rental fee: 1,200.00 credits");
+  await expect(ownerBill).toContainText("Estimated rental fee: 600.00 credits");
   let confirmation = "";
   owner.once("dialog", async dialog => {
     confirmation = dialog.message();
@@ -343,18 +361,76 @@ test("Admin location mode preserves both handoffs, deposit safety and separate a
     owner.getByRole("button", { name: "Accept request" }).click(),
   ]);
   assert.equal(accepted.status(), 200);
-  assert.match(confirmation, /hold 500\.00 credits/);
+  assert.match(confirmation, /500\.00 credits is already held/);
   assert.match(confirmation, /verified pickup to return receipt/);
   assert.match(confirmation, /after completion and Admin approval/);
   await renter.reload();
-  await expect(available(renter)).toHaveText("487.50 credits");
+  await expect(available(renter)).toHaveText("887.50 credits");
   const cancel = () => renter.request.patch(secondApi, { data: { action: "cancel" } });
   assert.equal((await ok(await cancel())).booking.status, "CANCELLED");
   assert.equal((await cancel()).status(), 409);
   assert.equal((await postWallet(desk, { ...approval, bookingId: second.id })).status(), 409);
   await renter.reload();
-  await expect(available(renter)).toHaveText("987.50 credits");
+  await expect(available(renter)).toHaveText("1,387.50 credits");
   await expect(renter.getByText("Deposit released", { exact: true })).toHaveCount(2);
   await entry(renter, "Rental fee paid", "-12.50");
-  assert.deepEqual(await grants(), [{ actor_id: ids.ADMIN, user_id: ids.RENTER, amount: "1000.00" }]);
+
+  // Either party can end a pending request. Neither action requires acceptance.
+  for (const [page, action] of [[owner, "reject"], [renter, "cancel"]] as const) {
+    const { booking: pending } = await ok(await renter.request.post("/api/bookings", { data: shorter }), 201);
+    const finish = () => page.request.patch("/api/bookings/" + pending.id, { data: { action } });
+    assert.equal((await ok(await finish())).booking.status, "CANCELLED");
+    assert.equal((await finish()).status(), 409);
+    await renter.reload();
+    await expect(available(renter)).toHaveText("1,387.50 credits");
+    await expect(held).toHaveCount(0);
+  }
+  await expect(renter.getByText("Deposit released", { exact: true })).toHaveCount(4);
+  await expect(renter.getByText("Deposit held", { exact: true })).toHaveCount(4);
+  assert.deepEqual(await grants(), [{ actor_id: ids.ADMIN, user_id: ids.RENTER, amount: "1400.00" }]);
+});
+
+test("Rental review blocks a short wallet and rechecks it without reserving a deposit", async t => {
+  const { workspace, ids, listing, base } = await professorApp(t);
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const admin = await browser.newPage({ baseURL: base });
+  const renter = await browser.newPage({ baseURL: base, viewport: { width: 390, height: 844 } });
+  for (const [page, role] of [[admin, "ADMIN"], [renter, "RENTER"]] as const) {
+    const login = await page.request.post("/api/auth/login", { data: {
+      email: workspace.email(role), password: workspace.keys.passwords[role],
+    } });
+    assert.equal(login.status(), 200);
+  }
+  await workspace.db.query('UPDATE "Listing" SET price=15, deposit=200 WHERE id=$1', [listing]);
+  const grant = async (amount: string) => {
+    const result = await admin.request.post("/api/admin/wallet", { headers: { Origin: base }, data: {
+      userId: ids.RENTER, amount, reason: "Two-day rental test", requestId: randomUUID(),
+    } });
+    assert.equal(result.status(), 200);
+  };
+  await grant("229.99");
+  await renter.goto("/listings/" + listing);
+  await selectRentalPeriod(renter, nextTaipeiMonth(7) + "T10:00", nextTaipeiMonth(9) + "T10:00");
+  const button = (name: string | RegExp) => renter.getByRole("button", { name });
+  await button("Choose meeting station").click();
+  await button(/^Taipei Main Station ·/).click();
+  await button("Confirm meeting station").click();
+  const form = renter.locator(".rental-request");
+  const confirm = button("Confirm and submit request");
+  await button("Review request").click();
+  await expect(form).toContainText("230.00 credits", { timeout: 15000 });
+  await expect(form.getByRole("alert")).toContainText("Insufficient available balance");
+  await expect(confirm).toHaveCount(0);
+  await grant("0.01");
+  await button("Recheck balance").click();
+  await expect(confirm).toBeEnabled();
+  const holds = async () => (await workspace.db.query(
+    "SELECT amount FROM manual_panel.wallet_movement WHERE user_id=$1 AND kind='DEPOSIT_HOLD'", [ids.RENTER],
+  )).rows;
+  assert.deepEqual(await holds(), []);
+  await confirm.click();
+  await renter.waitForURL(/\/bookings\/\d+$/);
+  await expect(renter.getByRole("region", { name: "Rental billing" })).toContainText("Held since request");
+  assert.deepEqual(await holds(), [{ amount: "-200.00" }]);
 });

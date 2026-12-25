@@ -26,13 +26,13 @@ export async function approveRental(db: Database, token: string, actorId: number
 }
 
 // The caller has locked the booking and checked that the owner can accept.
-// Keep the member lock until the status trigger commits its hold. The trigger
-// repeats this check independently, including for callers outside this route.
+// Only legacy requests still need to fund their deposit on acceptance.
+// The trigger repeats that check independently, including for other callers.
 export async function checkRentalDeposit(db: Database, bookingId: number, renterId: number) {
   await db.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(182421, ${renterId}::int)`;
   const [bill] = await db.$queryRaw<{ eligible: boolean; sufficient: boolean }[]>`
     SELECT (SELECT count(*) FROM manual_panel.wallet_member WHERE active AND id IN (owner_id,renter_id)) = 2 AS eligible,
-           manual_panel.wallet_available(renter_id) >= deposit AS sufficient
+           (held OR manual_panel.wallet_available(renter_id) >= deposit) AS sufficient
       FROM manual_panel.rental_state WHERE booking_id = ${bookingId} AND renter_id = ${renterId}`;
   if (bill && !bill.eligible) throw new Error("WALLET_UNAVAILABLE");
   if (bill && !bill.sufficient) throw new Error("WALLET_DEPOSIT");

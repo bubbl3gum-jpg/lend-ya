@@ -17,7 +17,8 @@ import { exerciseTrust } from "./support/staging-trust";
 import { exerciseDisputes } from "./support/staging-dispute";
 import { exerciseHandoffRequests } from "./support/staging-handoffs";
 import { exerciseTrustDeposit } from "./support/staging-deposit";
-import { exerciseStagingWallet } from "./support/staging-wallet";
+import { recordGrant, readWallet } from "../lib/wallet/ledger";
+import { exerciseStagingWallet, insufficientCredits } from "./support/staging-wallet";
 import { recordPhotoAcknowledgement } from "../lib/identity/portrait-workspace";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
@@ -171,8 +172,8 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     await installStagingAccess(owner);
     const totals = await runtime.$queryRaw<{ grants: number; balance: string }[]>`
       SELECT count(*)::int AS grants, sum(amount)::text AS balance FROM manual_panel.wallet_grant`;
-    assert.deepEqual(totals, [{ grants: 52, balance: "123.96" }]);
-    assert.equal(await runtime.adminAuditLog.count({ where: { action: "SIMULATED_CREDIT_GRANT" } }), 52);
+    assert.deepEqual(totals, [{ grants: 53, balance: "423.96" }]);
+    assert.equal(await runtime.adminAuditLog.count({ where: { action: "SIMULATED_CREDIT_GRANT" } }), 53);
     assert.equal(await runtime.photoOnboarding.count({ where: { completedAt: { not: null } } }), 1);
     assert.equal(await runtime.announcementEvent.count(), 6);
     assert.equal(await runtime.announcement.count({ where: { state: "ARCHIVED" } }), 2);
@@ -197,12 +198,12 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
       await exerciseTrust(runtime, app, owner);
       await exerciseDisputes(runtime, app);
       await exerciseTrustBilling(runtime, app);
-      await exerciseTrustDeposit(runtime);
+      await exerciseTrustDeposit(runtime, owner);
       await exerciseHandoffRequests(runtime, app);
       const history = () => app.query(`SELECT booking_id, held, days, extra_hours, fee, completed_at, approved_at
         FROM manual_panel.rental_state ORDER BY booking_id`);
       const saved = (await history()).rows;
-      assert.ok(saved.some(row => row.approved_at && row.fee === "625.00"));
+      assert.ok(saved.some(row => row.approved_at && row.fee === "925.00"));
       await installStagingAccess(owner);
       assert.deepEqual((await history()).rows, saved);
       for (const statement of [
@@ -227,6 +228,8 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
         'INSERT INTO manual_panel.member_publication DEFAULT VALUES',
         'UPDATE manual_panel.member_publication SET version=1',
         'INSERT INTO manual_panel.wallet_grant DEFAULT VALUES', 'UPDATE manual_panel.wallet_grant SET amount = 10',
+        'UPDATE manual_panel.rental_terms SET requested_at=NULL',
+        'UPDATE manual_panel.wallet_fence SET version=0', 'SELECT manual_panel.lock_wallet(1)',
         'INSERT INTO manual_panel.rental_terms DEFAULT VALUES', 'DELETE FROM manual_panel.rental_terms',
         'INSERT INTO manual_panel.rental_bill DEFAULT VALUES', 'DELETE FROM manual_panel.rental_bill',
         'INSERT INTO manual_panel.rental_event DEFAULT VALUES', 'DELETE FROM manual_panel.rental_event',
@@ -359,17 +362,35 @@ async function exerciseMarketplaceGrants(db: PrismaClient, appUrl: string) {
     supportedStations: { create: [{ stationId: station.id }] },
     media: { create: [{ kind: "PHOTO", url: "/fixture.jpg", mimeType: "image/jpeg" }] },
   } });
-  const booking = await db.$transaction(async tx => {
+  const startAt = new Date(Date.now() + 86_400_000);
+  const requestBooking = () => db.$transaction(async tx => {
     await requireActiveAccounts(tx, [ownerId, renterId]);
     await tx.$queryRaw`SELECT id FROM "Listing" WHERE id=${listing.id} FOR UPDATE`;
     const request = await tx.booking.create({ data: {
       listingId: listing.id, ownerId, renterId, meetingStationId: station.id,
-      startAt: new Date(Date.now() + 86_400_000), endAt: new Date(Date.now() + 172_800_000),
+      startAt, endAt: new Date(+startAt + 86_400_000),
       status: "PENDING", dailyPrice: 300, totalPrice: 300, deposit: null,
     } });
     await activateNewBooking(tx, request);
     return request;
   });
+  // A zero-deposit listing still requires enough available credit for the rental.
+  await assert.rejects(requestBooking(), insufficientCredits);
+  assert.equal(await db.booking.count({ where: { renterId } }), 0);
+  const token = randomUUID();
+  const session = await db.authSession.create({ data: {
+    userId: adminId, tokenHash: createHash("sha256").update(token).digest("hex"),
+    expiresAt: new Date(Date.now() + 3_600_000),
+  } });
+  assert.equal((await recordGrant(db, token, adminId, {
+    userId: renterId, amount: "300.00", reason: "No deposit fixture", requestId: randomUUID(),
+  }))?.outcome, "created");
+  await db.authSession.delete({ where: { id: session.id } });
+  const booking = await requestBooking();
+  const wallet = await readWallet(db, renterId, false);
+  assert.equal(wallet.available, "300.00");
+  assert.equal(wallet.held, undefined);
+  assert.equal(wallet.entries.length, 1);
   await db.booking.update({ where: { id: booking.id }, data: { status: "CONFIRMED" } });
   // Run the service with Next's server-only marker and a fresh singleton bound
   // only to this disposable cluster's restricted web login.

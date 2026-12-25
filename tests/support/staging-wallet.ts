@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
+import { inspect } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { readWallet, recordGrant } from "../../lib/wallet/ledger";
+
+// Prisma's driver adapter can nest the PostgreSQL constraint message.
+export function insufficientCredits(error: unknown) {
+  assert.match(inspect(error, { depth: 8 }), /Insufficient simulated credits/);
+  return true;
+}
 
 // Only exercised inside staging-database.integration.test's temporary cluster.
 export async function exerciseStagingWallet(db: PrismaClient) {
@@ -21,6 +28,7 @@ export async function exerciseStagingWallet(db: PrismaClient) {
   assert.equal(await recordGrant(db, token, userId, grant), undefined);
   const give = (patch: Partial<typeof grant> = {}) => recordGrant(db, token, admin, { ...grant, ...patch });
   assert.equal((await give({ userId: admin }))?.outcome, "ineligible");
+  assert.equal((await give({ userId: 2147483647 }))?.outcome, "ineligible");
   await db.user.update({ where: { id: userId }, data: { accountStatus: "SUSPENDED" } });
   assert.equal((await give())?.outcome, "ineligible");
   await db.user.update({ where: { id: userId }, data: { accountStatus: "ACTIVE" } });

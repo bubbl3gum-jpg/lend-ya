@@ -15,6 +15,7 @@ import { installStagingDisputes } from "./staging-dispute";
 import { installHandoffRequests } from "./staging-handoff";
 import { installStagingTrust } from "./staging-trust";
 import { installSimulatedWallet } from "./staging-wallet";
+import { installRentalBilling } from "./staging-rental-billing";
 import { installMemberPublishing } from "./staging-announcements";
 
 export function setupBinding(env: NodeJS.ProcessEnv = process.env) {
@@ -232,7 +233,7 @@ async function deploy() {
   const secondary = !!primaryStagingOrigin();
   if (process.argv.includes("--signup-photos-only") && !secondary) throw new Error("Wrong staging origin.");
   if (secondary && !process.env.STAGING_OWNER_DATABASE_URL) return;
-  const handoffsOnly = primaryStagingService(process.env);
+  const markedPrimary = primaryStagingService(process.env);
   const { owner, app } = setupBinding();
   const client = new Client({ connectionString: owner.toString(), connectionTimeoutMillis: 10_000 });
   try {
@@ -242,18 +243,19 @@ async function deploy() {
       console.log("Staging signup photo table ready.");
       return;
     }
-    await claimStagingDatabase(client, process.env, handoffsOnly);
+    await claimStagingDatabase(client, process.env, markedPrimary);
     const runtime = new Client({ connectionString: app.toString(), connectionTimeoutMillis: 10_000 });
     try { await runtime.connect(); }
     finally { await runtime.end(); }
-    if (handoffsOnly) {
-      // This release only adds scheduling on the marked primary staging DB.
-      // Leave existing identity, billing, chat reviewer and runtime grants alone.
+    if (markedPrimary) {
+      // Upgrade the existing ledger atomically without re-seeding staging
+      // or changing identity, reviewer or marketplace permissions.
       await atomic(client, async () => {
         await client.query("SET LOCAL lock_timeout = '5s'");
         await installHandoffRequests(client);
+        await installRentalBilling(client, stagingRole);
       });
-      console.log("Staging handoff requests installed.");
+      console.log("Staging handoff requests and request deposit holds installed.");
       return;
     }
     for (const script of ["db:migrate", "mrt:import"]) {

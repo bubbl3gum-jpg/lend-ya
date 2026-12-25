@@ -165,7 +165,7 @@ export async function POST(request: Request): Promise<Response> {
     const policy = resolveBookingPolicy(process.env);
     const invalid = bookingPolicyError(startAt, endAt, body.notes, policy, Date.now());
     if (invalid) return apiError(invalid, 400);
-    const estimateCredits = body.quote === true && await walletEnabled();
+    const creditsEnabled = await walletEnabled();
     return await prisma.$transaction(
       async (transaction) => {
         await requireActiveAccounts(transaction, [currentUser.id]);
@@ -300,17 +300,24 @@ export async function POST(request: Request): Promise<Response> {
           scores?.has(listing.ownerId) ? scores.get(currentUser.id)?.score : null,
         );
         const documentationTerms={listingId,borrowerId:currentUser.id,startAt:startAt.toISOString(),endAt:endAt.toISOString(),stationId:meetingStationId,dailyPrice:listing.price.toString(),totalPrice:totalPrice.toString(),deposit:deposit?.toString()??null,notes:notes||null};
+        // Never trust a submitted estimate. Price the scheduled hours and the
+        // renter's effective deposit together, using the ledger's decimal math.
+        // The booking trigger independently enforces this under the wallet lock.
+        const [walletEstimate] = creditsEnabled
+          ? await transaction.$queryRaw<{
+              fee: string; days: number; extraHours: number; requiredBalance: string; canRequest: boolean;
+            }[]>`
+              SELECT fee::text, days, extra_hours AS "extraHours", required::text AS "requiredBalance",
+                     manual_panel.wallet_available(${currentUser.id}::int) >= required AS "canRequest"
+                FROM manual_panel.rental_charge(${listing.price.toString()}::numeric,
+                  ${endAt}::timestamp - ${startAt}::timestamp)
+                CROSS JOIN LATERAL (SELECT fee + ${deposit?.toString() ?? "0"}::numeric AS required) funding
+               WHERE (SELECT count(*) FROM manual_panel.wallet_member
+                       WHERE active AND id IN (${currentUser.id},${listing.ownerId})) = 2`
+          : [];
+        if (creditsEnabled && !walletEstimate)
+          throw new RentalError("This rental is unavailable. Check your wallet or contact support.", 409);
         if (body.quote === true) {
-          // The booked dates estimate the eventual hourly bill. Keep the
-          // existing quote identity and documentation snapshots unchanged.
-          const [walletEstimate] = estimateCredits
-            ? await transaction.$queryRaw<{ fee: string; days: number; extraHours: number }[]>`
-                SELECT fee::text, days, extra_hours AS "extraHours"
-                  FROM manual_panel.rental_charge(${listing.price.toString()}::numeric,
-                    ${endAt}::timestamp - ${startAt}::timestamp)
-                 WHERE (SELECT count(*) FROM manual_panel.wallet_member
-                         WHERE id IN (${currentUser.id},${listing.ownerId})) = 2`
-            : [];
           const documentationReview=await issueDocumentationReview(transaction,currentUser.id,request,documentationTerms);
           return Response.json({
             ...(documentationReview?{documentationReview}:{}),
@@ -338,6 +345,11 @@ export async function POST(request: Request): Promise<Response> {
             scores?.size
               ? "The price or deposit changed. Review a new quotation before submitting."
               : "The listing price changed. Review a new quotation before submitting.",
+            409,
+          );
+        if (walletEstimate && !walletEstimate.canRequest)
+          throw new RentalError(
+            `You need ${walletEstimate.requiredBalance} available credits for the deposit and estimated rent. Check your wallet and try again.`,
             409,
           );
         const documentationBinding=await bindDocumentationRequest(transaction,currentUser.id,request,documentationTerms,body.documentation,body);
@@ -395,7 +407,7 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json(
         {
           error:
-            "Listing availability changed. Choose and confirm your station again.",
+            "Availability or your wallet balance changed. Review your booking and try again.",
           code: "STATION_UNAVAILABLE",
         },
         { status: 409 },
