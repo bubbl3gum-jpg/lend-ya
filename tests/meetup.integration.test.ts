@@ -2079,6 +2079,9 @@ test(
           assert.equal((await opage.request.get(`${base}/api/auth/me`)).status(), 200);
           assert.equal((await bpage.request.get(`${base}/api/auth/me`)).status(), 200);
           await opage.goto(`${base}/bookings/${id}`);
+          // A cold restart must restore the server's meetup status before it can unlock receipt controls.
+          await expect(opage.getByRole("region", { name: "MRT meetup verification", exact: true }))
+            .toBeVisible({ timeout: 30000 });
           await expect(
             opage.getByLabel(
               "I have physically received the returned equipment. This does not accept its condition.",
