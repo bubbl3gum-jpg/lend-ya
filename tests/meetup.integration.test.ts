@@ -2058,7 +2058,11 @@ test(
           const returnMedia=path.join(artifact,"return.y4m");
           await writeFile(path.join(artifact,"qr.png"),await QRCode.toBuffer(returnIssued.qrPayload,{width:480,margin:4}));
           encodeVideo(returnMedia);
-          const ownerLogin=await ownerContext.storageState();await opage.close();
+          const ownerLogin = await ownerContext.storageState();
+          // The borrower already moved to cameraBrowser. Release the unused
+          // Chromium process before opening the owner's return camera.
+          await browser.close();
+          browser = undefined;
           returnBrowser=await chromium.launch({executablePath:process.env.MRT_BROWSER_PATH??"/usr/bin/chromium",headless:true,args:["--use-fake-device-for-media-stream",`--use-file-for-fake-video-capture=${returnMedia}`,"--use-fake-ui-for-media-stream"]});
           const returnContext=await returnBrowser.newContext({storageState:ownerLogin,timezoneId:"Asia/Taipei",viewport:{width:390,height:844},permissions:["camera"]});
           diagnostics.observeContext(returnContext);
@@ -2170,8 +2174,6 @@ test(
           await returnBrowser.close();returnBrowser=undefined;
           await cameraBrowser.close();
           cameraBrowser = undefined;
-          await browser.close();
-          browser = undefined;
           } finally {
             // An encoder, browser, assertion, or restart failure must not leave
             // the following legacy-preview cases on the unprivileged server.
