@@ -464,7 +464,22 @@ test(
           diagnostics.observeContext(borrowerContext);
           for (const [context, actor] of [[ownerContext, owner], [borrowerContext, borrower]] as const)
             await context.addCookies([{ name: "p2p_session", value: actor.cookie.slice("p2p_session=".length), url: base }]);
+          await ownerContext.addCookies([{ name: "hustlen_appearance", value: "light", url: base }]);
           const ownerPage = await ownerContext.newPage(), borrowerPage = await borrowerContext.newPage();
+          // Review disclosure controls on the existing confirmed booking. Opening a
+          // cancellation panel must not submit the form or change the booking.
+          if (guideReview) {
+            await borrowerPage.setViewportSize({width: 390, height: 844});
+            await borrowerPage.goto(`${base}/bookings/${first.id}`, {waitUntil:"commit"});
+            const cancellation = borrowerPage.getByText("Cancellation options", {exact:true});
+            await expect(cancellation).toBeVisible({timeout:30000});
+            await cancellation.click();
+            await expect(borrowerPage.getByRole("button", { name:"Cancel booking", exact:true })).toBeVisible();
+            await cancellation.click();
+            await expect(borrowerPage.getByRole("button", { name:"Cancel booking", exact:true })).toBeHidden();
+            assert.equal((await detail(first.id)).json.booking.status, "CONFIRMED");
+            await borrowerPage.locator(".rental-actions").screenshot({path:path.join(artifact,"booking-controls.png"),style:"nextjs-portal { display:none }"});
+          }
           // Use Chromium's virtual sensor so heading is delivered to the actual
           // orientation listener after permission, even if GPS resolves first.
           const sensor = await ownerContext.newCDPSession(ownerPage);
@@ -488,13 +503,16 @@ test(
             assert.ok(when);
             await expect(borrowerPage.locator(clock)).toHaveAttribute("datetime", when);
             await borrowerPage.setViewportSize({width: 390, height: 844});
-            const guide = ownerPage.getByText("Station directions & meeting tips", {exact:true});
+            const guide = ownerPage.getByText("Maps & outdoor compass", {exact:true});
+            await expect(ownerPage.getByText(/MRT information counter/)).toBeVisible();
+            await expect(ownerPage.getByRole("link", {name:/Google Maps/})).toBeHidden();
             await guide.click();
             // Playwright retains the timestamp of its initial position across navigation.
             // Exercise weak reception and issue a fresh fix separately for each stage.
             await ownerContext.setGeolocation({...centre,accuracy:80});
             await ownerPage.getByRole("button", {name:"Start outdoor compass"}).click();
-            await expect(ownerPage.getByText(/Location is imprecise/)).toBeVisible();
+            await expect(ownerPage.getByText(/Location is imprecise.*±80 m/)).toBeVisible();
+            await expect(ownerPage.locator(".meetup-arrival details svg path[transform]")).toHaveCount(0);
             await ownerContext.setGeolocation({...point, latitude:point.latitude - 0.0045, accuracy:10});
             await expect(ownerPage.getByText(/About .* m ·/)).toBeVisible();
             await expect(ownerPage.locator(".meetup-arrival details svg path[transform]")).toBeVisible();
@@ -502,9 +520,36 @@ test(
             await ownerPage.locator(".meetup-arrival").screenshot({
               path:path.join(artifact,"compass-" + purpose + ".png"),style:"nextjs-portal { display:none }"
             });
+            await ownerContext.setGeolocation({...point, latitude:point.latitude - 0.00045, accuracy:5});
+            // The UI refresh preserves the existing 50 m bearing and continuous watch.
+            await expect(ownerPage.getByText(/About 50 m ·/)).toBeVisible();
+            await ownerContext.setGeolocation({...point, latitude:point.latitude - 0.00009, accuracy:5});
+            await expect(ownerPage.getByText(/Near the pin · Check the floor and gates/)).toBeVisible();
+            await ownerPage.locator(".meetup-arrival").screenshot({path:path.join(artifact,"near-" + purpose + ".png"),style:"nextjs-portal { display:none }"});
+            await expect(ownerPage.locator(".meetup-arrival details svg path[transform]")).toHaveCount(0);
+            await expect(ownerPage.getByText("Not checked in", {exact:false})).toHaveCount(2);
+            await ownerContext.setGeolocation({...point, latitude:point.latitude - 0.00045, accuracy:5});
+            await expect(ownerPage.getByText(/About 50 m ·/)).toBeVisible();
             await ownerPage.getByRole("button", {name:"Stop directions"}).click();
             await ownerContext.setGeolocation(centre);
-            await borrowerPage.getByText("Station directions & meeting tips", {exact:true}).click();
+            const mobileGuide = borrowerPage.getByText("Maps & outdoor compass", {exact:true});
+            await expect(borrowerPage.getByText(/MRT information counter/)).toBeVisible();
+            await borrowerPage.locator(".meetup-arrival").screenshot({path:path.join(artifact,"collapsed-" + purpose + ".png"),style:"nextjs-portal { display:none }"});
+            await mobileGuide.focus();
+            await borrowerPage.keyboard.press("Enter");
+            await expect(borrowerPage.getByRole("button", { name:"Start outdoor compass" })).toBeVisible();
+            await borrowerContext.setGeolocation({...point, accuracy:85});
+            await borrowerPage.getByRole("button", {name:"Start outdoor compass"}).click();
+            await expect(borrowerPage.getByText(/imprecise.*±85 m/)).toBeVisible();
+            await borrowerPage.locator(".meetup-arrival").screenshot({path:path.join(artifact,"accuracy-" + purpose + ".png"),style:"nextjs-portal { display:none }"});
+            await mobileGuide.click();
+            await mobileGuide.click();
+            await expect(borrowerPage.getByRole("button", {name:"Start outdoor compass"})).toBeVisible();
+            await borrowerContext.setGeolocation(centre);
+            await borrowerPage.getByText("Location issues & alternatives", {exact:true}).click();
+            await expect(borrowerPage.getByText(/GPS can be weak indoors/)).toBeVisible();
+            await borrowerPage.getByText("Location issues & alternatives", {exact:true}).click();
+            assert.equal(await borrowerPage.locator(".meetup-journey").evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
             for (const [page, device] of [[ownerPage, "desktop"], [borrowerPage, "mobile"]] as const) {
               await expect(page.getByRole("link", {name:/Google Maps/})).toBeVisible();
               await page.locator(".meetup-arrival").screenshot({ path: path.join(artifact, "guide-" + purpose + "-" + device + ".png"), style:"nextjs-portal { display:none }" });

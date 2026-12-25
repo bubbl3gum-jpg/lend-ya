@@ -3,6 +3,7 @@ import type { MeetingPoint } from "@/lib/meetup/counter";
 import type { Appointment } from "@/lib/meetup/appointment";
 import { MeetupCountdown } from "./meetup-countdown";
 import { MeetupDirections } from "./meetup-directions";
+import { useLocale } from "./i18n/locale";
 import { formatRentalTime } from "@/lib/booking-time";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -84,6 +85,7 @@ export function MeetupVerification({
     readyForEvidence?: boolean,
   ) => void;
 }) {
+  const zh = useLocale().locale === "zh-TW";
   const router = useRouter(),
     [data, setData] = useState<State | null>(null),
     [error, setError] = useState(""),
@@ -336,8 +338,10 @@ export function MeetupVerification({
     arrivalRetry.current = null;
     setFeedback(
       checkIn.outcome === "TEST_LOCATION" ? "Checked in at the simulated meeting point."
-        : checkIn.outcome === "OUTSIDE" ? "Outside the meeting area. Move closer and try again."
-        : checkIn.outcome === "INACCURATE" ? "Location accuracy is too low. Try again with a clearer signal."
+        : checkIn.outcome === "OUTSIDE" ? "Your reading didn’t fit inside the meeting area. Check the station and try again with a more precise location."
+        : checkIn.outcome === "INACCURATE" ? "Location accuracy is too low. See Location issues for ways to improve it."
+        : checkIn.reason === "DENIED" ? "Location access was denied. Allow location for your browser and this site, then try again."
+        : checkIn.reason === "TIMEOUT" ? "No location fix after 15 seconds. Wait near an entrance and try again."
         : checkIn.outcome === "UNAVAILABLE" ? "Your location was unavailable."
         : "Arrival reading saved. This is a supporting signal, not proof against spoofing.",
     );
@@ -717,7 +721,7 @@ export function MeetupVerification({
             </button>
             {!data.temporaryLocation?.active && (
               <button
-                className="text-start underline underline-offset-4 disabled:opacity-50"
+                className="action-secondary text-sm disabled:opacity-50"
                 disabled={busy}
                 onClick={() =>
                   void perform(async () => {
@@ -856,7 +860,12 @@ export function MeetupVerification({
                       ),
                   )}
                 >
-                  <summary>Reduced-assurance options</summary>
+                  <summary>{zh ? "定位問題與替代方案" : "Location issues & alternatives"}</summary>
+                  <p className="mb-3 text-sm">
+                    {zh
+                      ? "行動訊號良好，地下或室內的定位仍可能不準。請開啟精確位置，允許瀏覽器及此網站定位，並在閘門同一側靠近出入口處重試。"
+                      : "GPS can be weak indoors or underground even with full mobile bars. Enable precise location, allow your browser and this site to use it, and retry near an entrance on the same side of the gates."}
+                  </p>
                   <fieldset className="space-y-2 rounded border p-3">
                     <legend>
                       Reduced-assurance fallback · location NOT verified
@@ -1115,7 +1124,7 @@ export function MeetupVerification({
             </>
           )}
           <details className="disclosure">
-            <summary>Get help with this meetup</summary>
+            <summary>{zh ? "回報會合問題" : "Report a meetup issue"}</summary>
             <div className="space-y-2">
               <label>
                 Assistance reason

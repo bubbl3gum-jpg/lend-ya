@@ -94,7 +94,7 @@
 .meetup-arrival {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1.15rem;
+  gap: 1rem;
   padding: clamp(1rem, 2vw, 1.75rem);
   margin-bottom: 0.75rem;
   border-radius: 1rem;
@@ -112,7 +112,7 @@
 }
 .meetup-heading {
   justify-content: space-between;
-  padding-bottom: 1rem;
+  padding-bottom: 0.75rem;
   border-bottom: 1px solid var(--rule);
 }
 .meetup-heading h2 {
@@ -141,41 +141,92 @@
 }
 .meetup-actions .action-primary {
   padding-inline: 1.45rem;
+  flex: 1 1 11rem;
 }
-.meetup-journey > .disclosure {
-  border-top: 0;
-  border-bottom: 1px solid var(--rule);
-  padding-block: 0;
+.meetup-actions .action-secondary {
+  justify-content: center;
+  flex: 1 1 11rem;
+}
+.meetup-journey .disclosure,
+.rental-actions .secondary-actions > .disclosure {
+  padding: 0;
+  border: 0;
+}
+.meetup-journey > .disclosure + .disclosure {
+  margin-top: 0.6rem;
 }
 .meetup-journey > .disclosure[open] {
-  padding-bottom: 1rem;
+  padding-bottom: 0.75rem;
 }
-.meetup-journey > .disclosure > summary {
+.meetup-journey .disclosure > summary,
+.rental-actions .secondary-actions > .disclosure > summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  min-height: 3.25rem;
+  gap: 0.65rem;
+  padding: 0.8rem 1rem;
+  min-height: 3.15rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.75rem;
   color: var(--ink);
-  font-weight: 500;
+  font-weight: 600;
   font-size: 0.9375rem;
   list-style: none;
+  background: var(--sheet);
+  cursor: pointer;
 }
-.meetup-journey > .disclosure > summary::-webkit-details-marker {
+.rental-actions .secondary-actions > .disclosure > summary {
+  color: var(--danger-fg);
+}
+.meetup-arrival .disclosure > summary {
+  background: var(--wash);
+  border: 0;
+  border-top: 1px solid var(--rule);
+  border-radius: 0 0 0.85rem 0.85rem;
+  color: var(--accent);
+}
+.meetup-arrival .disclosure[open] > summary {
+  border-radius: 0;
+}
+.meetup-arrival summary > svg {
+  flex: none;
+}
+.rental-actions .disclosure > summary::-webkit-details-marker {
   display: none;
 }
-.meetup-journey > .disclosure > summary::after {
+:is(.meetup-journey, .rental-actions .secondary-actions) .disclosure > summary::after {
   content: "";
   flex: none;
-  width: 0.5rem;
-  height: 0.5rem;
-  margin-inline-end: 0.35rem;
+  margin-inline: auto 0.2rem;
+  width: 0.56rem;
+  height: 0.56rem;
   border: solid currentColor;
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(45deg);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-0.1rem) rotate(45deg);
 }
-.meetup-journey > .disclosure[open] > summary::after {
-  transform: rotate(225deg);
+:is(.meetup-journey, .rental-actions .secondary-actions) .disclosure[open] > summary::after {
+  transform: translateY(0.1rem) rotate(225deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rental-actions .disclosure > summary::after {
+    transition: transform 180ms ease;
+  }
+}
+@media (hover: hover) {
+  :is(.meetup-journey, .rental-actions .secondary-actions) .disclosure > summary:hover {
+    background: color-mix(in srgb, var(--accent) 12%, var(--sheet));
+    border-color: var(--accent);
+  }
+}
+.meetup-journey .disclosure :is(fieldset, select, textarea, button) {
+  max-width: 100%;
+  min-width: 0;
+}
+.meetup-journey .disclosure select {
+  margin-inline-start: 0;
+}
+.meetup-journey .disclosure label:has(select) {
+  display: grid;
+  gap: 0.4rem;
 }
 .meetup-journey > :is([role], button, p) {
   margin-top: 1rem;
