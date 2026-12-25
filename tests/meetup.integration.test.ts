@@ -521,17 +521,13 @@ test(
               path:path.join(artifact,"compass-" + purpose + ".png"),style:"nextjs-portal { display:none }"
             });
             await ownerContext.setGeolocation({...point, latitude:point.latitude - 0.00045, accuracy:5});
-            // The UI refresh preserves the existing 50 m bearing and continuous watch.
-            await expect(ownerPage.getByText(/About 50 m ·/)).toBeVisible();
-            await ownerContext.setGeolocation({...point, latitude:point.latitude - 0.00009, accuracy:5});
-            await expect(ownerPage.getByText(/Near the pin · Check the floor and gates/)).toBeVisible();
+            await expect(ownerPage.getByText(/Near the station · Compass stopped/)).toBeVisible();
             await ownerPage.locator(".meetup-arrival").screenshot({path:path.join(artifact,"near-" + purpose + ".png"),style:"nextjs-portal { display:none }"});
             await expect(ownerPage.locator(".meetup-arrival details svg path[transform]")).toHaveCount(0);
             await expect(ownerPage.getByText("Not checked in", {exact:false})).toHaveCount(2);
-            await ownerContext.setGeolocation({...point, latitude:point.latitude - 0.00045, accuracy:5});
-            await expect(ownerPage.getByText(/About 50 m ·/)).toBeVisible();
-            await ownerPage.getByRole("button", {name:"Stop directions"}).click();
             await ownerContext.setGeolocation(centre);
+            await ownerPage.getByRole("button", {name:"Start outdoor compass"}).click();
+            await ownerPage.getByRole("button", {name:"Stop directions"}).click();
             const mobileGuide = borrowerPage.getByText("Maps & outdoor compass", {exact:true});
             await expect(borrowerPage.getByText(/MRT information counter/)).toBeVisible();
             await borrowerPage.locator(".meetup-arrival").screenshot({path:path.join(artifact,"collapsed-" + purpose + ".png"),style:"nextjs-portal { display:none }"});
@@ -546,9 +542,26 @@ test(
             await mobileGuide.click();
             await expect(borrowerPage.getByRole("button", {name:"Start outdoor compass"})).toBeVisible();
             await borrowerContext.setGeolocation(centre);
-            await borrowerPage.getByText("Location issues & alternatives", {exact:true}).click();
-            await expect(borrowerPage.getByText(/GPS can be weak indoors/)).toBeVisible();
-            await borrowerPage.getByText("Location issues & alternatives", {exact:true}).click();
+            const locations = borrowerPage.locator("details.meetup-help").filter({has: borrowerPage.getByText("Location issues & alternatives", {exact: true})});
+            await locations.locator("summary").click();
+            await expect(locations.getByRole("group", {name: "Continue without GPS verification"})).toBeVisible();
+            await expect(locations.getByText(/before either check-in expires/)).toBeVisible();
+            await expect(locations.getByText(/Outside the meeting area/)).toBeVisible();
+            await expect(locations.getByText(/scan the QR code and confirm physical receipt/)).toBeVisible();
+            await expect(locations.getByRole("button", {name: "Confirm my agreement"})).toBeDisabled();
+            await expect(locations.getByRole("checkbox")).not.toBeChecked();
+            await expect(locations.getByText("Pending", {exact: true})).toHaveCount(2);
+            await locations.screenshot({path:path.join(artifact, "location-help-" + purpose + ".png"), style:"nextjs-portal { display:none }"});
+            await locations.locator("summary").click();
+            const report = borrowerPage.locator("details.meetup-help").filter({has: borrowerPage.getByText("Report a meetup issue", {exact: true})});
+            await report.locator("summary").click();
+            await expect(report.getByRole("combobox")).toHaveValue("LOCATION_PROBLEM");
+            await expect(report.getByRole("button", {name: "Send report"})).toBeVisible();
+            await expect(report.getByRole("link", {name: "Customer service"})).toHaveAttribute("href", "/customer-service");
+            await expect(report.getByText(/no-show penalty/)).toBeVisible();
+            await expect(borrowerPage.locator(".meetup-journey")).not.toContainText(/MVP|reduced.assurance|fallback/i);
+            await report.screenshot({path:path.join(artifact, "report-help-" + purpose + ".png"), style:"nextjs-portal { display:none }"});
+            await report.locator("summary").click();
             assert.equal(await borrowerPage.locator(".meetup-journey").evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
             for (const [page, device] of [[ownerPage, "desktop"], [borrowerPage, "mobile"]] as const) {
               await expect(page.getByRole("link", {name:/Google Maps/})).toBeVisible();
@@ -1993,18 +2006,18 @@ test(
             .click();
           for (const page of [opage, bpage]) {
             await page
-              .getByLabel("Fallback reason", { exact: true })
+              .getByRole("textbox", { name: /What went wrong with GPS/ })
               .fill(
                 "Underground GPS unavailable; reduced assurance acknowledged",
               );
             await page
               .getByLabel(
-                "I acknowledge that location is not verified and want to proceed at reduced assurance.",
+                "I agree to continue even though GPS couldn’t verify both locations.",
               )
               .check();
             await page
               .getByRole("button", {
-                name: "Record my reduced-assurance acknowledgement",
+                name: "Confirm my agreement",
                 exact: true,
               })
               .click();
@@ -2057,7 +2070,7 @@ test(
           try{await expect(opage.getByText(/Verified booking/)).toBeVisible({timeout:20000});}finally{await saveReturn();}
           assert.equal((await db.query(`SELECT count(*)::int n FROM "MeetupEvent" WHERE "challengeId"=$1 AND kind='CHALLENGE_VERIFIED'`,[returnIssued.challengeId])).rows[0].n,1);
           assert.equal((await detail(id)).json.booking.status,"RETURN_PENDING","Camera verification alone cannot record physical return");
-          await expect(opage.getByText(/REDUCED_LOCATION_UNVERIFIED — location is not verified/)).toBeVisible();
+          await expect(opage.getByText(/You both agreed to continue without GPS verification/)).toBeVisible();
           // Disconnect the dev-server HMR clients before restart; retain real authenticated browser contexts.
           await opage.goto("about:blank");
           await bpage.goto("about:blank");

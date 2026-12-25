@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { stationCoordinates, locationSettings, evaluateLocation } from "../lib/meetup/location";
 import { checkedDetails } from "../lib/meetup/counter";
 import { appointmentFor, countdownParts } from "../lib/meetup/appointment";
 import { compassHeading, directionToStation, mapLinks } from "../lib/meetup/guidance";
@@ -47,19 +48,52 @@ test("directions are advisory and use only accurate fresh horizontal samples", (
       { latitude, longitude },
       { coords: { ...origin, accuracy }, timestamp: 100000 - age },
       100000,
+      200,
     );
-  const north = to(25.001, 121),
-    east = to(25, 121.001);
-  assert.ok(north.kind === "direction" && north.angle === 0 && north.metres === 110);
+  const north = to(25.003, 121),
+    east = to(25, 121.003);
+  assert.ok(north.kind === "direction" && north.angle === 0 && north.metres === 330);
   assert.ok(east.kind === "direction" && Math.abs(east.angle - 90) < 0.001);
   assert.equal(to(25, 121).kind, "near");
   assert.equal(to(25.0005, 121, 0, 40).kind, "near");
+  assert.equal(to(25.00045, 121, 0, 5).kind, "near", "50 m away is already inside the station area");
+  assert.equal(to(25.001, 121).kind, "near");
+  assert.equal(to(25.002, 121, 0, 30).kind, "near", "uncertainty overlaps the station area");
+  assert.equal(to(25.002, 121, 0, 5).kind, "direction");
+  assert.equal(to(25.01, 121, 29999, 50).kind, "direction");
+  assert.deepEqual(to(25.01, 121, 30000), { kind: "weak", reason: "stale" });
+  assert.deepEqual(to(25.01, 121, 0, 79.5), { kind: "weak", reason: "accuracy", metres: 80 });
+  assert.deepEqual(to(25.01, 121, 0, NaN), { kind: "weak", reason: "unavailable" });
   for (const bad of [to(26, 121, 30001), to(26, 121, -5001), to(26, 121, 0, 51), to(26, 121, 0, NaN)])
     assert.equal(bad.kind, "weak");
   const { google, apple } = mapLinks(origin);
   assert.equal(new URL(google).searchParams.get("destination"), "25,121");
   assert.equal(new URL(apple).searchParams.get("daddr"), "25,121");
   assert.doesNotMatch(google + apple, /origin|saddr|booking|userId/);
+});
+
+test("switch from outdoor guidance to signs across the station catalogue without implying check-in", () => {
+  const now = 1_000_000;
+  let tested = 0;
+  for (const { id, latitude, longitude } of stationCoordinates) {
+    if (latitude == null || longitude == null) continue;
+    const { radiusMeters } = locationSettings(id);
+    const pin = { latitude, longitude };
+    const reading = (southMetres: number, accuracy = 10) => ({
+      coords: { latitude: latitude - southMetres / 111195, longitude, accuracy },
+      timestamp: now,
+    });
+    const guide = (sample: ReturnType<typeof reading>) => directionToStation(pin, sample, now, radiusMeters);
+    assert.equal(guide(reading(50)).kind, "near", id);
+    assert.equal(guide(reading(50, 85)).kind, "weak", id);
+    const edge = reading(radiusMeters + 5);
+    assert.equal(guide(edge).kind, "near", id);
+    assert.equal(evaluateLocation(id, { ...edge.coords, timestamp: now }, now).outcome, "OUTSIDE", id);
+    const far = guide(reading(radiusMeters + 100));
+    assert.ok(far.kind === "direction" && far.angle === 0, id);
+    tested++;
+  }
+  assert.equal(tested, 109);
 });
 
 test("private review sources, paid areas, arbitrary images and impossible coordinates never become directions", () => {

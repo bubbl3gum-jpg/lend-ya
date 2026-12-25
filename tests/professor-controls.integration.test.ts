@@ -433,4 +433,50 @@ test("Rental review blocks a short wallet and rechecks it without reserving a de
   await renter.waitForURL(/\/bookings\/\d+$/);
   await expect(renter.getByRole("region", { name: "Rental billing" })).toContainText("Held since request");
   assert.deepEqual(await holds(), [{ amount: "-200.00" }]);
+  const bookingPath = new URL(renter.url()).pathname;
+  await admin.close();
+
+  // Both dashboard views must preserve the actual reservation when a request
+  // is still pending. Only 30 credits remain, so a second hold would fail.
+  const owner = await browser.newPage({ baseURL: base, viewport: { width: 1366, height: 900 } });
+  const login = await owner.request.post("/api/auth/login", { data: {
+    email: workspace.email("OWNER"), password: workspace.keys.passwords.OWNER,
+  } });
+  assert.equal(login.status(), 200);
+  for (const [page, anchor, theme] of [[renter, "borrowings", "dark"], [owner, "lending", "light"]] as const) {
+    await page.context().addCookies([{ name: "hustlen_appearance", value: theme, url: base }]);
+    await page.goto("/dashboard#" + anchor);
+    const row = page.getByRole("article", { name: /: PENDING$/ });
+    await expect(row.getByRole("link", { name: "Three-Person Camping Tent" })).toHaveAttribute("href", bookingPath);
+    await expect(row.getByText("Deposit held", { exact: true })).toBeVisible();
+    await expect(row.getByRole("region", { name: "Rental billing" })).toContainText("Held since request");
+    for (const id of ["borrowings", "lending", "listings", "history"]) {
+      await expect(page.locator("#" + id)).toHaveCount(1);
+    }
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    if (process.env.WALLET_SCREENSHOTS === "1") {
+      await page.screenshot({ path: path.join(workspace.dir, anchor + ".png"), fullPage: true,
+        animations: "disabled", style: "nextjs-portal { display: none }" });
+    }
+  }
+  const listings = owner.locator("#listings");
+  await listings.getByText("Manage", { exact: true }).click();
+  await expect(listings.getByRole("link", { name: "Edit listing" })).toHaveAttribute("href", "/listings/" + listing + "/edit");
+  await listings.getByRole("button", { name: "Delete listing" }).click();
+  const dialog = owner.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  let message = "";
+  owner.once("dialog", async prompt => {
+    message = prompt.message();
+    await prompt.accept();
+  });
+  const [response] = await Promise.all([
+    owner.waitForResponse(r => r.url() === base + "/api" + bookingPath && r.request().method() === "PATCH"),
+    owner.getByRole("button", { name: "Accept request" }).click(),
+  ]);
+  assert.equal(response.status(), 200);
+  assert.match(message, /200\.00 credits is already held/);
+  await expect(owner.getByRole("article", { name: /: CONFIRMED$/ })).toBeVisible();
+  assert.deepEqual(await holds(), [{ amount: "-200.00" }]);
 });

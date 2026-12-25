@@ -45,7 +45,7 @@ export function TrustProfile({
           <p className="mt-2 text-sm">
             {profile.calculatedScore
               ? "This score reflects rental activity."
-              : "These records reflect confirmed rentals. A weighted trust score is not calculated in this MVP."}
+              : "These records show confirmed rentals. A weighted score is unavailable."}
           </p>
         </section>
       </div>

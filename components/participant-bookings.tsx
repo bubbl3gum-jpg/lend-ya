@@ -2,8 +2,8 @@ import type { BookingStatus } from "@prisma/client";
 import Link from "next/link";
 import { BookingActions } from "@/components/booking-actions";
 import { bookingGroups } from "@/lib/booking-navigation";
-import { formatRentalTime } from "@/lib/booking-time";
-import type { RentalBilling } from "@/lib/wallet/types";
+import { formatRentalPeriod, formatRentalTime } from "@/lib/booking-time";
+import { formatCredits, type RentalBilling } from "@/lib/wallet/types";
 import { RentalCharges } from "./rental-charges";
 import type { MemberHandoff } from "@/lib/trust/policy";
 import { appointmentFor } from "@/lib/meetup/appointment";
@@ -30,73 +30,128 @@ function UpcomingMeetup({ booking }: { booking: Booking }) {
   return appointment && <MeetupCountdown compact appointment={appointment} asOf={booking.asOf} />;
 }
 
-/** Server-rendered participant history; the parent query remains authorization-scoped. */
-export function ParticipantBookings({ bookings, currentUserId, role, zh }: {
-  zh: boolean;
-  bookings: Booking[]; currentUserId: number; role: "borrower" | "owner";
-}) {
-  const owned = bookings.filter(b => (role === "owner" ? b.ownerId : b.renterId) === currentUserId);
+const statusLabels: Record<BookingStatus, string> = {
+  PENDING: "Requested",
+  CONFIRMED: "Confirmed",
+  HANDOFF_PENDING: "Awaiting pickup",
+  IN_USE: "In use",
+  RETURN_PENDING: "Return in progress",
+  INSPECTION: "Inspection",
+  DISPUTED: "In dispute",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
+  ADMIN_CLOSED: "Closed by admin",
+};
+
+function RentalPeriod({ startAt, endAt }: Pick<Booking, "startAt" | "endAt">) {
+  const range = formatRentalPeriod(startAt, endAt);
+  const zone = " (Asia/Taipei, UTC+08:00)";
+  // The section labels Taipei time once. Preserve explicit offsets on historical rentals.
+  if (!range.endsWith(zone) || range.includes("→")) {
+    return <p className="rental-period">{formatRentalTime(startAt)} → {formatRentalTime(endAt)}</p>;
+  }
   return (
-    <section id={role === "borrower" ? "borrowings" : "lending"} aria-labelledby={`${role}-bookings`} className="rounded-3xl border border-line bg-surface p-6 shadow-sm min-w-0">
-      <h2 id={`${role}-bookings`} className="text-xl font-semibold text-ink">
-        {role === "owner" ? "Bookings as owner" : "My borrowings"}
-      </h2>
-      {(["active", "history"] as const).map(group => {
-        const rows = owned.filter(b => bookingGroups[b.status] === group);
+    <p className="rental-period">
+      {range.slice(0, -zone.length)}<span className="sr-only">{zone}</span>
+    </p>
+  );
+}
+
+function Charges({ bill, owner }: { bill: RentalBilling; owner: boolean }) {
+  const fee = bill.state === "CANCELLED" ? "No charge" :
+    `${bill.billed ? "Fee" : "Est. fee"} · ${formatCredits(bill.fee)} credits`;
+  return (
+    <details className="rental-fees" open={bill.state === "REQUESTED" || bill.state === "REVIEW"}>
+      <summary>
+        <span>{fee}</span>
+        {bill.held && <span>Deposit held</span>}
+        {bill.state === "PENDING_APPROVAL" && <span>Awaiting approval</span>}
+        <span className="fee-link">Details</span>
+      </summary>
+      <RentalCharges bill={bill} owner={owner} />
+    </details>
+  );
+}
+
+/** Server-rendered participant history; the parent query remains authorization-scoped. */
+export function ParticipantBookings({ bookings, currentUserId, role, group, zh }: {
+  zh: boolean;
+  bookings: Booking[];
+  currentUserId: number;
+  role: "borrower" | "owner";
+  group: "active" | "history";
+}) {
+  const owner = role === "owner";
+  const active = group === "active";
+  const rows = bookings.filter(b =>
+    (owner ? b.ownerId : b.renterId) === currentUserId && bookingGroups[b.status] === group
+  );
+  const id = `${role}-${group}`;
+  return (
+    <section className="rental-group" id={id} aria-labelledby={`${id}-heading`}>
+      <div className="rental-subhead" id={active ? (owner ? "lending" : "borrowings") : undefined}>
+        <h3 id={`${id}-heading`}>
+          {owner ? "Lending" : active ? "My borrowings" : "Borrowing"}
+        </h3>
+        {rows.length > 0 && <span className="rental-count">{rows.length}</span>}
+        {rows.length === 0 && (
+          <p className="rental-empty">{active ? "No active rentals." : "No rental history yet."}</p>
+        )}
+      </div>
+      {rows.map(booking => {
+        const pendingOwner = owner && booking.status === "PENDING";
         return (
-          <section key={group} id={`${role}-${group}`} aria-labelledby={`${role}-${group}-heading`} className="mt-6 border-t border-line pt-4">
-            <h3 id={`${role}-${group}-heading`} className="font-semibold">
-              {group === "active" ? "Active rentals" : "Rental history"} ({rows.length})
-            </h3>
-            <p className="mt-1 text-sm text-muted">
-              {group === "active" ? "Pending requests, upcoming bookings, custody, returns, and disputes." : "Completed, cancelled, and administrator-closed rentals."}
-            </p>
-            {rows.length === 0 ? (
-              <p className="mt-3 text-sm text-muted">{group === "active" ? "No active rentals." : "No rental history yet."}</p>
+          <article key={booking.id} aria-label={`Booking #${booking.id}: ${booking.status}`} className="rental-row">
+            <div className="rental-row-heading">
+              <Link href={`/bookings/${booking.id}`} className="rental-title">
+                {booking.listing.title}
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M6 3l5 5-5 5" stroke="currentColor" strokeWidth="1.6" fill="none" />
+                </svg>
+              </Link>
+              <span className="rental-state" data-status={booking.status}>{statusLabels[booking.status]}</span>
+            </div>
+            <div className="rental-meta">
+              <span>
+                #{booking.id}
+                {owner && <> · Borrower {pendingOwner
+                  ? <Link className="text-brand underline" href={`/profile/${booking.renterId}`}>{booking.renter.name}</Link>
+                  : booking.renter.name}</>}
+              </span>
+              <RentalPeriod startAt={booking.startAt} endAt={booking.endAt} />
+            </div>
+            {active && <UpcomingMeetup booking={booking} />}
+            {booking.point && <MeetingPointCard point={booking.point} zh={zh} routes={booking.status === "PENDING"} />}
+            {booking.attendance?.map(handoff => (
+              <div key={handoff.stage}><HandoffBadge {...handoff} /></div>
+            ))}
+            {booking.billing ? (
+              <Charges bill={booking.billing} owner={owner} />
             ) : (
-              <div className="mt-3 space-y-3">
-                {rows.map(booking => (
-                  <article key={booking.id} aria-label={`Booking #${booking.id}: ${booking.status}`} className="rounded-2xl border border-line p-3 break-words">
-                    <Link href={`/bookings/${booking.id}`} className="font-medium text-ink underline">
-                      {booking.listing.title} · {booking.status}
-                    </Link>
-                    <p className="mt-1 text-sm text-muted">
-                      {role === "owner" && booking.status === "PENDING" ? (
-                        <>Owner · Borrower: <Link className="text-brand underline" href={`/profile/${booking.renterId}`}>{booking.renter.name}</Link></>
-                      ) : role === "owner" ? `Owner · Borrower: ${booking.renter.name}` : "Borrower"} · Booking #{booking.id}
-                    </p>
-                    <p className="text-sm text-muted">{formatRentalTime(booking.startAt)} → {formatRentalTime(booking.endAt)}</p>
-                    {group === "active" && <UpcomingMeetup booking={booking} />}
-                    {booking.point && <MeetingPointCard point={booking.point} zh={zh} routes={booking.status==="PENDING"}/>}
-                    {booking.attendance?.map(handoff => (
-                      <div key={handoff.stage}>
-                        <HandoffBadge {...handoff} />
-                      </div>
-                    ))}
-                    {booking.billing ? (
-                      <RentalCharges bill={booking.billing} owner={role === "owner"} />
-                    ) : (
-                      <p className="text-sm font-medium text-ink">
-                        {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(booking.totalPrice.toString()))}
-                      </p>
-                    )}
-                    {role === "owner" && booking.status === "PENDING" && !booking.documentationContextId ? (
-                      <div className="mt-3">
-                        <BookingActions physicalStage={booking.status} bookingId={booking.id} currentUserId={currentUserId} ownerId={booking.ownerId} renterId={booking.renterId} status={booking.status}
-                          acceptanceDeposit={booking.billing?.state === "REQUESTED"
-                            ? { amount: booking.billing.deposit, held: booking.billing.held }
-                            : undefined}
-                          meetupRequired={!!booking.meetup} automaticMeetup={!!booking.meetup?.events.length} />
-                      </div>
-                    ) : null}
-                    {role === "owner" && booking.status === "PENDING" && booking.documentationContextId ? (
-                      <p className="mt-2 text-sm text-muted">Review the acknowledged item documentation in booking details before responding.</p>
-                    ) : null}
-                  </article>
-                ))}
-              </div>
+              <p className="mt-2 text-sm font-medium">
+                {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(booking.totalPrice.toString()))}
+              </p>
             )}
-          </section>
+            {pendingOwner && (booking.documentationContextId ? (
+              <p className="mt-2 text-sm text-muted">Review the acknowledged item documentation in booking details before responding.</p>
+            ) : (
+              <div className="mt-3">
+                <BookingActions
+                  physicalStage={booking.status}
+                  bookingId={booking.id}
+                  currentUserId={currentUserId}
+                  ownerId={booking.ownerId}
+                  renterId={booking.renterId}
+                  status={booking.status}
+                  acceptanceDeposit={booking.billing?.state === "REQUESTED"
+                    ? { amount: booking.billing.deposit, held: booking.billing.held }
+                    : undefined}
+                  meetupRequired={!!booking.meetup}
+                  automaticMeetup={!!booking.meetup?.events.length}
+                />
+              </div>
+            ))}
+          </article>
         );
       })}
     </section>

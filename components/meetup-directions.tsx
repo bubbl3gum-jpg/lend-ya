@@ -5,13 +5,12 @@ import { useLocale } from "./i18n/locale";
 import type { MeetingPoint } from "@/lib/meetup/counter";
 import { MeetingPointCard } from "./meeting-point";
 import { network } from "@/lib/mrt/network";
-import { compassHeading, directionToStation, mapLinks, normalize, type Pin } from "@/lib/meetup/guidance";
+import { compassAccuracyLimit, compassHeading, compassMaxAge, directionToStation, mapLinks, normalize, type Pin } from "@/lib/meetup/guidance";
 import styles from "./meetup-guide.module.css";
 
-type Reading = Exclude<ReturnType<typeof directionToStation>, { kind: "weak" }>
+type Reading = ReturnType<typeof directionToStation>
   | { kind: "waiting" | "unavailable" | "denied" | "off" }
-  | { kind: "weak"; reason: "timeout" | "stale" | "unavailable" }
-  | { kind: "weak"; reason: "accuracy"; metres: number };
+  | { kind: "weak"; reason: "timeout" };
 
 function locationHint(reading: Reading, zh: boolean) {
   if (reading.kind === "waiting") return zh ? "正在取得位置…" : "Finding your position…";
@@ -25,8 +24,8 @@ function locationHint(reading: Reading, zh: boolean) {
   switch (reading.reason) {
     case "accuracy":
       return zh
-        ? `定位誤差約 ${reading.metres} 公尺，指南針需要 50 公尺以內。請開啟精確位置，或依站內標示前往。`
-        : `Location is imprecise. Your phone estimates ±${reading.metres} m. The compass needs ±50 m or better. Enable precise location or follow station signs.`;
+        ? `定位誤差約 ${reading.metres} 公尺，指南針需要 ${compassAccuracyLimit} 公尺以內。請開啟精確位置，或依站內標示前往。`
+        : `Location is imprecise. Your phone estimates ±${reading.metres} m. The compass needs ±${compassAccuracyLimit} m or better. Enable precise location or follow station signs.`;
     case "stale":
       return zh ? "定位時間已過期，正在等候新位置。" : "The last reading is out of date. Waiting for a fresh location.";
     case "timeout":
@@ -36,7 +35,7 @@ function locationHint(reading: Reading, zh: boolean) {
   }
 }
 
-function StationCompass({ pin, counter }: { pin: Pin; counter: boolean }) {
+function StationCompass({ pin, counter, radius }: { pin: Pin; counter: boolean; radius: number }) {
   const zh = useLocale().locale === "zh-TW";
   const [reading, setReading] = useState<Reading>({ kind: "off" });
   const [heading, setHeading] = useState<number | null>(null);
@@ -98,20 +97,20 @@ function StationCompass({ pin, counter }: { pin: Pin; counter: boolean }) {
         (position) => {
           if (closed) return;
           const now = Date.now();
-          const result = directionToStation(pin, position, now);
-          // Only add display context to an existing weak reading.
-          if (result.kind === "weak") {
-            const accuracy = position.coords.accuracy;
-            setReading(Number.isFinite(accuracy) && accuracy > 50
-              ? { kind: "weak", reason: "accuracy", metres: Math.ceil(accuracy) }
-              : { kind: "weak", reason: "unavailable" });
-          } else {
-            setReading(result);
-          }
+          const result = directionToStation(pin, position, now, radius);
+          setReading(result);
           clearTimeout(stale);
+          // At the station, stop collecting sensor data. A drifting fix must
+          // never send someone back outside while they look for the gates.
+          if (result.kind === "near") {
+            stop();
+            setHeading(null);
+            return;
+          }
+          if (result.kind === "weak" && result.reason !== "accuracy") return;
           stale = window.setTimeout(
             () => setReading({ kind: "weak", reason: "stale" }),
-            Math.max(0, position.timestamp + 30_000 - now),
+            Math.max(0, position.timestamp + compassMaxAge - now),
           );
         },
         (error) => {
@@ -145,7 +144,7 @@ function StationCompass({ pin, counter }: { pin: Pin; counter: boolean }) {
     } else listen();
   }
 
-  const running = reading.kind !== "off" && reading.kind !== "unavailable" && reading.kind !== "denied";
+  const running = reading.kind === "direction" || reading.kind === "weak" || reading.kind === "waiting";
   const hint = locationHint(reading, zh);
   const links = mapLinks(pin);
   const compass = zh
@@ -185,7 +184,7 @@ function StationCompass({ pin, counter }: { pin: Pin; counter: boolean }) {
       {hint && <p className={styles.hint} role="status">{hint}</p>}
       {reading.kind === "near" && (
         <div className={styles.near} role="status">
-          <strong>{zh ? "已接近定位點，請確認樓層與閘門" : "Near the pin · Check the floor and gates"}</strong>
+          <strong>{zh ? "已接近車站，指南針已停止" : "Near the station · Compass stopped"}</strong>
           <p>{zh
             ? "請依詢問處標示找約好的閘門。抵達後請另外報到。"
             : "Follow the 詢問處 signs to the agreed gates. Tap “I've Arrived” separately."}</p>
@@ -258,11 +257,13 @@ export function MeetupDirections({
     (station?.latitude != null && station.longitude != null
       ? { latitude: station.latitude, longitude: station.longitude }
       : null);
-  const agreed = point && !point.superseded;
+  const agreed = point?.active && !point.superseded;
   return (
     <div className={styles.guide} lang={locale}>
-      {point && (!open || point.superseded) && <MeetingPointCard point={point} zh={zh} />}
-      {!agreed && <CounterExample zh={zh} />}
+      {point && !agreed && <MeetingPointCard point={point} zh={zh} />}
+      {agreed && point
+        ? <MeetingPointCard point={point} zh={zh} routes={open} />
+        : <CounterExample zh={zh} />}
       <details className="disclosure" onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary>
           <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round">
@@ -272,19 +273,17 @@ export function MeetupDirections({
         </summary>
         {open && (
           <div className={styles.body}>
-            {point && agreed ? (
-              <MeetingPointCard point={point} zh={zh} routes />
-            ) : (
+            {!agreed && (
               <p>{zh
                 ? "出閘前請先在聊天室確認樓層及出口。步行抵達請使用約好的入口。雙方在閘門外的非付費區會合。"
                 : "Agree on the floor and exit in chat before tapping out. Meet on the unpaid side of those gates."}</p>
             )}
             {pin ? (
-              <StationCompass key={pin.latitude + "/" + pin.longitude} pin={pin} counter={!!verified} />
+              <StationCompass key={pin.latitude + "/" + pin.longitude + "/" + radius} pin={pin} counter={!!verified} radius={radius} />
             ) : (
               <p>{zh ? "此站缺少經確認的座標，請依站內標示並聯絡對方。" : "No verified station pin. Follow the signs and contact the other person."}</p>
             )}
-            {station?.latitude != null && (
+            {station?.latitude != null && station.longitude != null && (
               <p className={styles.checkIn}>
                 {zh
                   ? `報到另行驗證。定位誤差範圍須在車站定位點周圍 ${radius} 公尺內。`

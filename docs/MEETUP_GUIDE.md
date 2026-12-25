@@ -1,6 +1,6 @@
 # MRT meetup guide and countdown
 
-Review branch `feature/stephen/meetup-guide-countdown`. No hosted setup, shared grants or registered migrations.
+Wayfinding review branch `feature/stephen/meetup-wayfinding`. No new hosted setup, shared grants or registered migrations.
 
 ## One-tab review
 
@@ -31,7 +31,7 @@ The catalogue in `data/mrt/official-network.json` cites Taipei Open Data, Metro 
 
 Start with Tamsui R28, Hongshulin R27, Zhuwei R26, Beitou R22 and Taipei Main R10/BL12. Use one sheet row per counter. Check both approaches in person, especially where different exits or lines lead to disconnected concourses. Record relevant signs visible **before** leaving the paid area and a route from the street that requires no tap-in. Record any inaccessible or temporary route as unavailable. Keep the walkthrough clear of gates, queues and emergency routes. Photograph the signage only with permission. Exclude faces and personal details, strip metadata and verify usage rights. Store an approved WebP in `public/mrt-counters/<sha256>.webp` before a review build. The Admin field references that reviewed asset by its content digest. No remote images, uploads or unverified counter locations are bundled.
 
-The compass uses [Turf bearing](https://github.com/Turfjs/turf/tree/master/packages/turf-bearing) and the existing spherical distance calculation. Fresh fixes with accuracy at most 50 m and age at most 30 seconds support approximate outdoor guidance. Near the target or within twice the reported error, follow signs. Without an absolute heading the guide shows a cardinal direction. Heading expires after five seconds. The watch stops on close, page hide, denial, unmount or ten minutes. It does not share live location with the other member. Indoors or across floors, use the agreed written landmark. The original geofence and physical QR process remain independent.
+The compass uses [Turf bearing](https://github.com/Turfjs/turf/tree/master/packages/turf-bearing) and the existing spherical distance calculation. Fresh fixes with accuracy at most 50 m and age under 30 seconds support approximate outdoor guidance. The compass stops as soon as the reported accuracy circle touches the area around its target (configured station radius, with a 75 m minimum for guidance). Follow the gate signs from there. Stopping removes both sensors and prevents later drift from restarting the arrow. A low-accuracy fix, stale timestamp, timeout and permission denial have distinct messages. Signal bars measure cellular reception. Indoor satellite reception and permission for precise location can differ. The counter drawing is a generic sign example. It does not certify a floor, exit or counter. Without an absolute heading the guide shows a cardinal direction. Heading expires after five seconds. The watch stops on close, page hide, denial, unmount or ten minutes. It does not share live location with the other member. Indoors or across floors, use the agreed written landmark. The original geofence and physical QR process remain independent.
 
 ## Data and rollback
 

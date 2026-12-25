@@ -2,6 +2,7 @@ import { professorStep } from "@/lib/identity/professor-onboarding";
 import { ProfessorOnboarding } from "@/components/professor-onboarding";
 import { bookingGroups } from "@/lib/booking-navigation";
 import { formatRentalTime } from "@/lib/booking-time";
+import { CardPhoto } from "@/components/marketplace/card-photo";
 import { ListingManagement } from "@/components/listing-management";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -15,6 +16,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ParticipantBookings } from "@/components/participant-bookings";
 import { SiteHeader } from "@/components/site-header";
+import "./rentals.css";
 
 function formatPrice(value: string | number | { toString(): string }) {
   return new Intl.NumberFormat("en-US", {
@@ -40,6 +42,12 @@ export default async function DashboardPage() {
       status: true,
       adminRestricted: true,
       price: true,
+      media: {
+        where: { kind: "PHOTO" },
+        orderBy: { createdAt: "asc" },
+        take: 1,
+        select: { url: true },
+      },
     },
   });
 
@@ -98,119 +106,138 @@ export default async function DashboardPage() {
   }));
   const recentActive = bookings.find((booking) => bookingGroups[booking.status] === "active");
   const roles = recentActive?.ownerId === currentUser.id ? (["owner", "borrower"] as const) : (["borrower", "owner"] as const);
+  const pendingReports = reports.filter(report => report.status === "OPEN").length;
+  const rentalGroups = (group: "active" | "history") => roles.map(role => (
+    <ParticipantBookings
+      key={role}
+      group={group}
+      zh={locale === "zh-TW"}
+      bookings={participantBookings}
+      currentUserId={currentUser.id}
+      role={role}
+    />
+  ));
+
   return (
     <main className="min-h-screen bg-canvas text-ink">
       <SiteHeader />
-      <div className="frame rental-dashboard">
-        {reports.length ? (
-          <section className="mb-6 rounded-xl border bg-surface p-5">
-            <h2 className="font-semibold">Listing reports · latest 50</h2>
-            <ul className="mt-3 space-y-2 text-sm">
-              {reports.map((report) => (
-                <li key={report.id}>
-                  #{report.id} · {report.listing.title} · {report.reason} ·{" "}
-                  {report.status === "OPEN"
-                    ? "Pending administrator review"
-                    : report.status === "REVIEWED"
-                      ? "Resolved · upheld"
-                      : "Resolved · dismissed"}{" "}
-                  · {formatRentalTime(report.resolvedAt ?? report.createdAt)}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-sm font-medium uppercase tracking-[0.2em] text-brand">
-              Dashboard
-            </p>
-            <h1 className="page-title mt-2">
-              Welcome, {currentUser.name}
-            </h1>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            {showWallet && (
-              <Link
-                href="/account/wallet"
-                prefetch={false}
-                className="action-secondary min-h-11 font-medium"
-              >
-                <LocaleProvider initialLocale={await readLocale()}>
-                  <T id="wallet.title" />
-                </LocaleProvider>
-              </Link>
-            )}
-            <Link
-              href="/listings/new"
-              className="rounded-xl bg-action px-4 py-3 text-sm font-medium text-white"
-            >
-              New listing
-            </Link>
-          </div>
-        </div>
-
-        <nav className="context-tabs mb-5" aria-label="Rental sections"><a href="#borrowings">Borrowing</a><a href="#lending">Lending</a><a href="#owner-history">Lending history</a><a href="#borrower-history">Borrowing history</a><a href="#listings">My listings</a></nav>
-        <div className="context-grid"><div className="task-stack">
-          <LocaleProvider initialLocale={locale}>
-            {roles.map(role => <ParticipantBookings zh={locale==="zh-TW"} key={role} bookings={participantBookings} currentUserId={currentUser.id} role={role} />)}
-          </LocaleProvider>
-        </div>
-          <aside className="task-stack">          <section
-            id="listings"
-            className="rounded-3xl border border-line bg-surface p-6 shadow-sm"
-          >
-            <h2 className="text-xl font-semibold text-ink">
-              My listings
-            </h2>
-            <div className="mt-4 space-y-3">
-              {listings.length === 0 ? (
-                <p className="text-sm text-muted">No listings yet.</p>
-              ) : (
-                listings.map((listing) => (
-                  <div
-                    key={listing.id}
-                    className="flex items-center justify-between rounded-2xl border border-line p-3"
-                  >
-                    <div>
-                      <Link
-                        href={`/listings/${listing.id}`}
-                        className="font-medium text-ink underline"
-                      >
-                        {listing.title}
-                      </Link>
-                      <ListingManagement
-                        id={listing.id}
-                        title={listing.title}
-                      />
-                      <p className="text-sm text-muted">
-                        {listing.status}
-                        {listing.adminRestricted
-                          ? " · Restricted by administration"
-                          : ""}
-                      </p>
-                    </div>
-                    <span className="text-sm font-medium text-ink">
-                      {showWallet ? `${formatCredits(listing.price.toString())} credits` : formatPrice(listing.price)}
-                    </span>
-                  </div>
-                ))
-              )}
+      <LocaleProvider initialLocale={locale}>
+        <div className="frame rental-dashboard">
+          <header className="rentals-intro">
+            <div>
+              <p className="kicker">My rentals</p>
+              <h1 className="page-title mt-2">Welcome, {currentUser.name}</h1>
             </div>
-          </section>        <div className="mb-6 flex flex-wrap gap-4 rounded-2xl bg-wash p-5">
-          <Link href="/account">Account settings</Link>
-          <Link href={`/profile/${currentUser.id}`}>
-            My public trust profile
-          </Link>
-          <Link href="/account/verification">
-            Trustworthiness &amp; verification
-          </Link>
-          <Link href="/account/activity">Activity logs</Link>
-        </div>
-</aside>
+            <div className="flex flex-wrap gap-2 text-sm">
+              {showWallet && (
+                <Link href="/account/wallet" prefetch={false} className="action-secondary min-h-11">
+                  <T id="wallet.title" />
+                </Link>
+              )}
+              <Link href="/listings/new" className="action-primary">
+                <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" className="mr-2">
+                  <path d="M3 10h14M10 3v14" fill="none" stroke="currentColor" strokeWidth="1.7" />
+                </svg>
+                New listing
+              </Link>
+            </div>
+          </header>
 
+          <nav className="rental-jumps" aria-label="Rental sections">
+            {roles.map(role => role === "owner"
+              ? <a key={role} href="#lending">Lending</a>
+              : <a key={role} href="#borrowings">Borrowing</a>)}
+            <a href="#listings">My listings</a>
+            <a href="#history">History</a>
+          </nav>
+
+          <div className="rental-layout">
+            <section className="rental-panel current-rentals" aria-labelledby="current-heading">
+              <div className="rental-heading">
+                <h2 id="current-heading">Active rentals</h2>
+                <span className="text-sm text-muted">Taipei time</span>
+              </div>
+              {rentalGroups("active")}
+            </section>
+
+            <div className="rental-sidebar">
+              <section id="listings" className="rental-panel owned-items" aria-labelledby="listings-heading">
+                <div className="rental-heading">
+                  <h2 id="listings-heading">My listings</h2>
+                  <span className="rental-count">{listings.length}</span>
+                </div>
+                {listings.length === 0 ? (
+                  <p className="rental-empty">No listings yet.</p>
+                ) : (
+                  <ul>
+                    {listings.map(listing => (
+                      <li className="owned-item" key={listing.id}>
+                        <Link className="owned-item-identity" href={`/listings/${listing.id}`}>
+                          {listing.media[0] && (
+                            <span className="owned-item-photo" aria-hidden="true">
+                              <CardPhoto src={listing.media[0].url} alt="" sizes="64px" />
+                            </span>
+                          )}
+                          <span className="min-w-0">
+                            <span className="owned-item-title">{listing.title}</span>
+                            <span className="owned-item-rate">
+                              {showWallet ? `${formatCredits(listing.price.toString())} credits` : formatPrice(listing.price)} / day
+                            </span>
+                            <span className="owned-item-state" data-active={listing.status === "ACTIVE" && !listing.adminRestricted}>
+                              {listing.status === "ACTIVE" ? "Active" : "Inactive"}
+                              {listing.adminRestricted && <strong className="text-caution"> · Restricted by administration</strong>}
+                            </span>
+                          </span>
+                        </Link>
+                        <ListingManagement id={listing.id} title={listing.title} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              <aside className="rental-other">
+                {reports.length > 0 && (
+                  <details className="rental-panel listing-reports" open={pendingReports > 0}>
+                    <summary>
+                      Listing reports
+                      <span className={pendingReports ? "text-caution" : "text-muted"}>
+                        {pendingReports ? `${pendingReports} pending` : reports.length}
+                      </span>
+                    </summary>
+                    {reports.length === 50 && <p className="text-sm text-muted">Latest 50 reports</p>}
+                    <ul>
+                      {reports.map(report => (
+                        <li key={report.id}>
+                          <strong>{report.listing.title}</strong> · #{report.id}
+                          <p>{report.reason} · {report.status === "OPEN"
+                            ? "Pending administrator review"
+                            : report.status === "REVIEWED" ? "Resolved · upheld" : "Resolved · dismissed"}</p>
+                          <p className="text-muted">{formatRentalTime(report.resolvedAt ?? report.createdAt)}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                <nav className="rental-account" aria-label="Account links">
+                  <Link href="/account">Account settings</Link>
+                  <Link href={`/profile/${currentUser.id}`}>My public trust profile</Link>
+                  <Link href="/account/verification">Trustworthiness &amp; verification</Link>
+                  <Link href="/account/activity">Activity logs</Link>
+                </nav>
+              </aside>
+            </div>
+
+            <section id="history" className="rental-panel rental-history" aria-labelledby="history-heading">
+              <div className="rental-heading">
+                <h2 id="history-heading">Rental history</h2>
+                <span className="text-sm text-muted">Taipei time</span>
+              </div>
+              {rentalGroups("history")}
+            </section>
+          </div>
         </div>
-      </div>
+      </LocaleProvider>
     </main>
   );
 }

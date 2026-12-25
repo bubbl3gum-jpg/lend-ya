@@ -228,6 +228,99 @@
   display: grid;
   gap: 0.4rem;
 }
+/* Group each help request with its instructions and status. */
+.meetup-journey > .meetup-help[open] {
+  padding-bottom: 0;
+  border: 1px solid var(--rule);
+  border-radius: 0.75rem;
+  background: var(--sheet);
+}
+.meetup-journey > .meetup-help[open] > summary {
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0.75rem 0.75rem 0 0;
+}
+.meetup-help-body,
+.meetup-help-body fieldset,
+.meetup-help-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8rem;
+  min-width: 0;
+}
+.meetup-help-body {
+  padding: 1rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.meetup-help-body p,
+.meetup-help-field small,
+.meetup-agreements dt {
+  color: var(--muted-ink);
+}
+.meetup-help-more,
+.meetup-help-body legend {
+  border-top: 1px solid var(--rule);
+  padding-top: 0.8rem;
+}
+.meetup-help-body legend {
+  width: 100%;
+  margin-bottom: 0.4rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.meetup-help-field {
+  gap: 0.4rem;
+  font-weight: 600;
+}
+.meetup-help-field > span,
+.meetup-agreements {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.2rem 0.75rem;
+}
+.meetup-help-field small {
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+.meetup-help-field :is(select, textarea) {
+  background-color: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  width: 100%;
+  min-height: 44px;
+  padding: 0.6rem;
+  font-size: 1rem;
+  font-weight: 400;
+}
+.meetup-consent {
+  display: flex;
+  align-items: start;
+  gap: 0.65rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+.meetup-consent input {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: 0.1rem;
+}
+.meetup-agreements {
+  border-top: 1px solid var(--rule);
+  padding-top: 0.7rem;
+}
+.meetup-agreements > div {
+  display: flex;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+}
+.meetup-agreements dd {
+  font-weight: 600;
+}
 .meetup-journey > :is([role], button, p) {
   margin-top: 1rem;
 }

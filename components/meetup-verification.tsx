@@ -14,6 +14,29 @@ import {
   cameraErrorCategory,
 } from "@/lib/camera-diagnostics";
 import type { IScannerControls } from "@zxing/browser";
+// The same guidance can arrive in a status update or a rejected action.
+// Keep server responses intact and explain them at the point of display.
+function meetupMessage(message: string, zh: boolean) {
+  switch (message) {
+    case "Location is not verified. Both participants must explicitly acknowledge reduced assurance with a reason.":
+      return zh
+        ? "尚未驗證位置。請雙方各自在「定位問題與替代方案」填寫原因並同意。"
+        : "Location unverified. Both people must give a reason and agree under Location issues & alternatives.";
+    case "Explicitly acknowledge reduced assurance and give a reason (5–500 characters).":
+      return zh
+        ? "請勾選同意，並以一行文字說明原因（5 至 500 字）。"
+        : "Check the box and give a reason in one line (5–500 characters).";
+    case "Fresh checks from both participants and unavailable/inaccurate location are required. Outside-area readings need a new check or assistance.":
+      return zh
+        ? "雙方都需要有效的報到紀錄，且其中一方無法定位或定位不準。若超出範圍，請重新報到或回報會合問題。"
+        : "Both check-ins must be current and at least one phone must have a GPS problem. Outside the area? Check in again at the station or ask for help.";
+    case "Fallback cannot replace simulated-location checks.":
+      return zh ? "測試時仍需使用模擬位置報到。" : "For this test, check in at the simulated location.";
+    default:
+      return message;
+  }
+}
+
 class MeetupSessionEnded extends Error {}
 type Check = {
   id: number;
@@ -433,7 +456,7 @@ export function MeetupVerification({
     });
     verifyRetry.current = null;
     setFeedback(
-      `${value.manualCode !== undefined ? "Legacy manual-code exception — reduced assurance;" : ""}${result.assurance === "TEST_LOCATION" ? "TEST_LOCATION — simulated meetup, not real station arrival." : "Verified"} booking #${bookingId}: ${result.itemTitle}. QR/token verification does not prove location or condition.${result.assurance === "REDUCED_LOCATION_UNVERIFIED" ? " REDUCED_LOCATION_UNVERIFIED — location is not verified." : ""} Inspect the equipment and record your own condition and physical receipt acknowledgement.`,
+      `${value.manualCode !== undefined ? "Manual code used instead of a QR scan. " : ""}${result.assurance === "TEST_LOCATION" ? "TEST_LOCATION — simulated meetup, not real station arrival." : "Verified"} booking #${bookingId}: ${result.itemTitle}. QR/token verification does not prove location or condition.${result.assurance === "REDUCED_LOCATION_UNVERIFIED" ? " You both agreed to continue without GPS verification." : ""} Inspect the equipment and record your own condition and physical receipt acknowledgement.`,
     );
     await load();
   }
@@ -647,7 +670,7 @@ export function MeetupVerification({
             )}
           </>
         )}
-        {data.blockedReason && <p className="text-sm text-caution">{data.blockedReason}</p>}
+        {data.blockedReason && <p className="text-sm text-caution">{meetupMessage(data.blockedReason, zh)}</p>}
         {data.enabled && data.checks && (
           <div className="meetup-checks">
             {[data.checks.owner, data.checks.borrower].map((c, n) => {
@@ -848,7 +871,7 @@ export function MeetupVerification({
             <>
               {!data.temporaryLocation?.active && (
                 <details
-                  className="disclosure"
+                  className="disclosure meetup-help"
                   open={Boolean(
                     data.checks?.owner &&
                       data.checks?.borrower &&
@@ -861,64 +884,83 @@ export function MeetupVerification({
                   )}
                 >
                   <summary>{zh ? "定位問題與替代方案" : "Location issues & alternatives"}</summary>
-                  <p className="mb-3 text-sm">
-                    {zh
-                      ? "行動訊號良好，地下或室內的定位仍可能不準。請開啟精確位置，允許瀏覽器及此網站定位，並在閘門同一側靠近出入口處重試。"
-                      : "GPS can be weak indoors or underground even with full mobile bars. Enable precise location, allow your browser and this site to use it, and retry near an entrance on the same side of the gates."}
-                  </p>
-                  <fieldset className="space-y-2 rounded border p-3">
-                    <legend>
-                      Reduced-assurance fallback · location NOT verified
-                    </legend>
+                  <div className="meetup-help-body">
                     <p>
-                      Available only after both participants have fresh checks and
-                      at least one location is unavailable/inaccurate. Both must
-                      acknowledge independently; an outside-area result needs a
-                      new check or assistance.
+                      {zh
+                        ? "室內的 GPS 訊號可能較弱。請開啟精確定位，留在閘門同一側，靠近出入口再試一次。"
+                        : "GPS can be weak indoors. Allow precise location and retry near an entrance on the same side of the gates."}
                     </p>
-                    <label className="block">
-                      Fallback reason
-                      <textarea
-                        className="block w-full rounded border p-2"
-                        maxLength={500}
-                        value={reason}
-                        onChange={(e) => setReason(e.target.value)}
-                      />
-                    </label>
-                    <label className="flex gap-2">
-                      <input
-                        type="checkbox"
-                        checked={fallbackAck}
-                        onChange={(e) => setFallbackAck(e.target.checked)}
-                      />
-                      I acknowledge that location is not verified and want to
-                      proceed at reduced assurance.
-                    </label>
-                    <button
-                      className={button}
-                      disabled={busy || !fallbackAck || reason.trim().length < 5}
-                      onClick={() =>
-                        void perform(async () => {
-                          await api("fallback", {
-                            purpose: p,
-                            reason,
-                            acknowledged: true,
-                          });
-                          setFeedback(
-                            "Your reduced-assurance acknowledgement is recorded. Both participants must acknowledge.",
-                          );
-                        })
-                      }
-                    >
-                      Record my reduced-assurance acknowledgement
-                    </button>
-                    <p>
-                      Owner acknowledgement:{" "}
-                      {data.fallback?.ownerAckAt ? "recorded" : "pending"};
-                      Borrower acknowledgement:{" "}
-                      {data.fallback?.borrowerAckAt ? "recorded" : "pending"}.
-                    </p>
-                  </fieldset>
+                    <fieldset>
+                      <legend>{zh ? "在未驗證位置的情況下繼續" : "Continue without GPS verification"}</legend>
+                      <p>
+                        {zh
+                          ? "雙方已碰面，但其中一方無法定位或定位不準時，請在雙方報到仍有效時各自填寫原因並同意。"
+                          : "Use this if you’re together but GPS fails on either phone. Both of you must check in, give a reason and agree separately before either check-in expires."}
+                      </p>
+                      <p>
+                        {zh
+                          ? "若顯示超出範圍，請重新報到或回報會合問題。"
+                          : "Outside the meeting area? Check in again or report a meetup issue."}
+                      </p>
+                      <label className="meetup-help-field">
+                        <span>
+                          {zh ? "定位遇到什麼問題？" : "What went wrong with GPS?"}
+                          <small>{zh ? "5 至 500 字" : "5–500 characters"}</small>
+                        </span>
+                        <textarea
+                          rows={2}
+                          maxLength={500}
+                          value={reason}
+                          onChange={(e) => setReason(e.target.value)}
+                        />
+                      </label>
+                      <label className="meetup-consent">
+                        <input
+                          type="checkbox"
+                          checked={fallbackAck}
+                          onChange={(e) => setFallbackAck(e.target.checked)}
+                        />
+                        {zh
+                          ? "我了解雙方的位置未能全部驗證，並同意繼續。"
+                          : "I agree to continue even though GPS couldn’t verify both locations."}
+                      </label>
+                      <button
+                        className={button}
+                        disabled={busy || !fallbackAck || reason.trim().length < 5}
+                        onClick={() =>
+                          void perform(async () => {
+                            await api("fallback", {
+                              purpose: p,
+                              reason,
+                              acknowledged: true,
+                            });
+                            setFeedback(
+                              zh
+                                ? "已記錄您的同意。雙方都必須各自同意。"
+                                : "Your agreement is saved. Both people must agree separately.",
+                            );
+                          })
+                        }
+                      >
+                        {zh ? "確認同意" : "Confirm my agreement"}
+                      </button>
+                      <dl className="meetup-agreements">
+                        <div>
+                          <dt>{zh ? "物主" : "Owner"}</dt>
+                          <dd>{data.fallback?.ownerAckAt ? (zh ? "已同意" : "Agreed") : (zh ? "待同意" : "Pending")}</dd>
+                        </div>
+                        <div>
+                          <dt>{zh ? "承租人" : "Borrower"}</dt>
+                          <dd>{data.fallback?.borrowerAckAt ? (zh ? "已同意" : "Agreed") : (zh ? "待同意" : "Pending")}</dd>
+                        </div>
+                      </dl>
+                      <p>
+                        {data.manualCodeAllowed
+                          ? (zh ? "仍需驗證一次性代碼並確認實際收件。" : "The person receiving the item must still verify the one-time code and confirm physical receipt.")
+                          : (zh ? "仍需掃描 QR 碼並確認實際收件。" : "The person receiving the item must still scan the QR code and confirm physical receipt.")}
+                      </p>
+                    </fieldset>
+                  </div>
                 </details>
               )}
               <details
@@ -978,7 +1020,7 @@ export function MeetupVerification({
                         />
                         {data.manualCodeAllowed && (
                           <p>
-                            Legacy reduced-assurance manual-code exception:{" "}
+                            One-time code for manual entry{" "}
                             <strong>{issued.code}</strong>
                           </p>
                         )}
@@ -1039,10 +1081,9 @@ export function MeetupVerification({
                         }}
                       >
                         <p>
-                          Legacy reduced-assurance exception only. This still
-                          requires the intended participant, fresh arrivals, a
-                          valid one-time challenge and explicit physical
-                          receipt.
+                          Only the intended recipient can use this one-time code.
+                          Both check-ins must still be valid. Confirm receipt
+                          separately once you have the item.
                         </p>
                         <label className="block">
                           One-time {label.toLowerCase()} code
@@ -1123,28 +1164,26 @@ export function MeetupVerification({
               </details>
             </>
           )}
-          <details className="disclosure">
+          <details className="disclosure meetup-help">
             <summary>{zh ? "回報會合問題" : "Report a meetup issue"}</summary>
-            <div className="space-y-2">
-              <label>
-                Assistance reason
+            <div className="meetup-help-body">
+              <label className="meetup-help-field">
+                {zh ? "遇到什麼問題？" : "What went wrong?"}
                 <select
-                  className="ml-2 rounded border p-2"
                   value={assistanceReason}
                   onChange={(e) => setAssistanceReason(e.target.value)}
                 >
-                  {[
-                    "LOCATION_PROBLEM",
-                    "CHALLENGE_PROBLEM",
-                    "MEETUP_PROBLEM",
-                    "SAFETY_CONCERN",
-                  ].map((r) => (
-                    <option key={r} value={r}>
-                      {r.replaceAll("_", " ")}
-                    </option>
-                  ))}
+                  <option value="LOCATION_PROBLEM">{zh ? "定位問題" : "Location problem"}</option>
+                  <option value="CHALLENGE_PROBLEM">{zh ? "驗證碼問題" : "Verification code problem"}</option>
+                  <option value="MEETUP_PROBLEM">{zh ? "會合問題" : "Meetup problem"}</option>
+                  <option value="SAFETY_CONCERN">{zh ? "安全疑慮" : "Safety concern"}</option>
                 </select>
               </label>
+              <p>
+                {zh
+                  ? "收到案件編號後才算送出。回報不會自動取消預約或產生未到場的處罰。"
+                  : "Wait for a case number. Reporting won’t automatically cancel the booking or apply a no-show penalty."}
+              </p>
               <button
                 className={button}
                 disabled={busy}
@@ -1154,23 +1193,23 @@ export function MeetupVerification({
                       reason: assistanceReason,
                     });
                     setFeedback(
-                      `Assistance recorded as case #${r.caseId}. Authorized reviewers must assess it; no rental state changed.`,
+                      zh
+                        ? `已送出案件 #${r.caseId}，待審查。租借狀態未變更。`
+                        : `Case #${r.caseId} submitted for review. Your booking is unchanged.`,
                     );
                   })
                 }
               >
-                Report issue / request assistance
+                {zh ? "送出回報" : "Send report"}
               </button>
+              <p className="meetup-help-more">
+                {zh ? "未能會合？若可提出爭議，請使用該功能，或前往" : "Missed the meetup? Open a dispute if available or visit "}
+                <Link className="underline" href="/customer-service">
+                  {zh ? "客服中心" : "Customer service"}
+                </Link>
+                {zh ? "。此處不提供電子郵件或即時客服。" : ". Email and live support are unavailable here."}
+              </p>
             </div>
-            <p className="text-sm">
-              Server confirmation is mandatory. For a failed meetup or other
-              concern, use the booking&apos;s dispute controls when available or{" "}
-              <Link className="underline" href="/customer-service">
-                Customer Service and reporting options
-              </Link>
-              . Email/live support is not available in this MVP; no automatic
-              cancellation or no-show penalty is applied.
-            </p>
           </details>
           {!active && (
             <p>
@@ -1183,7 +1222,7 @@ export function MeetupVerification({
       )}
       {busy && <p data-motion="progress" role="status">Checking with server…</p>}
       {feedback && <p data-motion="notice" role="status">{feedback}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{meetupMessage(error, zh)}</p>}
       <button className={button} onClick={() => void perform(load)}>
         Refresh verification status
       </button>
