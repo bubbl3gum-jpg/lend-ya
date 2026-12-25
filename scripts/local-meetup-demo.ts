@@ -103,6 +103,8 @@ async function main() {
         throw Error("Demo participants unavailable.");
       ids = result.rows.map((row) => row.id).join(",");
       if (counterReview) {
+        // A listing requires media before the normal rental form can open.
+        await prepareMotionCovers(db);
         await db.query(await readFile("tests/support/meetup-counters.sql","utf8"));
         const password = randomBytes(18).toString("base64url");
         await db.query(`INSERT INTO "User" (name,email,"passwordHash",role,"updatedAt")
