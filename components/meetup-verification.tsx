@@ -1,4 +1,8 @@
 "use client";
+import type { MeetingPoint } from "@/lib/meetup/counter";
+import type { Appointment } from "@/lib/meetup/appointment";
+import { MeetupCountdown } from "./meetup-countdown";
+import { MeetupDirections } from "./meetup-directions";
 import { formatRentalTime } from "@/lib/booking-time";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -38,7 +42,10 @@ type State = {
   purpose?: "PICKUP" | "RETURN";
   bookingStatus?: string;
   physicalStage?: string;
-  station?: { name: string; radiusMeters: number };
+  station?: { name: string; canonicalId: string | null; radiusMeters: number };
+  point?: MeetingPoint | null;
+  appointment?: Appointment | null;
+  asOf: number;
   checks?: { owner: Check | null; borrower: Check | null };
   fallback?: {
     ownerAckAt: string | null;
@@ -627,6 +634,15 @@ export function MeetupVerification({
             </p>
           )}
         </div>
+        {data.appointment && (
+          <>
+            <MeetupCountdown appointment={data.appointment} asOf={data.asOf} />
+            {!data.temporaryLocation?.active && data.station && (
+              <MeetupDirections key={bookingId + "/" + data.purpose + "/" + data.station.canonicalId}
+                stationId={data.station.canonicalId} point={data.point} radius={data.station.radiusMeters} />
+            )}
+          </>
+        )}
         {data.blockedReason && <p className="text-sm text-caution">{data.blockedReason}</p>}
         {data.enabled && data.checks && (
           <div className="meetup-checks">

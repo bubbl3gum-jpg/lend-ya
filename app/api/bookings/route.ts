@@ -1,4 +1,5 @@
 import {RentalError} from "@/lib/rental-errors";
+import { checkCounter } from "@/lib/meetup/counter-store";
 import {activateNewBooking} from "@/lib/meetup/service";
 import {issueDocumentationReview,bindDocumentationRequest,documentationFailure} from "@/lib/rental-documentation/service";
 import {acknowledgement} from "@/lib/rental-documentation/contracts";
@@ -147,10 +148,13 @@ export async function POST(request: Request): Promise<Response> {
 
     if (body.notes !== undefined && typeof body.notes !== "string")
       return apiError("Notes must be text.", 400);
+    const counterId = body.counterId;
+    if (counterId !== undefined && (typeof counterId !== "number" || !Number.isSafeInteger(counterId) || counterId <= 0))
+      return apiError("Invalid meeting point.",400);
     let normalizedDocumentation;
     if(body.documentation!==undefined){try{normalizedDocumentation=acknowledgement(body.documentation);}catch{throw new DocumentationError("DOCUMENTATION_ACK_REQUIRED",400);}}
     requestHash = body.quote === true ? undefined : createHash("sha256")
-      .update(JSON.stringify({ listingId, startAt: startAt.toISOString(), endAt: endAt.toISOString(), meetingStationId, canonicalStationId: body.canonicalStationId ?? null, notes: notes || null, ...(body.documentation!==undefined?{documentation:normalizedDocumentation}:{}) }))
+      .update(JSON.stringify({ listingId, startAt: startAt.toISOString(), endAt: endAt.toISOString(), meetingStationId, canonicalStationId: body.canonicalStationId ?? null, notes: notes || null, ...(counterId !== undefined ? {counterId} : {}), ...(body.documentation!==undefined?{documentation:normalizedDocumentation}:{}) }))
       .digest("hex");
     // Replays return the original persisted request even after acceptance or price changes.
     // No mutation is performed by replay; permission is still scoped to the authenticated actor.
@@ -244,6 +248,7 @@ export async function POST(request: Request): Promise<Response> {
             },
             { status: 409 },
           );
+        const revision = await checkCounter(transaction, meetingStationId, counterId);
         const totalDays = rentalDays(startAt, endAt);
         const totalPrice = listing.price.mul(new Prisma.Decimal(totalDays));
 
@@ -359,6 +364,8 @@ export async function POST(request: Request): Promise<Response> {
           select: bookingSelect,
         });
 
+        if (revision !== null)
+          await transaction.$executeRaw`INSERT INTO meetup_guide.selection (booking_id,revision) VALUES (${booking.id},${revision})`;
         await activateNewBooking(transaction, {id:booking.id,ownerId:listing.ownerId,renterId:currentUser.id,meetingStationId});
         return Response.json({ booking }, { status: 201 });
       },

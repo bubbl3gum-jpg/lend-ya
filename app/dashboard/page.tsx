@@ -6,6 +6,7 @@ import { ListingManagement } from "@/components/listing-management";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { memberWalletEnabled, rentalBillings } from "@/lib/wallet/service";
+import { bookingPoints } from "@/lib/meetup/counter-store";
 import { memberHandoffs } from "@/lib/trust/service";
 import { formatCredits } from "@/lib/wallet/types";
 import { readLocale } from "@/lib/i18n/server";
@@ -81,14 +82,19 @@ export default async function DashboardPage() {
   });
   const showWallet = currentUser.role === "USER" && (await memberWalletEnabled(currentUser.id));
   const bookingIds = bookings.map(booking => booking.id);
-  const [bills, attendance] = await Promise.all([
+  const [bills, attendance, points] = await Promise.all([
     showWallet ? rentalBillings(bookingIds) : null,
     memberHandoffs(bookingIds),
+    bookingPoints(prisma,bookings.filter(b => bookingGroups[b.status] === "active").map(b=>b.id)),
   ]);
+  const asOf = new Date().getTime();
+  const locale = await readLocale();
   const participantBookings = bookings.map(booking => ({
     ...booking,
     billing: bills?.get(booking.id),
     attendance: attendance.get(booking.id),
+    asOf,
+    point: points.get(booking.id),
   }));
   const recentActive = bookings.find((booking) => bookingGroups[booking.status] === "active");
   const roles = recentActive?.ownerId === currentUser.id ? (["owner", "borrower"] as const) : (["borrower", "owner"] as const);
@@ -146,7 +152,9 @@ export default async function DashboardPage() {
 
         <nav className="context-tabs mb-5" aria-label="Rental sections"><a href="#borrowings">Borrowing</a><a href="#lending">Lending</a><a href="#owner-history">Lending history</a><a href="#borrower-history">Borrowing history</a><a href="#listings">My listings</a></nav>
         <div className="context-grid"><div className="task-stack">
-          {roles.map(role => <ParticipantBookings key={role} bookings={participantBookings} currentUserId={currentUser.id} role={role} />)}
+          <LocaleProvider initialLocale={locale}>
+            {roles.map(role => <ParticipantBookings zh={locale==="zh-TW"} key={role} bookings={participantBookings} currentUserId={currentUser.id} role={role} />)}
+          </LocaleProvider>
         </div>
           <aside className="task-stack">          <section
             id="listings"

@@ -1,6 +1,7 @@
 export type HandoffStage = "PICKUP" | "RETURN";
 export type HandoffKind = "EXTEND" | "RESCHEDULE";
 export type HandoffPanel = {
+  asOf: number;
   bookings: { bookingId: number; stage: HandoffStage; currentAt: string; returnAt: string }[];
   unavailable: { bookingId: number; stage: HandoffStage; currentAt: string; overdue: boolean }[];
   requests: {

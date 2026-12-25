@@ -59,6 +59,7 @@ test(
       password = "MeetupFixture123!",
       serverSecret = randomBytes(32).toString("hex"),
       artifact = process.env.MRT_TEST_ARTIFACT_DIR!;
+    const guideReview = process.env.MRT_TEST_MEETUP_GUIDE === "1";
     const productionCamera = process.env.MRT_TEST_CAMERA_PRODUCTION === "1";
     const diagnostics = browserDiagnostics(artifact, "meetup");
     t.afterEach(async context => {
@@ -108,6 +109,7 @@ test(
             NODE_ENV: productionCamera ? "production" : "development",
             HUSTLEN_INSPECTION_CANDIDATE:"owned-preview-only",
             HUSTLEN_INSPECTION_ORIGIN:base,
+            HUSTLEN_COUNTERS_ORIGIN:productionCamera?undefined:base,
             NEXT_PUBLIC_HUSTLEN_CAMERA_DIAGNOSTICS: "owned-test",
             MEETUP_TEST_LOCATION_ENABLED: !productionCamera && temporary ? "true" : "false",
             MEETUP_TEST_LOCATION_USER_IDS: temporary ? ids.join(",") : "",
@@ -225,7 +227,7 @@ test(
         timestamp: Date.now(),
         ...extra,
       });
-    async function rental(legacy = true) {
+    async function rental(legacy = true,counterId?:number) {
       listingCounter++;
       const form = new FormData();
       for (const [k, v] of Object.entries({
@@ -246,6 +248,7 @@ test(
       const b = legacy ? {status:201,json:{booking:{id:(await db.query(`INSERT INTO "Booking" ("listingId","ownerId","renterId","meetingStationId","startAt","endAt",status,"totalPrice","dailyPrice","updatedAt") VALUES ($1,$2,$3,$4,'2038-01-01T02:00Z','2038-01-02T02:00Z','PENDING',10,10,now()) RETURNING id`,[l.json.listing.id,owner.id,borrower.id,stationId])).rows[0].id}}} : await api("/api/bookings", borrower, "POST", {
         listingId: l.json.listing.id,
         meetingStationId: stationId,
+        counterId,
         startAt: "2038-01-01T10:00+08:00",
         endAt: "2038-01-02T10:00+08:00",
       });
@@ -290,7 +293,61 @@ test(
       const first = await rental(),
         ids = [owner.id, borrower.id];
       if (!productionCamera) {
-      await t.test("owner evidence can be saved before pickup check-ins", async () => {
+      await t.test("local review binds the selected counter to the booking without changing geofencing", async () => {
+        await db.query(readFileSync("tests/support/meetup-counters.sql","utf8"));
+        const path = "/api/admin/locations/counters";
+        const details = {
+          name:"Synthetic counter", nameZh:"測試用詢問處",floor:"Test level",exits:"Test gate",
+          train:"Test train approach",trainZh:"測試搭車路線",walk:"Test walk",walkZh:"測試步行路線",
+          pin:null,area:"UNPAID",photo:null,
+        };
+        const create = {stationId,code:"test",previous:null,active:true,checked:true,details,reason:"Fixture review"};
+        const save = (body:object, actor=investigationAdmin, origin=base) =>
+          api(path,actor,"POST",body,{Origin:origin});
+        try {
+          assert.equal((await save(create,outsider)).status,403);
+          assert.equal((await save(create,investigationAdmin,"https://invalid.example")).status,403);
+          assert.equal((await save({...create,details:{...details,area:"PAID"}})).status,400);
+          const saved = await save(create);
+          assert.equal(saved.status,200, saved.raw.slice(0,120));
+          const previous:number = JSON.parse(saved.raw).counter.id;
+          assert.equal((await save(create)).status,409);
+          const second = await save({...create,code:"second",details:{...details,name:"Second test counter"}});
+          assert.equal(second.status,200);
+          const request = { listingId:first.listingId,meetingStationId:stationId,
+            startAt:"2039-01-01T10:00+08:00",endAt:"2039-01-02T10:00+08:00",quote:true };
+          assert.equal((await api("/api/bookings",borrower,"POST",request)).status,409);
+          assert.equal((await api("/api/bookings",borrower,"POST",{...request,counterId:previous})).status,200);
+          const sample = await rental(false,previous);
+          const url = "/api/bookings/" + sample.id + "/meetup/status";
+          const read = async (actor:Actor) => JSON.parse((await api(url,actor)).raw);
+          for (const actor of [owner,borrower]) {
+            const response = await read(actor);
+            assert.equal(response.point.id,previous);
+            assert.equal(response.point.details.name,details.name);
+            assert.equal(response.point.superseded,false);
+            assert.equal(response.point.actor,undefined);
+            assert.equal(response.point.reason,undefined);
+          }
+          assert.ok([403,404].includes((await api(url,outsider)).status));
+          const withdraw = {...create,previous,active:false};
+          const writes = await Promise.all([save(withdraw),save(withdraw)]);
+          assert.deepEqual(writes.map(w=>w.status).sort(),[200,409]);
+          assert.equal((await api("/api/bookings",borrower,"POST",{...request,counterId:previous})).status,409);
+          const after = await read(borrower);
+          assert.equal(after.point.id,previous);
+          assert.equal(after.point.active,false);
+          assert.equal(after.point.superseded,true);
+          assert.equal((await db.query(`SELECT count(*)::int n FROM "AdminAuditLog"
+            WHERE action IN ('COUNTER_REVIEWED','COUNTER_WITHDRAWN')`)).rows[0].n,3);
+          await assert.rejects(db.query("UPDATE meetup_guide.selection SET revision=$1 WHERE booking_id=$2",
+            [JSON.parse(second.raw).counter.id,sample.id]),/Append a new revision/);
+        } finally {
+          // Only our disposable schema, installed above after the ownership check.
+          await db.query("DROP SCHEMA meetup_guide CASCADE");
+        }
+      });
+      if (!guideReview) await t.test("owner evidence can be saved before pickup check-ins", async () => {
         const sample = await rental(false);
         const form = (file: File) => {
           const data = new FormData();
@@ -317,7 +374,7 @@ test(
         assert.equal((await api(`/api/bookings/${sample.id}/handoff`, borrower, "POST", evidence)).status, 409);
         assert.equal((await api(`/api/bookings/${sample.id}/return`, borrower, "POST", evidence)).status, 409);
       });
-      await t.test("temporary location rejects a database with the wrong ownership marker", async () => {
+      if (!guideReview) await t.test("temporary location rejects a database with the wrong ownership marker", async () => {
         const wrongId = randomBytes(12).toString("hex");
         await mkdir(path.join(".test-artifacts", wrongId), { recursive: true });
         await writeFile(path.join(".test-artifacts", wrongId, "tsconfig.json"), readFileSync(path.join(artifact, "tsconfig.json")));
@@ -354,7 +411,7 @@ test(
         return;
       }
       if (!productionCamera) {
-      await t.test("all new bookings enroll atomically; bilateral GPS and QR cannot be bypassed; historical bookings unchanged",async()=>{
+      if (!guideReview) await t.test("all new bookings enroll atomically; bilateral GPS and QR cannot be bypassed; historical bookings unchanged",async()=>{
         const oldSession=(await op(first.id,"enroll",owner)).status;
         assert.equal(oldSession,403,"Legacy enrollment still requires preview access");
         await stop();await start(); // No preview flag or allowlist for ordinary new bookings
@@ -399,13 +456,22 @@ test(
           assert.equal((await api(`/api/bookings/${r.id}/handoff`, owner, "POST", withPreparationPhoto(evidence))).status, 200);
           const centre = { latitude: 22.1, longitude: 121.1, accuracy: 10 };
           instance = await chromium.launch({ executablePath: process.env.MRT_BROWSER_PATH ?? "/usr/bin/chromium", headless: true, args: ["--no-sandbox"] });
-          const ownerContext = await instance.newContext({ geolocation: centre, permissions: ["geolocation"] });
+          const ownerContext = await instance.newContext({
+            geolocation: centre, permissions: ["geolocation","accelerometer","magnetometer","gyroscope"],
+          });
           const borrowerContext = await instance.newContext({ geolocation: centre, permissions: ["geolocation"] });
           diagnostics.observeContext(ownerContext);
           diagnostics.observeContext(borrowerContext);
           for (const [context, actor] of [[ownerContext, owner], [borrowerContext, borrower]] as const)
             await context.addCookies([{ name: "p2p_session", value: actor.cookie.slice("p2p_session=".length), url: base }]);
           const ownerPage = await ownerContext.newPage(), borrowerPage = await borrowerContext.newPage();
+          // Use Chromium's virtual sensor so heading is delivered to the actual
+          // orientation listener after permission, even if GPS resolves first.
+          const sensor = await ownerContext.newCDPSession(ownerPage);
+          await sensor.send("Emulation.setSensorOverrideEnabled", {type:"absolute-orientation", enabled:true});
+          await sensor.send("Emulation.setSensorOverrideReadings", {
+            type:"absolute-orientation", reading:{quaternion:{x:0,y:0,z:0,w:1}},
+          });
           const simulate = async (purpose: "PICKUP" | "RETURN") => {
             // Dev may refresh the same URL while its remaining assets load.
             // Establish HTTP commit; subsequent control/API checks establish readiness.
@@ -417,6 +483,33 @@ test(
             // request. The region only exists after real verification data loads.
             for (const page of [ownerPage, borrowerPage])
               await expect(page.getByRole("region", {name:"MRT meetup verification", exact:true})).toBeVisible({timeout:30000});
+            const clock = '[data-meetup-clock="' + purpose + '"] time';
+            const when = await ownerPage.locator(clock).getAttribute("datetime");
+            assert.ok(when);
+            await expect(borrowerPage.locator(clock)).toHaveAttribute("datetime", when);
+            await borrowerPage.setViewportSize({width: 390, height: 844});
+            const guide = ownerPage.getByText("Station directions & meeting tips", {exact:true});
+            await guide.click();
+            // Playwright retains the timestamp of its initial position across navigation.
+            // Exercise weak reception and issue a fresh fix separately for each stage.
+            await ownerContext.setGeolocation({...centre,accuracy:80});
+            await ownerPage.getByRole("button", {name:"Start outdoor compass"}).click();
+            await expect(ownerPage.getByText(/Location is imprecise/)).toBeVisible();
+            await ownerContext.setGeolocation({...point, latitude:point.latitude - 0.0045, accuracy:10});
+            await expect(ownerPage.getByText(/About .* m ·/)).toBeVisible();
+            await expect(ownerPage.locator(".meetup-arrival details svg path[transform]")).toBeVisible();
+            await expect(ownerPage.getByText("Not checked in", {exact:false})).toHaveCount(2);
+            await ownerPage.locator(".meetup-arrival").screenshot({
+              path:path.join(artifact,"compass-" + purpose + ".png"),style:"nextjs-portal { display:none }"
+            });
+            await ownerPage.getByRole("button", {name:"Stop directions"}).click();
+            await ownerContext.setGeolocation(centre);
+            await borrowerPage.getByText("Station directions & meeting tips", {exact:true}).click();
+            for (const [page, device] of [[ownerPage, "desktop"], [borrowerPage, "mobile"]] as const) {
+              await expect(page.getByRole("link", {name:/Google Maps/})).toBeVisible();
+              await page.locator(".meetup-arrival").screenshot({ path: path.join(artifact, "guide-" + purpose + "-" + device + ".png"), style:"nextjs-portal { display:none }" });
+            }
+            await guide.click();
             await ownerPage.getByText("Development location options", {exact:true}).click();
             const create = ownerPage.getByRole("button", { name: "Use my current location as a temporary test meetup" });
             await expect(create).toBeDisabled();
@@ -470,9 +563,13 @@ test(
           assert.equal((await detail(r.id)).json.booking.status, "INSPECTION");
         } finally {
           await diagnostics.checkpoint();
-          try { await instance?.close(); } finally { await stop(); await start(); }
+          try { await instance?.close(); } finally { await stop(); if (!guideReview) await start(); }
         }
       });
+      if (guideReview) {
+        assert.ok(!readFileSync(logPath,"utf8").includes(serverSecret));
+        return;
+      }
       }
       let pickup!: Payload;
       if(process.env.MRT_TEST_CAMERA_ONLY!=="1") {

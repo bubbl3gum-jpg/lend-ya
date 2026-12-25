@@ -18,6 +18,7 @@ import { ListingPhotoGallery } from "@/components/listing-photo-gallery";
 import { ListingVideoPlayer } from "@/components/listing-video-player";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { counterChoices } from "@/lib/meetup/counter-store";
 import { BookingForm } from "@/components/booking-form";
 import { bookingCalendar } from "@/lib/booking-calendar";
 import { resolveBookingPolicy } from "@/lib/booking-policy";
@@ -302,6 +303,7 @@ export default async function ListingDetailPage({
                 <div lang="en">
                   <BookingForm
                     key={listing.id}
+                    counters={await counterChoices(prisma, listing.supportedStations.map(s=>s.station.id))}
                     calendar={bookingCalendar(listing.bookings, new Date())}
                     rented={availability === "RENTED"}
                     walletBilling={walletBilling}

@@ -103,6 +103,8 @@ async function main() {
         2,
       ) + "\n",
     );
+    if (process.argv.includes("--meetup") && process.argv.includes("--guide")) env.MRT_TEST_MEETUP_GUIDE = "1";
+    else delete env.MRT_TEST_MEETUP_GUIDE;
     if(process.argv.includes("--investigation-receipt")) env.MRT_TEST_INVESTIGATION_RECEIPT_ONLY="1";
     if(process.argv.includes("--meetup-camera")) env.MRT_TEST_CAMERA_ONLY="1";
     const legacyGroup = [

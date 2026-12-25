@@ -1,3 +1,4 @@
+import { counterDirectory } from "@/lib/admin/counters";
 import { AdminLocationsWorkspace } from "@/components/admin/locations";
 import { getAdminLocations } from "@/lib/admin/locations";
 import { labContext } from "@/lib/geofencing-lab/service";
@@ -31,6 +32,7 @@ export default async function Page({
   return (
     <AdminLocationsWorkspace
       data={data}
+      counters={await counterDirectory()}
       labAvailable={labAvailable}
       initialStation={typeof p.station === "string" ? p.station : ""}
       initialLine={typeof p.line === "string" ? p.line : ""}

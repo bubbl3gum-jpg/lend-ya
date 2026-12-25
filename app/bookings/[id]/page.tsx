@@ -16,6 +16,8 @@ import { formatRentalTime, formatRentalPeriod, rentalDays } from "@/lib/booking-
 import { VerifiedReviewForm } from "@/components/verified-review-form";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { bookingPoint } from "@/lib/meetup/counter-store";
+import { MeetingPointCard } from "@/components/meeting-point";
 import { BookingActions } from "@/components/booking-actions";
 import { SiteHeader } from "@/components/site-header";
 import { parsePathId } from "@/lib/api-validation";
@@ -229,11 +231,12 @@ export default async function BookingPage({
     notFound();
   }
 
-  const [custody, billing, attendance, trust] = await Promise.all([
+  const [custody, billing, attendance, trust, point] = await Promise.all([
     rentalCustody(prisma, booking.id),
     rentalBilling(booking.id),
     bookingHandoffs(booking.id),
     booking.status === "COMPLETED" || booking.disputes.length ? bookingTrust(booking.id) : null,
+    bookingPoint(prisma, booking.id),
   ]);
   const physicalStage = ["PENDING", "CONFIRMED", "HANDOFF_PENDING"].includes(
     booking.status,
@@ -344,6 +347,7 @@ export default async function BookingPage({
                   <Link href="/account/verification" prefetch={false} className="text-brand underline">View my trust score</Link>
                 </div>
               )}
+              {point && booking.status==="PENDING" && <MeetingPointCard point={point} zh={await readLocale()==="zh-TW"} routes/>}
               {active && chat && (
                 <div className="flex flex-wrap items-center gap-2">
                   {chat.action}
@@ -381,21 +385,23 @@ export default async function BookingPage({
                     )}
                 </TrustHandoff>
               ))}
-              <BookingActions
-                acceptanceDeposit={billing?.state === "REQUESTED" ? billing.deposit : undefined}
-                physicalStage={physicalStage}
-                documentationPilot={agreementEnabled()}
-                meetupRequired={!!booking.meetup}
-                automaticMeetup={!!booking.meetup?.events.length}
-                bookingId={booking.id}
-                currentUserId={currentUser.id}
-                ownerId={booking.ownerId}
-                renterId={booking.renterId}
-                status={booking.status}
-                handoffPerformerId={booking.handoff?.performedBy}
-                hasDispute={booking.dispute?.status === "OPEN"}
-                inspectionRecorded={Boolean(booking.return?.inspectedAt)}
-              />
+              <LocaleProvider initialLocale={await readLocale()}>
+                <BookingActions
+                  acceptanceDeposit={billing?.state === "REQUESTED" ? billing.deposit : undefined}
+                  physicalStage={physicalStage}
+                  documentationPilot={agreementEnabled()}
+                  meetupRequired={!!booking.meetup}
+                  automaticMeetup={!!booking.meetup?.events.length}
+                  bookingId={booking.id}
+                  currentUserId={currentUser.id}
+                  ownerId={booking.ownerId}
+                  renterId={booking.renterId}
+                  status={booking.status}
+                  handoffPerformerId={booking.handoff?.performedBy}
+                  hasDispute={booking.dispute?.status === "OPEN"}
+                  inspectionRecorded={Boolean(booking.return?.inspectedAt)}
+                />
+              </LocaleProvider>
             </section>
             <ContextPanel title="Rental details">
               <a href="#condition-records" className="text-brand underline">
@@ -425,10 +431,11 @@ export default async function BookingPage({
                     <p className="font-medium text-ink">Meeting station</p>
                     <p>
                       {stationLabel(booking.meetingStation)}
-                      <span className="mt-2 block text-xs">
-                        This physical station is a meeting area. Agree on an
-                        exact exit or meeting point; no exit is confirmed here.
-                      </span>
+                      {point ? <span className="mt-2 block text-sm">
+                        {point.details.name} · {point.details.nameZh} · {point.details.floor} · {point.details.exits}
+                      </span> : <span className="mt-2 block text-xs">
+                        Agree on the floor and counter in chat before leaving the paid area.
+                      </span>}
                     </p>
                   </div>
                   {!billing && (

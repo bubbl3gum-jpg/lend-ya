@@ -1,7 +1,8 @@
 import "dotenv/config";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdir, writeFile, unlink } from "node:fs/promises";
+import { hashPassword } from "../lib/password";
+import { mkdir, readFile, writeFile, unlink } from "node:fs/promises";
 import { once } from "node:events";
 import path from "node:path";
 import { prepareMotionCovers } from "../tests/support/motion-covers";
@@ -17,9 +18,10 @@ import {
 
 async function main() {
   if (process.env.NODE_ENV === "production") throw Error("Development only.");
+  const counterReview = process.argv[2] === "--meeting-points";
   const duskReview = process.argv[2] === "--dusk";
   const mediaReview = duskReview || process.argv[2] === "--listing-media";
-  if (process.argv.length > 2 && (!mediaReview || process.argv.length !== 3))
+  if (process.argv.length > 2 && ((!mediaReview && !counterReview) || process.argv.length !== 3))
     throw Error("Unknown demo option.");
   let prepared: Awaited<ReturnType<typeof prepareListingReview>> | undefined;
   const url = testDatabaseUrl(
@@ -100,7 +102,16 @@ async function main() {
       if (result.rows.length !== 2)
         throw Error("Demo participants unavailable.");
       ids = result.rows.map((row) => row.id).join(",");
-      if (duskReview) {
+      if (counterReview) {
+        await db.query(await readFile("tests/support/meetup-counters.sql","utf8"));
+        const password = randomBytes(18).toString("base64url");
+        await db.query(`INSERT INTO "User" (name,email,"passwordHash",role,"updatedAt")
+          VALUES ('Local reviewer','counter@example.test',$1,'ADMIN',now())`,[await hashPassword(password)]);
+        env.TEST_DATABASE_URL = url.toString();
+        env.HUSTLEN_COUNTERS_ORIGIN = "http://localhost:3000";
+        console.log("Use the local seed accounts for the confirmed camera booking in My rentals.");
+        console.log("Disposable local reviewer counter@example.test · one-run password", password);
+      } else if (duskReview) {
         await prepareMotionCovers(db);
         console.log("Dusk review with the three existing motion test illustrations. Sign in as bob@example.test with LocalDev123! to review a request.");
       } else if (mediaReview) {
@@ -119,7 +130,7 @@ async function main() {
       [
         "node_modules/next/dist/bin/next",
         "dev",
-        ...(mediaReview ? nextDevBundlerArgs() : []),
+        ...(mediaReview || counterReview ? nextDevBundlerArgs() : []),
         "--hostname",
         mediaReview ? "127.0.0.1" : "localhost",
         "--port",

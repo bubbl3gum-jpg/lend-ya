@@ -1,0 +1,9 @@
+{
+  "adminApiRoutes": [
+    {
+      "file": "app/api/admin/locations/counters/route.ts",
+      "sha256": "8dc7c6145f750da9420c0e344d1e918453d45da2634df10f65723e7747247ad3"
+    }
+  ],
+  "boundary": "Development review only. POST requires an active Administrator, exact localhost origin, JSON, an explicitly enabled disposable database with a matching run marker, a checked source and a reason. The transaction verifies the administrator and prior revision, inserts a new counter revision and records the audit entry. No station or geofence edits, grants or historical booking changes."
+}

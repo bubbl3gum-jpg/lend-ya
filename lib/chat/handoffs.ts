@@ -16,9 +16,13 @@ export async function handoffPanel(tx: Tx, c: Pair): Promise<HandoffPanel> {
     ORDER BY current_at,booking_id`;
   // Keep messaging available after the time to change an appointment has passed.
   const unavailable = await tx.$queryRaw<HandoffPanel["unavailable"]>`
-    SELECT s.booking_id AS "bookingId",s.stage,s.due_at AS "currentAt",
-      s.due_at <= (statement_timestamp() AT TIME ZONE 'UTC') AS overdue
+    SELECT s.booking_id AS "bookingId",s.stage,due.at AS "currentAt",
+      due.at <= (statement_timestamp() AT TIME ZONE 'UTC') AS overdue
     FROM manual_panel.attendance_schedule s JOIN public."Booking" b ON b.id=s.booking_id
+    LEFT JOIN manual_panel.attendance_decision d ON d.booking_id=b.id AND d.stage=s.stage
+    LEFT JOIN manual_panel.return_plan p ON p.booking_id=b.id AND s.stage='RETURN'
+      AND d.action IN ('OWNER','RENTER') AND (p.details->>'accepted')::boolean
+    CROSS JOIN LATERAL (SELECT COALESCE((p.details->>'at')::timestamptz AT TIME ZONE 'UTC',s.due_at) AS at) due
     WHERE b."ownerId"=${c.ownerId} AND b."renterId"=${c.borrowerId} AND b."listingId"=${c.listingId}
       AND b.status IN ('CONFIRMED','HANDOFF_PENDING','IN_USE')
       AND NOT EXISTS (SELECT FROM manual_panel.handoff_slot h WHERE h.booking_id=b.id)
@@ -31,7 +35,7 @@ export async function handoffPanel(tx: Tx, c: Pair): Promise<HandoffPanel> {
       FROM manual_panel.handoff_history WHERE conversation_id=${c.id})
     SELECT id,"bookingId",stage,kind,"requesterId","currentAt","proposedAt","createdAt","decidedAt",status
     FROM recent WHERE status='PENDING' OR n<=12 ORDER BY id DESC`;
-  return { bookings, unavailable, requests };
+  return { bookings, unavailable, requests, asOf: Date.now() };
 }
 
 export async function recordHandoff(tx: Tx, token: string, actor: number, c: Pair, body: Record<string, unknown>) {

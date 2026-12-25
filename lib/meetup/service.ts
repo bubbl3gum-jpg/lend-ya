@@ -1,4 +1,8 @@
 import "server-only";
+import { bookingPoint } from "./counter-store";
+import { appointmentFor } from "./appointment";
+import { stagingOrigin } from "../staging-config";
+import { verifiedStagingWorkspace } from "../staging-workspace";
 import { rentalCustody, returnPhase } from "../rental-custody";
 import {AUTOMATIC_ENROLLMENT} from "./enrollment";
 export {activateNewBooking} from "./enrollment";
@@ -1001,8 +1005,23 @@ export async function status(id: number, userId: number) {
       try { await arrivals(tx,b,p); readyForEvidence=true; }
       catch(error) { if(!(error instanceof RentalError)) throw error; blockedReason=error.message; }
     }
+    // Only project the current public appointment for this booking's two participants.
+    // Neither private attendance statements nor proposed times belong in this response.
+    const appointment = !b.disputes.length && physicalStage === b.status ? appointmentFor(b) : null;
+    if (appointment?.stage === "RETURN" && stagingOrigin() && await verifiedStagingWorkspace(tx)) {
+      const [replacement] = await tx.$queryRaw<{ at: Date }[]>`
+        SELECT (p.details->>'at')::timestamptz AS at
+        FROM manual_panel.return_plan p
+        JOIN manual_panel.attendance_decision d USING (booking_id)
+        WHERE p.booking_id=${id} AND d.stage='RETURN' AND d.action IN ('OWNER','RENTER')
+          AND (p.details->>'accepted')::boolean`;
+      if (replacement) appointment.at = replacement.at.toISOString();
+    }
     return {
       enabled: true,
+      appointment,
+      point: appointment && !centre ? await bookingPoint(tx,id) : null,
+      asOf: Date.now(),
       automatic,
       manualCodeAllowed: !automatic,
       readyForEvidence,

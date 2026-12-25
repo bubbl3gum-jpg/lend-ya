@@ -17,9 +17,12 @@ import { formatCredits } from "@/lib/wallet/types";
 import { Disclosure } from "./contextual-ui";
 import { DailyRateBreakdown } from "./rental-charges";
 import { MRTStationSelector } from "./mrt/MRTStationSelector";
+import { MeetingPointCard } from "./meeting-point";
+import type { Counter } from "@/lib/meetup/counter";
 import { stationLabel, type DatabaseStation } from "@/lib/mrt/network";
 
 type BookingFormProps = {
+  counters?: Counter[];
   policy: BookingPolicy;
   calendar: CalendarAvailability;
   rented: boolean;
@@ -35,7 +38,7 @@ type BookingFormProps = {
   };
 };
 
-export function BookingForm({ listing, policy, calendar, rented, walletBilling = false, documentationPilot = false }: BookingFormProps) {
+export function BookingForm({ counters = [], listing, policy, calendar, rented, walletBilling = false, documentationPilot = false }: BookingFormProps) {
   const { locale, t } = useLocale();
   const docText = agreementText(locale);
   const text = calendarText(locale);
@@ -63,11 +66,15 @@ export function BookingForm({ listing, policy, calendar, rented, walletBilling =
   } | null>(null);
   const [reviewed, setReviewed] = useState("");
   const selectedStation = listing.supportedStations.find(({ station }) => String(station.id) === meetingStationId)?.station;
+  const [chosen,setChosen] = useState<number>();
+  const options = counters.filter(c=>c.stationId===selectedStation?.id);
+  const point = options.length === 1 ? options[0] : options.find(c=>c.id===chosen);
+  const zh = locale === "zh-TW";
   const requestIdentity = useRef<{ selection: string; key: string; submitted: boolean } | null>(null);
 
   const selection = JSON.stringify({
     listingId: listing.id, startAt, endAt, meetingStationId, notes,
-    canonicalStationId: selectedStation?.canonicalId, walletBilling,
+    canonicalStationId: selectedStation?.canonicalId, walletBilling, counterId:point?.id,
   });
   const hasReview = !!quote && reviewed === selection;
   const needsAck = !!documentation && ack !== selection + documentation.contextId;
@@ -111,6 +118,7 @@ export function BookingForm({ listing, policy, calendar, rented, walletBilling =
         throw new Error(invalid);
       if (!selectedStation)
         throw new Error("Choose and confirm a meeting station.");
+      if (options.length && !point) throw new Error(zh?"請選擇會合點。":"Choose which information counter to meet at.");
       if (requestIdentity.current?.selection !== selection)
         requestIdentity.current = { selection, key: crypto.randomUUID(), submitted: false };
       if (confirm) requestIdentity.current.submitted = true;
@@ -128,6 +136,7 @@ export function BookingForm({ listing, policy, calendar, rented, walletBilling =
           endAt: endInstant,
           meetingStationId: Number(meetingStationId),
           canonicalStationId: selectedStation.canonicalId,
+          counterId: point?.id,
           notes,
           quote: !confirm,
           ...(confirm && documentation ? {
@@ -213,9 +222,16 @@ export function BookingForm({ listing, policy, calendar, rented, walletBilling =
             selectedIds={meetingStationId ? [Number(meetingStationId)] : []}
             onChange={ids => {
               const next = ids[0] ? String(ids[0]) : "";
-              if (next !== meetingStationId) { edit(); setMeetingStationId(next); }
+              if (next !== meetingStationId) { edit(); setChosen(undefined); setMeetingStationId(next); }
             }}
           />
+          {options.length>1 && <label>{zh?"選擇取件與歸還的詢問處":"Information counter for pickup and return"}
+            <select value={point?.id??""} onChange={e=>{edit();setChosen(Number(e.target.value));}}>
+              <option value="">{zh?"請選擇會合點":"Choose a meeting point"}</option>
+              {options.map(c=><option key={c.id} value={c.id}>{zh?c.details.nameZh:c.details.name} · {c.details.floor} · {c.details.exits}</option>)}
+            </select>
+          </label>}
+          {point && <MeetingPointCard point={point} zh={zh} routes/>}
           <label>
             Notes
             <textarea value={notes} onChange={event => { edit(); setNotes(event.target.value); }}
@@ -246,6 +262,8 @@ export function BookingForm({ listing, policy, calendar, rented, walletBilling =
         >
           <h4 className="mb-2 font-semibold">Request summary</h4>
           <p>{formatRentalPeriod(quote.startAt, quote.endAt)}</p>
+          {point && <MeetingPointCard point={point} zh={zh}/>}
+
           <p>Meeting station: {selectedStation ? stationLabel(selectedStation) : "Station unavailable"}</p>
           {quote.walletEstimate ? (
             <div className="mt-3 space-y-2 border-t border-line py-3">

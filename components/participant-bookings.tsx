@@ -6,10 +6,15 @@ import { formatRentalTime } from "@/lib/booking-time";
 import type { RentalBilling } from "@/lib/wallet/types";
 import { RentalCharges } from "./rental-charges";
 import type { MemberHandoff } from "@/lib/trust/policy";
+import { appointmentFor } from "@/lib/meetup/appointment";
+import { MeetingPointCard } from "./meeting-point";
+import type { MeetingPoint } from "@/lib/meetup/counter";
+import { MeetupCountdown } from "./meetup-countdown";
 import { HandoffBadge } from "./trust-handoff";
 
 type Booking = {
-  id: number; ownerId: number; renterId: number; status: BookingStatus;
+  point?: MeetingPoint;
+  asOf: number; id: number; ownerId: number; renterId: number; status: BookingStatus;
   documentationContextId: string | null;
   billing?: RentalBilling;
   attendance?: Omit<MemberHandoff, "note">[];
@@ -18,8 +23,16 @@ type Booking = {
   meetup: { events: { id: number }[] } | null;
 };
 
+function UpcomingMeetup({ booking }: { booking: Booking }) {
+  const handoff = booking.attendance?.find(h => h.stage === "RETURN");
+  if (booking.attendance?.some(h => h.disputeOpen)) return null;
+  const appointment = appointmentFor(booking, handoff?.returnMissedBy ? handoff.reschedule : null);
+  return appointment && <MeetupCountdown compact appointment={appointment} asOf={booking.asOf} />;
+}
+
 /** Server-rendered participant history; the parent query remains authorization-scoped. */
-export function ParticipantBookings({ bookings, currentUserId, role }: {
+export function ParticipantBookings({ bookings, currentUserId, role, zh }: {
+  zh: boolean;
   bookings: Booking[]; currentUserId: number; role: "borrower" | "owner";
 }) {
   const owned = bookings.filter(b => (role === "owner" ? b.ownerId : b.renterId) === currentUserId);
@@ -53,6 +66,8 @@ export function ParticipantBookings({ bookings, currentUserId, role }: {
                       ) : role === "owner" ? `Owner · Borrower: ${booking.renter.name}` : "Borrower"} · Booking #{booking.id}
                     </p>
                     <p className="text-sm text-muted">{formatRentalTime(booking.startAt)} → {formatRentalTime(booking.endAt)}</p>
+                    {group === "active" && <UpcomingMeetup booking={booking} />}
+                    {booking.point && <MeetingPointCard point={booking.point} zh={zh} routes={booking.status==="PENDING"}/>}
                     {booking.attendance?.map(handoff => (
                       <div key={handoff.stage}>
                         <HandoffBadge {...handoff} />

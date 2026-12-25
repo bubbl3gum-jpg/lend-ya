@@ -1,5 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
+import { MeetingCounters } from "./meeting-counters";
+import type { Counter } from "@/lib/meetup/counter";
 import Link from "next/link";
 import { AdminPanel, AdminTitle } from "./ui";
 import { MRTMap } from "../mrt/MRTMap";
@@ -11,12 +13,14 @@ export function AdminLocationsWorkspace({
   initialStation = "",
   initialLine = "",
   initialQuery = "",
+  counters,
   labAvailable = false,
 }: {
   data: AdminLocations;
   initialStation?: string;
   initialLine?: string;
   initialQuery?: string;
+  counters?: Counter[] | null;
   labAvailable?: boolean;
 }) {
   const [q, setQ] = useState(initialQuery),
@@ -181,6 +185,8 @@ export function AdminLocationsWorkspace({
                 restoration and geofencing edits are unavailable pending a
                 separate authorized implementation.
               </p>
+              {counters && station.databaseId && <MeetingCounters key={station.id}
+                stationId={station.databaseId} entries={counters.filter(c=>c.stationId===station.databaseId)}/>}
               {labAvailable ? (
                 <Link
                   href={`/admin/locations/lab?station=${encodeURIComponent(station.id)}`}

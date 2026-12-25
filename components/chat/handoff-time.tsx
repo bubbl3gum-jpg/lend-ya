@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { MeetupCountdown } from "../meetup-countdown";
 import { useLocale } from "@/components/i18n/locale";
 import { taipeiInputInstant } from "@/lib/booking-time";
 import type { HandoffPanel } from "@/lib/chat/handoff-types";
@@ -98,7 +99,7 @@ function Proposal({ booking, owner, busy, send }: {
   );
 }
 
-export function HandoffTime({ panel: { bookings, requests, unavailable }, ownerId, userId, submit, refresh }: Props) {
+export function HandoffTime({ panel: { bookings, requests, unavailable, asOf }, ownerId, userId, submit, refresh }: Props) {
   const t = useLabels();
   const owner = userId === ownerId;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -203,6 +204,7 @@ export function HandoffTime({ panel: { bookings, requests, unavailable }, ownerI
         {closed && (
           <div className="grid gap-2 border-t border-line pt-3">
             <p className="font-semibold">#{closed.bookingId} · {t.stage[closed.stage]} · {formatTime(t.locale, closed.currentAt)} ({t.zone})</p>
+            <MeetupCountdown compact appointment={{stage:closed.stage,at:closed.currentAt}} asOf={asOf}/>
             <p role="status" data-motion="notice">{closed.overdue
               ? t.zh ? "已過原訂交接時間。請傳訊息聯絡對方，並到訂單查看後續步驟。" : "The scheduled time has passed. Message each other here and open the booking for next steps."
               : t.zh ? "這次交接目前無法變更時間。請到訂單確認交接或審查進度。" : "Time changes are unavailable for this handoff. Open the booking to check the handoff or review status."}</p>
@@ -227,6 +229,7 @@ export function HandoffTime({ panel: { bookings, requests, unavailable }, ownerI
                 {t.zh ? "訂單" : "Booking"} #{booking.bookingId} · {t.stage[booking.stage]}
               </Link>
               <p>{t.current} · {formatTime(t.locale, booking.currentAt)} ({t.zone})</p>
+              <MeetupCountdown compact appointment={{ stage: booking.stage, at: booking.currentAt }} asOf={asOf} />
               {booking.stage === "PICKUP" && <p>{t.zh ? "歸還時間不變" : "Return stays at"} · {formatTime(t.locale, booking.returnAt)}</p>}
               <p className="text-sm text-muted">{t.zh ? "原每小時租金及押金規則仍適用。" : "The same hourly rate and deposit rules apply."}</p>
             </div>
