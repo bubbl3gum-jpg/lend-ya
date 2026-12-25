@@ -225,12 +225,21 @@ export function BookingForm({ counters = [], listing, policy, calendar, rented, 
               if (next !== meetingStationId) { edit(); setChosen(undefined); setMeetingStationId(next); }
             }}
           />
-          {options.length>1 && <label>{zh?"選擇取件與歸還的詢問處":"Information counter for pickup and return"}
-            <select value={point?.id??""} onChange={e=>{edit();setChosen(Number(e.target.value));}}>
-              <option value="">{zh?"請選擇會合點":"Choose a meeting point"}</option>
-              {options.map(c=><option key={c.id} value={c.id}>{zh?c.details.nameZh:c.details.name} · {c.details.floor} · {c.details.exits}</option>)}
-            </select>
-          </label>}
+          {options.length > 1 && (
+            <fieldset className={styles.counterChoices} lang={locale}>
+              <legend>{zh ? "選擇取件與歸還的詢問處" : "Information counter for pickup and return"}</legend>
+              {options.map(({ id, details }) => (
+                <label key={id}>
+                  <input type="radio" name="counterId" value={id} checked={point?.id === id}
+                    onChange={() => { edit(); setChosen(id); }} />
+                  <span>
+                    <strong>{zh ? details.nameZh : details.name}</strong>
+                    <br />{details.floor} · {details.exits}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           {point && <MeetingPointCard point={point} zh={zh} routes/>}
           <label>
             Notes

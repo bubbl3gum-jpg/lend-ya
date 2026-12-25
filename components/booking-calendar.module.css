@@ -151,6 +151,30 @@
   color: var(--muted-ink);
   margin-bottom: .45rem;
 }
+.counterChoices {
+  min-inline-size: 0;
+  margin: .75rem 0;
+}
+.counterChoices legend {
+  font-weight: 600;
+  margin-bottom: .4rem;
+}
+.counterChoices label {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+  gap: .5rem;
+  align-items: center;
+  padding: .55rem .2rem;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--rule);
+  cursor: pointer;
+}
+.counterChoices input {
+  accent-color: var(--accent);
+  width: 1.1rem;
+  height: 1.1rem;
+}
 .details > label {
   display: flex;
   align-items: baseline;
