@@ -1,3 +1,5 @@
+import { memberTrustDisplay } from "@/lib/trust/member-scores";
+import { TrustBadge } from "@/components/trust-badge";
 import { professorStep } from "@/lib/identity/professor-onboarding";
 import { ProfessorOnboarding } from "@/components/professor-onboarding";
 import { agreementEnabled } from "@/lib/rental-documentation/service";
@@ -32,7 +34,6 @@ import { prisma } from "@/lib/prisma";
 import { memberWalletEnabled } from "@/lib/wallet/service";
 import { formatCredits } from "@/lib/wallet/types";
 import { getOwnerReviewSummary } from "@/lib/trust-profile";
-import { memberTrustScores } from "@/lib/trust/service";
 import { trustDeposit } from "@/lib/trust/deposit";
 import { DEPOSIT_DISCOUNT_PERCENT } from "@/lib/trust/policy";
 
@@ -122,9 +123,9 @@ export default async function ListingDetailPage({
     : <Money value={value} />;
   const renterId = walletBilling && !isOwner && currentUser?.accountStatus === "ACTIVE" && listing.deposit?.gt(0)
     ? currentUser.id : null;
-  const [ownerReviews, scores] = await Promise.all([
+  const [ownerReviews, { scores, badges }] = await Promise.all([
     getOwnerReviewSummary(listing.owner.id),
-    memberTrustScores(renterId ? [listing.owner.id, renterId] : [listing.owner.id]),
+    memberTrustDisplay(renterId ? [listing.owner.id, renterId] : [listing.owner.id]),
   ]);
   const ownerScore = scores.get(listing.owner.id)?.score ?? listing.owner.trustScore;
   const deposit = trustDeposit(listing.deposit, renterId ? scores.get(renterId)?.score : null);
@@ -205,7 +206,7 @@ export default async function ListingDetailPage({
           </p>
           <div className="listing-contact">
             <div className="listing-owner">
-              <p className="flex min-w-0 items-center gap-3">
+              <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="text-sm text-muted">
                   <T id="listing.owner" />
                 </span>
@@ -216,6 +217,7 @@ export default async function ListingDetailPage({
                 >
                   <bdi className="wrap-anywhere">{listing.owner.name}</bdi>
                 </Link>
+                <TrustBadge tier={badges.get(listing.owner.id)} />
               </p>
               {!isOwner && (
                 <ListingReportButton listingId={listing.id} variant="detail" />

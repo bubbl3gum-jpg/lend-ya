@@ -8,7 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { SiteHeader } from "@/components/site-header";
 import { ListingsBrowser } from "@/components/listings-browser";
 import { getListingAvailability } from "@/lib/listing-status";
-import { browsePriorityIds } from "@/lib/marketplace/discovery";
+import { browseOwnerTrust } from "@/lib/marketplace/discovery";
 
 export default async function ListingsPage({
   searchParams,
@@ -55,11 +55,11 @@ export default async function ListingsPage({
       reports: { where: { status: "OPEN" }, select: { id: true }, take: 1 },
     },
   });
-  const priorityListingIds = await browsePriorityIds(records);
+  const { priorityListingIds, badges } = await browseOwnerTrust(records);
   const listings = records.map((listing) => ({
     id: listing.id,
     title: listing.title,
-    owner: listing.owner,
+    owner: { ...listing.owner, badge: badges.get(listing.owner.id) },
     description: listing.description,
     category: listing.category,
     condition: listing.condition,

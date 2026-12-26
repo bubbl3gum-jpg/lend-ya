@@ -1,46 +1,20 @@
 import "server-only";
-import { cache } from "react";
+import { trustEnabled } from "./member-scores";
+export { trustEnabled, memberTrustScores, memberTrust } from "./member-scores";
 import { Prisma } from "@prisma/client";
 import { requireAdminPage } from "@/lib/admin/auth";
 import { currentSessionToken, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { primaryStagingService, stagingOrigin } from "@/lib/staging-config";
-import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
+import { primaryStagingService } from "@/lib/staging-config";
 import { handoffQuery } from "./timing";
 import { previewReviewFilter } from "./ledger";
-import { RETURN_REVIEW_HOURS, TEST_RETURN_MINUTES, recoveryWindow, scoreHistory, type MemberHandoff, type ReturnCase, type TrustRow, type TrustChange, type TrustSummary } from "./policy";
+import { RETURN_REVIEW_HOURS, TEST_RETURN_MINUTES, recoveryWindow, type MemberHandoff, type ReturnCase, type TrustRow } from "./policy";
 
 // Preview requires a full day for a decision. Primary uses the DB's audited timing.
 function decisionMinutes(row: Pick<TrustRow, "stage" | "reviewMinutes">) {
   return row.stage === "RETURN" && !primaryStagingService(process.env)
     ? RETURN_REVIEW_HOURS * 60 : row.reviewMinutes;
 }
-
-export const trustEnabled = cache(async () =>
-  Boolean(stagingOrigin()) && await verifiedStagingWorkspace(prisma)
-);
-
-export async function memberTrustScores(ids: number[], db: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma) {
-  const scores = new Map<number, TrustSummary>();
-  if (!ids.length || !stagingOrigin()) return scores;
-  if (!(db === prisma ? await trustEnabled() : await verifiedStagingWorkspace(db))) return scores;
-  const rows = await db.$queryRaw<{ id: number; base: number | null; changes: TrustChange[] }[]>`
-    SELECT u.id, u."trustScore" AS base,
-      COALESCE(jsonb_agg(jsonb_build_object('stage', e.stage, 'points', e.points)
-        ORDER BY e.at, e.booking_id, e.stage, e.points)
-        FILTER (WHERE e.points IS NOT NULL), '[]'::jsonb) AS changes
-    FROM "User" u LEFT JOIN manual_panel.trust_event e ON e.user_id=u.id
-    WHERE u.id IN (${Prisma.join(ids)}) AND u.role='USER'
-      AND NOT EXISTS (SELECT FROM "StaffAccountAssociation" s WHERE s."userId"=u.id)
-      AND NOT EXISTS (SELECT FROM "ChatReviewer" r WHERE r."userId"=u.id)
-    GROUP BY u.id, u."trustScore"`;
-  for (const row of rows) scores.set(row.id, scoreHistory(row.base, row.changes));
-  return scores;
-}
-
-export const memberTrust = cache(async (id: number) =>
-  (await memberTrustScores([id])).get(id) ?? null
-);
 
 type BonusResult = "EARNED" | "AWAITING_APPROVAL" | "DISPUTE" | "NO_SHOW" | "INCOMPLETE";
 

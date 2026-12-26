@@ -1,4 +1,6 @@
 "use client";
+import { TrustBadge } from "@/components/trust-badge";
+import type { TrustTier } from "@/lib/trust/badge";
 import { useLocale } from "@/components/i18n/locale";
 import { formatMoney } from "@/lib/i18n/core";
 import { categoryLabel } from "@/lib/i18n/listings";
@@ -12,7 +14,7 @@ import type { ListingAvailability } from "@/lib/listing-status";
 export type ListingCardData = {
   id: number;
   title: string;
-  owner: { id: number; name: string };
+  owner: { id: number; name: string; badge?: TrustTier };
   description: string;
   category: string;
   condition: string;
@@ -103,6 +105,7 @@ export function ListingCard({
           >
             <bdi className="wrap-anywhere">{listing.owner.name}</bdi>
           </Link>
+          <TrustBadge tier={listing.owner.badge} />
         </span>
         <ListingReportButton listingId={listing.id} />
       </div>

@@ -1,3 +1,5 @@
+import { LocaleProvider } from "@/components/i18n/locale";
+import { readLocale } from "@/lib/i18n/server";
 import { ReportForm } from "@/components/report-form";
 import { reportSession } from "@/lib/reporting";
 import { notFound } from "next/navigation";
@@ -23,11 +25,13 @@ export default async function ProfilePage({
     <main>
       <SiteHeader />
       <div className="frame">
-        <TrustProfile
-          key={`${id}-${initialRole}`}
-          profile={profile}
-          initialRole={initialRole}
-        />
+        <LocaleProvider initialLocale={await readLocale()}>
+          <TrustProfile
+            key={`${id}-${initialRole}`}
+            profile={profile}
+            initialRole={initialRole}
+          />
+        </LocaleProvider>
         {session && !session.admin && session.id !== id && (
           <details className="disclosure my-5 max-w-2xl">
             <summary>Report this user</summary>

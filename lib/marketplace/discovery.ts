@@ -1,13 +1,17 @@
 import "server-only";
+import { memberTrustDisplay } from "@/lib/trust/member-scores";
 import { prisma } from "@/lib/prisma";
 import { memberTrustScores, trustEnabled } from "@/lib/trust/service";
 import { discoveryPage, priorityOwners } from "./discovery-order";
 
-export async function browsePriorityIds(rows: { id: number; owner: { id: number } }[]) {
-  if (!(await trustEnabled())) return [];
+export async function browseOwnerTrust(rows: { id: number; owner: { id: number } }[]) {
   const ids = [...new Set(rows.map((row) => row.owner.id))];
-  const priority = priorityOwners(await memberTrustScores(ids));
-  return rows.filter((row) => priority.has(row.owner.id)).map((row) => row.id);
+  const { scores, badges } = await memberTrustDisplay(ids);
+  const priority = priorityOwners(scores);
+  return {
+    priorityListingIds: rows.filter((row) => priority.has(row.owner.id)).map((row) => row.id),
+    badges,
+  };
 }
 
 /** Shared public discovery projection. Fixed predicates; never user identity/evidence. */

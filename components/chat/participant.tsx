@@ -1,5 +1,7 @@
 "use client";
 
+import { TrustBadge } from "@/components/trust-badge";
+import type { TrustTier } from "@/lib/trust/badge";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -47,6 +49,7 @@ type Message = {
 };
 type Person = { id: number; name: string };
 type Conversation = {
+  peerBadge?: TrustTier;
   id: number; lastActivityAt: string; listing: { id: number; title: string };
   owner: Person; borrower: Person; unreadCount: number;
   lastReadSequence: number; otherReadSequence: number;
@@ -161,7 +164,7 @@ export function Inbox({ userId }: { userId: number }) {
             <li key={c.id}>
               <Link className="block space-y-1 border-l-2 border-transparent p-4 hover:border-brand hover:bg-wash" href={`/messages/${c.id}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold wrap-anywhere"><bdi>{otherParty(c, userId).name}</bdi></span>
+                  <span className="font-semibold wrap-anywhere"><bdi>{otherParty(c, userId).name}</bdi><TrustBadge tier={c.peerBadge} /></span>
                   {c.unreadCount > 0 && <span key={c.unreadCount} data-motion="replace" className="rounded-full bg-action px-3 py-1 text-xs font-medium text-white tabular-nums">{c.unreadCount} unread</span>}
                 </div>
                 <p className="text-sm font-medium text-brand wrap-anywhere">{c.listing.title}</p>
@@ -473,11 +476,14 @@ export function ConversationView({ id, userId }: { id: number; userId: number })
           {other.name.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join("").toUpperCase()}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h1 className="truncate text-xl font-semibold">
-              <Link className="hover:underline" href={profile}><bdi>{other.name}</bdi></Link>
-            </h1>
-            <span className="text-xs text-muted">{owner ? "Renter" : "Owner"}</span>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className="truncate text-xl font-semibold">
+                <Link className="hover:underline" href={profile}><bdi>{other.name}</bdi></Link>
+              </h1>
+              <span className="shrink-0 text-xs text-muted">{owner ? "Renter" : "Owner"}</span>
+            </div>
+            <TrustBadge tier={meta.peerBadge} />
           </div>
           <Link href={`/listings/${meta.listing.id}`} className="block truncate text-sm text-brand hover:underline" title={meta.listing.title}>
             <bdi>{meta.listing.title}</bdi>

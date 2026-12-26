@@ -130,3 +130,28 @@ html[data-theme="dark"] {
     }
   }
 }
+
+/* Earned trust levels travel with the member name in both appearances. */
+.trust-badge {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  flex: none;
+  gap: .26rem;
+  margin-inline-start: .38rem;
+  padding: .17rem .5rem .17rem .36rem;
+  border: 1px solid light-dark(#a3cbb3, #446c59);
+  border-radius: 999px;
+  background: light-dark(#e2f3e7, #183d30);
+  color: light-dark(#18503b, #b5f2ce);
+  font: 650 .75rem/1.25 var(--support);
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+}
+.trust-badge[data-tier="champion"] {
+  border-color: light-dark(#dfbe77, #997331);
+  background: light-dark(#fff1cc, #443318);
+  color: light-dark(#754604, #ffe19a);
+}
+.trust-badge svg { width: .94rem; height: .94rem; }

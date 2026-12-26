@@ -1,3 +1,4 @@
+import { memberBadge } from "@/lib/trust/member-scores";
 import { Suspense } from "react";
 import Link from "next/link";
 import { T } from "@/components/i18n/locale";
@@ -38,6 +39,7 @@ export async function SiteHeader({
           <>
             <HeritageAccountMenu
               name={currentUser.name}
+              badge={currentUser.role === "USER" ? await memberBadge(currentUser.id) : undefined}
               actions={<LogoutButton />}
               links={[
                 ...(currentUser.role === "ADMIN"

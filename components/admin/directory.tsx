@@ -1,3 +1,4 @@
+import { TrustBadge } from "@/components/trust-badge";
 import Link from "next/link";
 import { BookingStatus } from "@prisma/client";
 import { requireAdminPage, AdminInputError } from "@/lib/admin/auth";
@@ -59,7 +60,7 @@ export async function AdminDirectory({
             <AdminRecordLink key="id" kind="users" id={item.id}>
               #{item.id}
             </AdminRecordLink>,
-            item.name,
+            <span key="member">{item.name}<TrustBadge tier={item.badge} /></span>,
             item.email,
             <StatusBadge key="role" status={item.role} />,
             <StatusBadge key="account" status={item.accountStatus} />,

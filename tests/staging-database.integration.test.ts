@@ -164,7 +164,7 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     process.env.RAILWAY_ENVIRONMENT_ID = env.RAILWAY_ENVIRONMENT_ID;
     await exerciseRegistrationPhone(runtime, owner);
     await exerciseStagingMail(runtime);
-    await exerciseMarketplaceGrants(runtime, appUrl);
+    await exerciseMarketplaceGrants(runtime, appUrl, owner);
     await exerciseStagingWallet(runtime);
     await exerciseStagingOnboarding(runtime);
     await exerciseAnnouncementDrafts(runtime);
@@ -349,9 +349,9 @@ async function exerciseStagingOnboarding(db: PrismaClient) {
 
 // Check real generated-client statements and database triggers under the web
 // login. HTTP authorization and scanner acceptance have separate suites.
-async function exerciseMarketplaceGrants(db: PrismaClient, appUrl: string) {
+async function exerciseMarketplaceGrants(db: PrismaClient, appUrl: string, owner: Client) {
   const { id: adminId } = await db.user.findFirstOrThrow({ where: { role: "ADMIN" } });
-  const { id: ownerId } = await db.user.findFirstOrThrow({ where: { role: "USER" } });
+  const { id: ownerId, trustScore: ownerScore } = await db.user.findFirstOrThrow({ where: { role: "USER" } });
   const { id: renterId } = await db.user.create({
     data: { name: "Test renter", email: "renter@example.test", passwordHash: randomUUID(), role: "USER" },
   });
@@ -392,6 +392,8 @@ async function exerciseMarketplaceGrants(db: PrismaClient, appUrl: string) {
   assert.equal(wallet.held, undefined);
   assert.equal(wallet.entries.length, 1);
   await db.booking.update({ where: { id: booking.id }, data: { status: "CONFIRMED" } });
+  // Only the disposable cluster owner can seed these synthetic scores.
+  await owner.query('UPDATE "User" SET "trustScore"=CASE WHEN id=$1 THEN 90 ELSE 100 END WHERE id IN ($1,$2)', [ownerId, renterId]);
   // Run the service with Next's server-only marker and a fresh singleton bound
   // only to this disposable cluster's restricted web login.
   const chat = spawnSync(process.execPath, [
@@ -403,6 +405,7 @@ async function exerciseMarketplaceGrants(db: PrismaClient, appUrl: string) {
     },
     encoding: "utf8", timeout: 30_000,
   });
+  await owner.query('UPDATE "User" SET "trustScore"=CASE WHEN id=$1 THEN $3::int END WHERE id IN ($1,$2)', [ownerId, renterId, ownerScore]);
   assert.equal(chat.status, 0, chat.stderr || "Staging chat service check failed");
 
   assert.equal((await db.meetupSession.findUniqueOrThrow({ where: { bookingId: booking.id } })).bookingVersion, 1);

@@ -1,4 +1,5 @@
 "use client";
+import { TrustBadge } from "@/components/trust-badge";
 import Link from "next/link";
 import { formatRentalTime } from "@/lib/booking-time";
 import { useState, type ReactNode } from "react";
@@ -21,7 +22,10 @@ export function TrustProfile({
     <div className="space-y-6">
       <div className="context-grid">
         <header className="task-panel">
-          <h1 className="page-title">{profile.name}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="page-title wrap-anywhere">{profile.name}</h1>
+            <TrustBadge tier={profile.badge} />
+          </div>
           <p className="mt-2">Member since {profile.memberSince.slice(0, 10)}</p>
         </header>
         <section className="rounded-2xl border bg-wash p-6">
@@ -126,7 +130,8 @@ export function TrustProfile({
                     href={`/profile/${review.author.id}`}
                   >
                     {review.author.name}
-                  </Link>{" "}
+                  </Link>
+                  <TrustBadge tier={review.authorBadge} />{" "}
                   · {review.rating} / 5 · {formatRentalTime(review.createdAt)}
                 </p>
                 <p className="mt-1 whitespace-pre-wrap">

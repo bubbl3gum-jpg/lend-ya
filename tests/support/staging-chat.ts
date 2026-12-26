@@ -28,6 +28,9 @@ async function exerciseChat() {
   assert.equal((await inbox(ownerId, 10)).conversations.find(c => c.id === id)?.unreadCount, 1);
   await assert.rejects(history(outsider, id, 10), { code: "NOT_FOUND" });
   const first = await history(ownerId, id, 10);
+  assert.equal(first.conversation.peerBadge, "champion");
+  assert.equal((await inbox(renterId, 10)).conversations.find(c => c.id === id)?.peerBadge, "trusted");
+  assert.doesNotMatch(JSON.stringify(first.conversation), /trustScore|rewarded|misses/);
   assert.deepEqual(first.messages.map(m => m.body), [request.body]);
   await markRead(ownerId, id, { throughMessageId: sent.message.id });
   assert.equal((await history(ownerId, id, 10)).conversation.unreadCount, 0);
@@ -36,6 +39,8 @@ async function exerciseChat() {
   const block = () => blockContact(ownerId, id, { blocked: true });
   assert.equal((await block()).blocked, true);
   assert.equal((await block()).blocked, true);
+  assert.equal((await history(renterId, id, 10)).conversation.peerBadge, undefined);
+  assert.equal((await inbox(ownerId, 10)).conversations.find(c => c.id === id)?.peerBadge, undefined);
   const followUp = { clientMessageId: randomUUID(), body: "Is a bag included?" };
   await assert.rejects(sendMessage(renterId, id, followUp), { code: "CONTACT_BLOCKED" });
   const report = { messageId: sent.message.id, reason: "Synthetic staging report" };
@@ -58,6 +63,7 @@ async function exerciseChat() {
   await blockContact(ownerId, id, { blocked: false });
   await sendMessage(renterId, id, followUp);
   const delta = await history(ownerId, id, 10, first.cursor);
+  assert.equal(delta.conversation.peerBadge, "champion");
   assert.deepEqual(delta.messages.map(m => m.body), [followUp.body]);
   const gps = await assistance(bookingId, ownerId, { reason: "LOCATION_PROBLEM" });
   const safety = await assistance(bookingId, ownerId, { reason: "SAFETY_CONCERN" });

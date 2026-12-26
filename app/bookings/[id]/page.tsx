@@ -1,3 +1,5 @@
+import { TrustBadge } from "@/components/trust-badge";
+import { memberBadges } from "@/lib/trust/member-scores";
 import { BookingReport } from "@/components/theft-report";
 import { damageStatus, usesDamagePolicy } from "@/lib/damage";
 import { DamageReview } from "@/components/damage-review";
@@ -251,6 +253,8 @@ export default async function BookingPage({
     : (returnPhase(custody) ??
       (custody.receivedAt ? "RECEIVED" : "UNAVAILABLE"));
   const ownerView = booking.ownerId === currentUser.id;
+  const badges = await memberBadges([booking.ownerId, booking.renterId, ...booking.reviews.map(r => r.authorId)]);
+  const zh = await readLocale() === "zh-TW";
   const openDispute = booking.disputes.findIndex(dispute => dispute.status === "OPEN");
   const videosEnabled = primaryStagingService(process.env) && await verifiedStagingWorkspace(prisma);
   const active = openDispute < 0 && ["CONFIRMED","HANDOFF_PENDING","IN_USE"].includes(booking.status) &&
@@ -323,7 +327,7 @@ export default async function BookingPage({
             <section className="task-panel task-stack">
               <h2 key={physicalStage} data-motion="replace" className="section-title">{taskTitle}</h2>
               {ownerView && booking.status === "PENDING" && (
-                <p>Requested by <Link className="text-brand underline" href={`/profile/${booking.renterId}`}>{booking.renter.name}</Link></p>
+                <p>Requested by <Link className="text-brand underline" href={`/profile/${booking.renterId}`}>{booking.renter.name}</Link><TrustBadge tier={badges.get(booking.renterId)} zh={zh} /></p>
               )}
               {agreementEnabled() && (
                 <div
@@ -485,6 +489,7 @@ export default async function BookingPage({
                     >
                       {booking.owner.name}
                     </Link>
+                    <TrustBadge tier={badges.get(booking.ownerId)} zh={zh} />
                   </div>
                   <div>
                     <p className="font-medium text-ink">Renter</p>
@@ -493,6 +498,7 @@ export default async function BookingPage({
                         {booking.renter.name}
                       </Link>
                     )}
+                    <TrustBadge tier={badges.get(booking.renterId)} zh={zh} />
                   </div>
                   <div className="rental-fact-wide">
                     <p className="font-medium text-ink">Notes</p>
@@ -657,7 +663,7 @@ export default async function BookingPage({
               {booking.reviews.map((review) => (
                 <div key={review.id} className="rounded-xl border p-4">
                   <p>
-                    {review.author.name} · {review.rating} / 5 ·{" "}
+                    {review.author.name}<TrustBadge tier={badges.get(review.authorId)} zh={zh} /> · {review.rating} / 5 ·{" "}
                     {formatDate(review.createdAt)}
                   </p>
                   <p className="whitespace-pre-wrap">

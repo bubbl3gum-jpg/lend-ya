@@ -1,3 +1,5 @@
+import { TrustBadge } from "@/components/trust-badge";
+import { memberBadges } from "@/lib/trust/member-scores";
 import { reportSession, myWarnings } from "@/lib/reporting";
 import { BorrowingNotices } from "@/components/theft-report";
 import { damageNotices } from "@/lib/damage";
@@ -96,7 +98,8 @@ export default async function DashboardPage() {
   const warnings = reportsUser ? await myWarnings(reportsUser) : [];
   const notices = await damageNotices(prisma,currentUser.id);
   const bookingIds = bookings.map(booking => booking.id);
-  const [bills, attendance, points] = await Promise.all([
+  const [badges, bills, attendance, points] = await Promise.all([
+    memberBadges([currentUser.id, ...bookings.flatMap(b => [b.ownerId, b.renterId])]),
     showWallet ? rentalBillings(bookingIds) : null,
     memberHandoffs(bookingIds),
     bookingPoints(prisma,bookings.filter(b => bookingGroups[b.status] === "active").map(b=>b.id)),
@@ -105,6 +108,7 @@ export default async function DashboardPage() {
   const locale = await readLocale();
   const participantBookings = bookings.map(booking => ({
     ...booking,
+    counterpartyBadge: badges.get(booking.ownerId === currentUser.id ? booking.renterId : booking.ownerId),
     billing: bills?.get(booking.id),
     attendance: attendance.get(booking.id),
     asOf,
@@ -132,7 +136,10 @@ export default async function DashboardPage() {
           <header className="rentals-intro">
             <div>
               <p className="kicker">My rentals</p>
-              <h1 className="page-title mt-2">Welcome, {currentUser.name}</h1>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <h1 className="page-title wrap-anywhere">Welcome, {currentUser.name}</h1>
+                <TrustBadge tier={badges.get(currentUser.id)} zh={locale === "zh-TW"} />
+              </div>
             </div>
             <div className="flex flex-wrap gap-2 text-sm">
               {reportsUser && <Link href="/reports" prefetch={false} className="action-secondary min-h-11">

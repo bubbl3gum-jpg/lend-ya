@@ -1,3 +1,5 @@
+import { TrustBadge } from "@/components/trust-badge";
+import type { TrustTier } from "@/lib/trust/badge";
 import type { BookingStatus } from "@prisma/client";
 import Link from "next/link";
 import { BookingActions } from "@/components/booking-actions";
@@ -19,7 +21,8 @@ type Booking = {
   billing?: RentalBilling;
   attendance?: Omit<MemberHandoff, "note">[];
   startAt: Date; endAt: Date; totalPrice: { toString(): string };
-  listing: { title: string }; renter: { name: string };
+  listing: { title: string }; renter: { name: string }; owner: { name: string };
+  counterpartyBadge?: TrustTier;
   meetup: { events: { id: number }[] } | null;
 };
 
@@ -114,9 +117,10 @@ export function ParticipantBookings({ bookings, currentUserId, role, group, zh }
             <div className="rental-meta">
               <span>
                 #{booking.id}
-                {owner && <> · Borrower {pendingOwner
+                {owner ? <> · Borrower {pendingOwner
                   ? <Link className="text-brand underline" href={`/profile/${booking.renterId}`}>{booking.renter.name}</Link>
-                  : booking.renter.name}</>}
+                  : booking.renter.name}</> : <> · Owner {booking.owner.name}</>}
+                <TrustBadge tier={booking.counterpartyBadge} zh={zh} />
               </span>
               <RentalPeriod startAt={booking.startAt} endAt={booking.endAt} />
             </div>

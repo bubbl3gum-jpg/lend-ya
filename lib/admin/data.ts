@@ -1,7 +1,7 @@
 import "server-only";
+import { memberTrustDisplay } from "@/lib/trust/member-scores";
 import { Prisma, BookingStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { memberTrust, memberTrustScores } from "@/lib/trust/service";
 import { parsePathId } from "@/lib/api-validation";
 import type { AdminQuery, Directory } from "@/lib/admin/query";
 
@@ -189,10 +189,12 @@ export async function getAdminDirectory(kind: Directory, query: AdminQuery) {
       prisma.user.findMany({ where, ...page, select: adminUserSelect }),
       prisma.user.count({ where }),
     ]);
-    const scores = await memberTrustScores(items.map((user) => user.id));
+    const ids = items.map(user => user.id);
+    const { scores, badges } = await memberTrustDisplay(ids);
     return {
       items: items.map((user) => ({
         ...user,
+        badge: badges.get(user.id),
         trustScore: scores.get(user.id)?.score ?? user.trustScore,
       })),
       pagination: pagination(query, total),
@@ -271,8 +273,8 @@ export async function getAdminUser(id: number) {
     orderBy: order,
     select: adminBookingSelect,
   });
-  const scoring = await memberTrust(id);
-  return { ...user, trustScore: scoring?.score ?? user.trustScore, bookings };
+  const { scores, badges } = await memberTrustDisplay([id]);
+  return { ...user, badge: badges.get(id), trustScore: scores.get(id)?.score ?? user.trustScore, bookings };
 }
 export async function getAdminListing(id: number) {
   return prisma.listing.findUnique({

@@ -1,4 +1,6 @@
 "use client";
+import { TrustBadge } from "@/components/trust-badge";
+import type { TrustTier } from "@/lib/trust/badge";
 import { useEffect, useRef, useId } from "react";
 import Link from "next/link";
 import { useLocale } from "@/components/i18n/locale";
@@ -6,6 +8,7 @@ import type { MessageId } from "@/lib/i18n/catalogues";
 import { usePathname } from "next/navigation";
 export function HeritageAccountMenu({
   name,
+  badge,
   links,
   triggerLabel,
   menuTitle = "nav.accountTitle",
@@ -14,6 +17,7 @@ export function HeritageAccountMenu({
   actions,
 }: {
   name: string;
+  badge?: TrustTier;
   triggerLabel?: MessageId;
   menuTitle?: MessageId;
   navigationLabel?: MessageId;
@@ -86,6 +90,7 @@ export function HeritageAccountMenu({
               {t(triggerLabel ? "nav.marketIndex" : "nav.personalIndex")}
             </p>
             <h2 id={titleId}>{t(menuTitle)}</h2>
+            {badge && <p className="mt-2 wrap-anywhere"><bdi>{name}</bdi><TrustBadge tier={badge} /></p>}
           </div>
           <button
             type="button"

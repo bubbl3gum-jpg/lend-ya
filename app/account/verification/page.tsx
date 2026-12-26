@@ -18,7 +18,7 @@ import {
 } from "@/lib/trust/policy";
 import { TrustProfile } from "@/components/trust-profile";
 
-function ScoreDetails({ scoring }: { scoring: TrustSummary }) {
+function ScoreDetails({ scoring, zh }: { scoring: TrustSummary; zh: boolean }) {
   return (
     <details className="rounded-2xl border bg-surface px-5 py-2">
       <summary className="cursor-pointer py-3 font-semibold text-brand">
@@ -27,6 +27,11 @@ function ScoreDetails({ scoring }: { scoring: TrustSummary }) {
       <div className="space-y-3 border-t border-line py-4 text-sm">
         <div className="rounded-xl bg-wash p-4">
           <h2 className="font-semibold">Benefits at {TRUST_BENEFIT_SCORE} points or more</h2>
+          <p className="mt-1" lang={zh ? "zh-TW" : "en"}>
+            {zh
+              ? <>信任分數達 {TRUST_BENEFIT_SCORE} 至 99 分時，姓名旁會顯示「值得信賴」。滿 100 分時，徽章會升級為「信任之星」。徽章會隨分數更新。</>
+              : <>Your name shows a Trusted badge at {TRUST_BENEFIT_SCORE}–99 points and a Trust Champion badge at 100. Your badge changes with your score.</>}
+          </p>
           <p className="mt-1">
             Your listings get a boost in the default Browse results. When you rent, your deposit is {DEPOSIT_DISCOUNT_PERCENT}% lower on new bookings.
           </p>
@@ -107,7 +112,7 @@ export default async function VerificationPage() {
       </p>}
       {identityCandidate && <p className="mb-6"><Link href="/account/identity" className="underline">Identity assurance simulation / 身分驗證模擬（僅限開發測試）</Link></p>}
       <TrustProfile profile={profile} qualifyingRentals={scoring?.rewarded}>
-        {scoring && <ScoreDetails scoring={scoring} />}
+        {scoring && <ScoreDetails zh={zh} scoring={scoring} />}
       </TrustProfile>
       <Link href="/customer-service" className="underline">
         <T id="nav.support" />

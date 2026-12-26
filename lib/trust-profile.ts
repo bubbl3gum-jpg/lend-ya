@@ -1,7 +1,7 @@
 import "server-only";
+import { memberTrustDisplay } from "@/lib/trust/member-scores";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { memberTrust } from "@/lib/trust/service";
 
 // Match the owner track record without loading booking history or review comments.
 export async function getOwnerReviewSummary(ownerId: number) {
@@ -45,7 +45,6 @@ async function readTrustRecord(userId: number) {
     },
   });
   if (!user) return null;
-  const scoring = await memberTrust(userId);
   const bookingRows = await prisma.booking.findMany({
     where: { OR: [{ renterId: userId }, { ownerId: userId }] },
     select: {
@@ -154,14 +153,19 @@ async function readTrustRecord(userId: number) {
       author: { select: { id: true, name: true } },
     },
   });
+  const ids = [...new Set([userId, ...received.map(r => r.author.id)])];
+  const { scores, badges } = await memberTrustDisplay(ids);
+  const scoring = scores.get(userId) ?? null;
   const renterStats = records("renter"),
     ownerStats = records("owner");
   const profile = {
     ...user,
+    badge: badges.get(userId),
     trustScore: scoring?.score ?? user.trustScore,
     calculatedScore: scoring !== null,
     receivedReviews: received.map((r) => ({
       ...r,
+      authorBadge: badges.get(r.author.id),
       createdAt: r.createdAt.toISOString(),
     })),
     memberSince: user.createdAt.toISOString(),

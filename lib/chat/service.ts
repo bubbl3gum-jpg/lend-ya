@@ -1,4 +1,5 @@
 import "server-only";
+import { memberBadges } from "@/lib/trust/member-scores";
 import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -184,7 +185,7 @@ export async function changeHandoff(userId: number, token: string, id: number, b
     return { ok:true };
   });
 }
-export async function history(userId: number, conversationId: number, limit: number, after?: number, before?: number, includeHandoffs = false) {
+async function readHistory(userId: number, conversationId: number, limit: number, after?: number, before?: number, includeHandoffs = false) {
   return prisma.$transaction(async (tx) => {
     const c = await member(tx, conversationId, userId);
     if (after !== undefined && after > c.version) fail(400, "INVALID_CURSOR", "Cursor is ahead of this conversation.");
@@ -198,6 +199,20 @@ export async function history(userId: number, conversationId: number, limit: num
     return { conversation: { id: c.id, handoffs, lastActivityAt: c.lastActivityAt.toISOString(), listing: c.listing, owner: { id: c.ownerId, name: c.owner.name }, borrower: { id: c.borrowerId, name: c.borrower.name }, lastReadSequence: own.lastReadSequence, otherReadSequence: other.lastReadSequence, unreadCount, blockedByMe: blocks.some((b) => b.blockerId === userId), contactRestricted: blocks.length > 0 || !contactEnabled(c) }, messages: (after === undefined ? items.reverse() : items).map(messageDto), cursor: after !== undefined && more ? items[items.length-1].updatedSequence : c.version, nextBefore: after === undefined && more ? Math.min(...items.map((m) => m.sequence)) : null, hasMore: more };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
+// Resolve only authorized, unrestricted peers and batch the whole inbox.
+async function peerBadges(userId: number, rows: { owner: { id: number }; borrower: { id: number }; contactRestricted: boolean }[]) {
+  const peers = rows.map(c => c.contactRestricted ? null :
+    c.owner.id === userId ? c.borrower.id : c.borrower.id === userId ? c.owner.id : null);
+  const badges = await memberBadges(peers.filter(id => id !== null));
+  return peers.map(id => id === null ? undefined : badges.get(id));
+}
+
+export async function history(...args: Parameters<typeof readHistory>) {
+  const result = await readHistory(...args);
+  const [peerBadge] = await peerBadges(args[0], [result.conversation]);
+  return { ...result, conversation: { ...result.conversation, peerBadge } };
+}
+
 export async function inbox(userId: number, limit: number, before?: string) {
   let boundary: {lastActivityAt: Date; id: number} | undefined;
   if (before !== undefined) {
@@ -206,10 +221,11 @@ export async function inbox(userId: number, limit: number, before?: string) {
     boundary = {lastActivityAt: new Date(match[1]), id: integer(match[2])};
   }
   const rows = await prisma.conversation.findMany({ where: { OR: [{ ownerId: userId }, { borrowerId: userId }], ...(boundary ? { AND: [{ OR: [{lastActivityAt: {lt: boundary.lastActivityAt}}, {lastActivityAt: boundary.lastActivityAt, id: {lt: boundary.id}}] }] } : {}) }, orderBy: [{ lastActivityAt: "desc" }, {id: "desc"}], take: limit+1, select: { id: true, lastActivityAt: true } });
-  const conversations = await Promise.all(rows.slice(0,limit).map(async ({ id }) => { const h = await history(userId,id,1); return { ...h.conversation, latestMessage: h.messages[0] ?? null }; }));
+  const conversations = await Promise.all(rows.slice(0,limit).map(async ({ id }) => { const h = await readHistory(userId,id,1); return { ...h.conversation, latestMessage: h.messages[0] ?? null }; }));
   const notices = await prisma.chatWarning.findMany({ where: { userId }, orderBy: { id: "desc" }, take: 10, select: { id: true, reason: true, createdAt: true, moderationCase: { select: { id: true, appeal: { select: { decision: true } } } } } });
   const { cases, nextBefore: nextCaseBefore } = await ownCases(userId, 20);
-  return { conversations, notices: notices.map((n) => ({ id: n.id, caseId: n.moderationCase.id, reason: n.reason, corrected: n.moderationCase.appeal?.decision === "CORRECT", createdAt: n.createdAt })), cases, nextCaseBefore, nextBefore: rows.length > limit ? `${rows[limit-1].lastActivityAt.toISOString()}_${rows[limit-1].id}` : null, retention: retentionSettings() };
+  const badges = await peerBadges(userId, conversations);
+  return { conversations: conversations.map((c, i) => ({ ...c, peerBadge: badges[i] })), notices: notices.map((n) => ({ id: n.id, caseId: n.moderationCase.id, reason: n.reason, corrected: n.moderationCase.appeal?.decision === "CORRECT", createdAt: n.createdAt })), cases, nextCaseBefore, nextBefore: rows.length > limit ? `${rows[limit-1].lastActivityAt.toISOString()}_${rows[limit-1].id}` : null, retention: retentionSettings() };
 }
 export async function markRead(userId: number, id: number, body: Record<string, unknown>) {
   fields(body,["throughMessageId"]); const messageId = integer(body.throughMessageId);

@@ -1,3 +1,4 @@
+import { TrustBadge } from "@/components/trust-badge";
 import { MeetupActivityLog } from "./meetup-activity";
 import { SignupPhotos } from "@/components/admin/signup-photos";
 import { signupPhotoStorageEnabled } from "@/lib/identity/signup-photos";
@@ -81,7 +82,7 @@ export async function AdminUserDetail({
         <AdminPanel title="Account details">
           <DetailFields
             fields={[
-              ["Display name", record.name],
+              ["Display name", <span key="member">{record.name}<TrustBadge tier={record.badge} /></span>],
               ["Email", record.email],
               ["Role", <StatusBadge key="role" status={record.role} />],
               [
