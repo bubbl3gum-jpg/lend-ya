@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { ListingPause } from "@/components/listing-pause";
+import { listingPauseUntil } from "@/lib/listing-moderation";
 import { LocaleProvider, T } from "@/components/i18n/locale";
 import { readLocale } from "@/lib/i18n/server";
 import { stationSelect, eligibleStationWhere } from "@/lib/mrt/network";
@@ -28,11 +30,14 @@ export default async function EditPage({
     },
   });
   if (!listing || listing.ownerId !== user.id) notFound();
-  const stations = await prisma.mrtStation.findMany({
-    orderBy: { name: "asc" },
-    select: stationSelect,
-    where: eligibleStationWhere,
-  });
+  const [stations, pausedUntil] = await Promise.all([
+    prisma.mrtStation.findMany({
+      orderBy: { name: "asc" },
+      select: stationSelect,
+      where: eligibleStationWhere,
+    }),
+    listingPauseUntil(prisma, user.id),
+  ]);
   return (
     <main>
       <SiteHeader />
@@ -47,6 +52,11 @@ export default async function EditPage({
                 <p role="alert" className="rounded-xl bg-caution-surface p-5">
                   <T id="editor.editRestricted" />
                 </p>
+              ) : pausedUntil ? (
+                <ListingPause
+                  until={pausedUntil.toISOString()}
+                  activeId={listing.status === "ACTIVE" ? id : undefined}
+                />
               ) : (
                 <EditListingForm
                   stations={stations}

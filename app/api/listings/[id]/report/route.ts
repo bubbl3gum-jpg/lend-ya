@@ -56,7 +56,7 @@ export async function POST(
       const current = await tx.listing.findUniqueOrThrow({
         where: { id: listingId },
       });
-      if (current.status !== "ACTIVE") throw new Error("REPORT_UNAVAILABLE");
+      if (current.status !== "ACTIVE" || current.adminRestricted) throw new Error("REPORT_UNAVAILABLE");
       return tx.listingReport.create({
         data: {
           listingId,

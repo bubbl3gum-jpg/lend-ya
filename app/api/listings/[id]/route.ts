@@ -14,6 +14,7 @@ import {
   categoryDetailFields,
   type ListingCategory,
 } from "@/lib/listing-options";
+import { requireListingPublication } from "@/lib/listing-publication";
 import { requireActiveAccounts } from "@/lib/marketplace-permissions";
 import { prisma } from "@/lib/prisma";
 import {
@@ -362,6 +363,11 @@ export async function PATCH(
         if (latest.adminRestricted) throw new Error("LISTING_RESTRICTED");
         if (latest.ownerId !== currentUser.id) throw new Error("OWNER_CHANGED");
 
+        // Hiding an item stays available during a pause. Other edits could
+        // repurpose a published listing, including a media-only replacement.
+        const hideOnly =
+          status === "INACTIVE" && !mediaChanged && Object.keys(data).length === 1;
+        if (!hideOnly) await requireListingPublication(tx, currentUser.id);
         if (mediaChanged || status === "ACTIVE") {
           saveStep = "media.list";
           const current = await tx.listingMedia.findMany({

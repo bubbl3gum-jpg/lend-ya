@@ -246,6 +246,14 @@ async function installListingRemoval(client: Client) {
   const sql = await readFile(resolve("prisma/migrations/20261227000000_listing_removal/migration.sql"), "utf8");
   await client.query(sql);
   await client.query('GRANT UPDATE("removedAt") ON public."Listing" TO lendya_staging_app');
+  await client.query(await readFile(resolve("prisma/migrations/20261227010000_listing_notices/migration.sql"), "utf8"));
+  await client.query(`
+    GRANT SELECT, UPDATE("closedAt","violationNumber","pausedUntil","reviewRequestedAt","reviewReportId","reviewedAt","reviewDecision")
+      ON public."ListingIncident" TO lendya_staging_app;
+    GRANT SELECT, INSERT("incidentId","reportId",kind,title,escalated), UPDATE("acknowledgedAt",superseded)
+      ON public."ListingNotice" TO lendya_staging_app;
+    GRANT USAGE ON SEQUENCE public."ListingNotice_id_seq" TO lendya_staging_app;
+  `);
 }
 
 async function deploy() {

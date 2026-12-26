@@ -31,6 +31,14 @@ async function exerciseRemoval() {
     decision: "REMOVE", reason: "Confirmed prohibited item",
     expectedUpdatedAt: listing.updatedAt.toISOString(),
   });
+  const notices = await prisma.listingNotice.findMany({
+    where: { incident: { ownerId, listingId } }, orderBy: { id: "asc" },
+    include: { incident: true },
+  });
+  assert.deepEqual(notices.map(n => n.kind), ["OPEN", "REMOVED"]);
+  assert.equal(notices[0].superseded, true);
+  assert.equal(notices[0].acknowledgedAt, null, "a decision must not record owner acknowledgement");
+  assert.equal(notices[1].incident.violationNumber, 1);
   assert.equal((await wallet()).available, before.available);
   assert.equal((await wallet()).held, before.held);
   assert.equal((await prisma.booking.findUniqueOrThrow({ where: { id: pending.id } })).status, "CANCELLED");

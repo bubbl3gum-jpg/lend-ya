@@ -109,6 +109,7 @@ model User {
   chatWarnings ChatWarning[]
   listings          Listing[]
   listingReports    ListingReport[]
+  listingIncidents  ListingIncident[]
   bookingsAsOwner   Booking[]              @relation("BookingOwner")
   bookingsAsRenter  Booking[]              @relation("BookingRenter")
   accountSecurityEvents AccountSecurityEvent[]
@@ -199,6 +200,7 @@ model Listing {
   bookings          Booking[]
   media             ListingMedia[]
   reports           ListingReport[]
+  incidents         ListingIncident[]
 }
 
 model ListingStation {
@@ -350,7 +352,43 @@ model ListingMedia {
   @@index([listingId, createdAt])
 }
 
+// One incident spans overlapping reports. Its id is the first report id.
+model ListingIncident {
+  id                Int       @id
+  ownerId           Int
+  listingId         Int
+  closedAt          DateTime? @db.Timestamptz(3)
+  violationNumber   Int?
+  pausedUntil       DateTime? @db.Timestamptz(3)
+  reviewRequestedAt DateTime? @db.Timestamptz(3)
+  reviewReportId    Int?
+  reviewedAt        DateTime? @db.Timestamptz(3)
+  reviewDecision    String?
+  owner             User      @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  listing           Listing   @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  notices           ListingNotice[]
+  @@unique([ownerId, violationNumber])
+  @@index([listingId])
+  @@index([reviewRequestedAt])
+}
+
+model ListingNotice {
+  id             Int       @id @default(autoincrement())
+  incidentId     Int
+  reportId       Int
+  kind           String
+  title          String
+  escalated      Boolean   @default(false)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  acknowledgedAt DateTime? @db.Timestamptz(3)
+  superseded      Boolean   @default(false)
+  incident       ListingIncident @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+  report         ListingReport   @relation(fields: [reportId], references: [id], onDelete: Restrict)
+  @@index([incidentId, id])
+}
+
 model ListingReport {
+  ownerNotices ListingNotice[]
   supportTickets SupportTicket[] @relation("SupportReport")
 
   id          Int                 @id @default(autoincrement())

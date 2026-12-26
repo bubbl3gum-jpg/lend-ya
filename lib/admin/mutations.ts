@@ -1,4 +1,5 @@
 import "server-only";
+import { recordListingDecision, recordListingRestoration } from "@/lib/listing-moderation";
 import type { Prisma } from "@prisma/client";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -184,6 +185,52 @@ export async function moderateUser(
     return { id, accountStatus: status, auditLogId: log.id };
   });
 }
+export async function decideListingReview(
+  rawId: string,
+  adminId: number,
+  body: Record<string, unknown>,
+) {
+  const id = adminRecordId(rawId);
+  const reason = input(body, ["decision", "expectedStatus", "reason"]);
+  const { decision, expectedStatus } = body;
+  if ((decision !== "KEEP" && decision !== "SUSPEND") ||
+      (expectedStatus !== "ACTIVE" && expectedStatus !== "SUSPENDED"))
+    throw new AdminInputError("Supply the review decision and current account status.");
+  return prisma.$transaction(async (tx) => {
+    await actor(tx, adminId);
+    const review = await tx.listingIncident.findUnique({ where: { id } });
+    if (!review?.reviewRequestedAt) throw new AdminInputError("Review not found.", 404);
+    const { ownerId } = review;
+    const source = await tx.listingReport.findUniqueOrThrow({
+      where: { id: review.reviewReportId ?? id }, select: { reporterId: true },
+    });
+    if (ownerId === adminId || source.reporterId === adminId)
+      throw new AdminInputError("Another administrator must review this account.", 403);
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${ownerId} FOR UPDATE`;
+    const owner = await tx.user.findUniqueOrThrow({
+      where: { id: ownerId }, select: { role: true, accountStatus: true },
+    });
+    if (owner.role !== "USER") throw new AdminInputError("Cannot moderate administrators.", 403);
+    if (owner.accountStatus !== expectedStatus || (decision === "SUSPEND" && expectedStatus !== "ACTIVE"))
+      throw new AdminInputError("Check the current account status and refresh.", 409);
+    const saved = await tx.listingIncident.updateMany({
+      where: { id, reviewedAt: null, reviewRequestedAt: { not: null } },
+      data: { reviewedAt: new Date(), reviewDecision: decision },
+    });
+    if (!saved.count) throw new AdminInputError("Review already completed.", 409);
+    if (decision === "SUSPEND") {
+      await tx.user.update({ where: { id: ownerId }, data: { accountStatus: "SUSPENDED" } });
+      await audit(tx, adminId, "USER_SUSPENDED", "USER", ownerId, reason,
+        { accountStatus: expectedStatus }, { accountStatus: "SUSPENDED", incidentId: id });
+    }
+    const log = await audit(tx, adminId, "LISTING_REVIEW_DECIDED", "USER", ownerId, reason,
+      { accountStatus: expectedStatus, incidentId: id },
+      { incidentId: id, reportId: review.reviewReportId, decision,
+        accountStatus: decision === "SUSPEND" ? "SUSPENDED" : expectedStatus });
+    return { id, decision, auditLogId: log.id };
+  });
+}
+
 export async function moderateListing(
   rawId: string,
   adminId: number,
@@ -203,7 +250,7 @@ export async function moderateListing(
     await tx.$queryRaw`SELECT id FROM "Listing" WHERE id = ${id} FOR UPDATE`;
     const listing = await tx.listing.findUnique({
       where: { id },
-      select: { adminRestricted: true, status: true, removedAt: true },
+      select: { adminRestricted: true, status: true, removedAt: true, title: true },
     });
     if (!listing) throw new AdminInputError("Listing not found.", 404);
     if (listing.removedAt)
@@ -222,6 +269,7 @@ export async function moderateListing(
       where: { id },
       data: { adminRestricted: restricted },
     });
+    if (!restricted) await recordListingRestoration(tx, id, listing.title);
     const log = await audit(
       tx,
       adminId,
@@ -243,9 +291,10 @@ export async function resolveReport(
   const id = adminRecordId(rawId);
   const { decision, expectedUpdatedAt } = body;
   const remove = decision === "REMOVE";
-  const reason = input(body, remove
-    ? ["decision", "reason", "expectedUpdatedAt"]
-    : ["decision", "reason"]);
+  const reason = input(body, ["decision", "reason", ...(remove ? ["expectedUpdatedAt"] : []),
+    ...(decision !== "DISMISS" ? ["escalate"] : [])]);
+  if ("escalate" in body && typeof body.escalate !== "boolean")
+    throw new AdminInputError("Escalation must be a boolean.");
   if (!remove && decision !== "DISMISS" && decision !== "UPHOLD")
     throw new AdminInputError("Decision must be DISMISS, UPHOLD or REMOVE.");
   if (remove && typeof expectedUpdatedAt !== "string")
@@ -254,7 +303,7 @@ export async function resolveReport(
     await actor(tx, adminId);
     const original = await tx.listingReport.findUnique({
       where: { id },
-      select: { listingId: true },
+      select: { listingId: true, listing: { select: { ownerId: true } } },
     });
     if (!original) throw new AdminInputError("Report not found.", 404);
     // Match acceptance's Booking -> Listing lock order. An open report
@@ -263,6 +312,8 @@ export async function resolveReport(
       await tx.$queryRaw`SELECT id FROM "Booking"
         WHERE "listingId" = ${original.listingId} AND status = 'PENDING'
         ORDER BY id FOR UPDATE`;
+    // Serialize the owner's publication gate and consecutive violation numbers.
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${original.listing.ownerId} FOR UPDATE`;
     // All report and listing moderation writers acquire the Listing lock before case state.
     await tx.$queryRaw`SELECT id FROM "Listing" WHERE id = ${original.listingId} FOR UPDATE`;
     const report = await tx.listingReport.findUniqueOrThrow({ where: { id } });
@@ -273,9 +324,9 @@ export async function resolveReport(
       );
     const listing = await tx.listing.findUniqueOrThrow({
       where: { id: report.listingId },
-      select: { adminRestricted: true, status: true, removedAt: true, ownerId: true, updatedAt: true },
+      select: { adminRestricted: true, status: true, removedAt: true, ownerId: true, updatedAt: true, title: true },
     });
-    if (remove && (adminId === listing.ownerId || adminId === report.reporterId))
+    if (adminId === listing.ownerId || adminId === report.reporterId)
       throw new AdminInputError("Another administrator must review this listing.", 403);
     if (remove && (listing.removedAt || listing.updatedAt.toISOString() !== expectedUpdatedAt))
       throw new AdminInputError("Listing changed or was already removed. Refresh and review it again.", 409);
@@ -330,6 +381,7 @@ export async function resolveReport(
         { adminRestricted: true, reportId: id },
       );
     }
+    const outcome = await recordListingDecision(tx, report, listing, decision, body.escalate === true);
     const log = await audit(
       tx,
       adminId,
@@ -341,6 +393,7 @@ export async function resolveReport(
       {
         status,
         decision,
+        ...outcome,
         listingId: report.listingId,
         adminRestricted: status === "REVIEWED" || listing.adminRestricted,
       },

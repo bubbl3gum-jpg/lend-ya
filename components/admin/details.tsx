@@ -2,6 +2,7 @@ import { TrustBadge } from "@/components/trust-badge";
 import { MeetupActivityLog } from "./meetup-activity";
 import { SignupPhotos } from "@/components/admin/signup-photos";
 import { signupPhotoStorageEnabled } from "@/lib/identity/signup-photos";
+import { OwnerListingReviews } from "./listing-reviews";
 import { AdminActionForm } from "@/components/admin/action-form";
 import { RentalCharges } from "@/components/rental-charges";
 import { adminBookingBilling } from "@/lib/wallet/service";
@@ -150,6 +151,9 @@ export async function AdminUserDetail({
             <SignupPhotos key={viewerId + ":" + record.id} userId={record.id} viewerId={viewerId} />
           </AdminPanel>
         </div>
+      )}
+      {record.role === "USER" && record.id !== viewerId && (
+        <OwnerListingReviews ownerId={record.id} status={record.accountStatus} />
       )}
       {record.role === "USER" ? (
         <AdminActionForm

@@ -1,3 +1,4 @@
+import type { ListingNotice } from "../lib/listing-notice-types";
 import { founderFixture } from "./support/founder-fixture";
 import { nextDevBundlerArgs } from "./support/next-bundler";
 import { connectTestDatabase } from "./support/test-database";
@@ -29,6 +30,8 @@ type Booking = {
   dispute: Record<string, unknown>;
 };
 type Payload = {
+  notices: ListingNotice[];
+  pausedUntil: string | null;
   listings: { id: number }[];
   error: string;
   user: { id: number; role: string };
@@ -111,6 +114,10 @@ test(
         cookie: response.headers.get("set-cookie")?.split(";")[0] ?? "",
       };
     };
+    const noticeHistory = (who: User, query = "") =>
+      api(`/api/listing-notices${query}`, who.cookie, "GET", undefined, {
+        "X-Listing-Viewer": String(who.id),
+      });
     const account = async (name: string): Promise<User> => {
       const email = `4b-${name}-${tag}@example.test`,
         r = await api("/api/auth/register", "", "POST", {
@@ -890,6 +897,10 @@ test(
           assert.equal(listing.status, "INACTIVE");
           assert.equal(listing.adminRestricted, true);
           assert.ok(listing.removedAt);
+          const removed = (await noticeHistory(owner, "?unread=1")).json.notices;
+          assert.equal(removed[0].kind, "REMOVED");
+          assert.equal(removed[0].listingId, id);
+          assert.equal(removed[0].removed, true);
           assert.equal((await detail(pending.json.booking.id)).status, "CANCELLED");
           assert.equal((await detail(accepted.json.booking.id)).status, "CONFIRMED");
           const queue = await api("/api/admin/bookings?removedPickups=true", admin.cookie);
@@ -1424,14 +1435,39 @@ test(
           await expect(
             page.getByRole("combobox", { name: "Decision" }),
           ).toHaveValue("true", { timeout: 15000 });
-          const l = await createListing();
+          // Isolate the browser examples from the original owner’s two prior incidents.
+          const browserPublisher = await account("BrowserPublisher");
+          const l = await createListing(browserPublisher, "Test camera");
           const report = await api(
             `/api/listings/${l.json.listing.id}/report`,
             borrower.cookie,
             "POST",
-            { reason: "Browser case allegation" },
+            { reason: "Safety concern", description: "Browser case allegation" },
           );
           assert.equal(report.status, 201);
+          await userContext.clearCookies();
+          await userContext.addCookies([
+            { name: "p2p_session", value: browserPublisher.cookie.split("=")[1], url: base },
+          ]);
+          await userPage.bringToFront();
+          await userPage.goto(base + "/dashboard");
+          const notice = userPage.getByRole("dialog").filter({ hasText: "Your listing is under review" });
+          await expect(notice).toBeVisible({ timeout: 15000 });
+          await expect(notice).not.toContainText("Browser case allegation");
+          await expect(notice).toContainText("Safety concern");
+          await userPage.screenshot({ path: path.join(process.env.MRT_TEST_ARTIFACT_DIR!, "listing-notice.png") });
+          await notice.getByRole("button", { name: "Understood" }).click();
+          await expect(notice).toBeHidden();
+          await expect.poll(async () =>
+            (await noticeHistory(browserPublisher, "?unread=1")).json.notices.length,
+          ).toBe(0);
+          await userPage.goto(base + "/account/listing-notices");
+          await expect(userPage.getByRole("heading", { name: "Your listing is under review" })).toBeVisible();
+          await expect(userPage.getByRole("button", { name: "Understood" })).toHaveCount(0);
+          await userContext.clearCookies();
+          await userContext.addCookies([
+            { name: "p2p_session", value: outsider.cookie.split("=")[1], url: base },
+          ]);
           await page.goto(`${base}/admin/reports/${report.json.report.id}`);
           await page
             .getByRole("combobox", { name: "Decision" })
@@ -1443,12 +1479,12 @@ test(
           await expect(
             page.getByRole("button", { name: "Confirm decision", exact: true }),
           ).toHaveCount(0);
-          const flagged = await createListing();
+          const flagged = await createListing(browserPublisher);
           assert.equal(flagged.status, 201, flagged.text);
           const accepted = await requestBooking(flagged.json.listing.id);
           assert.equal(accepted.status, 201, accepted.text);
           const acceptedId = accepted.json.booking.id;
-          assert.equal((await patch(acceptedId, "accept")).status, 200);
+          assert.equal((await patch(acceptedId, "accept", browserPublisher)).status, 200);
           const prohibited = await api(
             `/api/listings/${flagged.json.listing.id}/report`,
             borrower.cookie,
@@ -1458,6 +1494,7 @@ test(
           assert.equal(prohibited.status, 201, prohibited.text);
           await page.goto(`${base}/admin/reports/${prohibited.json.report.id}`);
           await page.getByRole("combobox", { name: "Decision" }).selectOption("REMOVE");
+          await page.getByRole("checkbox", { name: "Escalate for immediate account review" }).check();
           await page.getByLabel("Required administrative reason").fill("Confirmed prohibited item");
           await expect(page.getByText(/This listing cannot be restored/)).toBeVisible();
           await page.getByRole("button", { name: "Confirm decision" }).scrollIntoViewIfNeeded();
@@ -1470,6 +1507,12 @@ test(
           await expect(page.getByText("Review accepted pickups")).toBeVisible();
           await expect(page.locator(`a[href="/admin/bookings/${acceptedId}"]`).first()).toBeVisible();
           assert.equal((await detail(acceptedId)).status, "CONFIRMED");
+          await page.goto(base + "/admin/reports");
+          const reviewLink = page.locator(`a[href="/admin/users/${browserPublisher.id}#listing-review-${prohibited.json.report.id}"]`);
+          await expect(reviewLink).toBeVisible({ timeout: 15000 });
+          await reviewLink.click();
+          const reviewPanel = page.locator("#listing-review-" + prohibited.json.report.id);
+          await expect(reviewPanel.getByRole("combobox", { name: "Decision" })).toBeVisible({ timeout: 15000 });
           await page.goto(`${base}/admin/listings/${flagged.json.listing.id}`);
           await expect(page.getByRole("combobox", { name: "Decision" })).toHaveCount(0);
           const rental = await inUse();
@@ -1586,6 +1629,142 @@ test(
           await userContext.close();
           assert.deepEqual(leakedQueries, [], "Administrative text must never enter navigation URLs");
           await context.close();
+        },
+      );
+      await t.test(
+        "private owner notices deduplicate reports and escalate only confirmed listing incidents",
+        async () => {
+          const publisher = await account("NoticePublisher");
+          const baseline = await pool.query('SELECT "accountStatus", "trustScore" FROM "User" WHERE id=$1', [publisher.id]);
+          const notices = async (query = "") => {
+            const response = await noticeHistory(publisher, query);
+            assert.equal(response.status, 200, response.text);
+            assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+            assert.doesNotMatch(response.text, /private-fixture|reporterId|decisionReason|@example\.test/);
+            return response.json;
+          };
+          const publish = async (title: string) => {
+            const response = await createListing(publisher, title);
+            assert.equal(response.status, 201, response.text);
+            return response.json.listing.id;
+          };
+          const report = async (listingId: number, who = borrower, reason = "Prohibited item") => {
+            const result = await api(`/api/listings/${listingId}/report`, who.cookie, "POST", {
+              reason, description: "private-fixture description",
+            });
+            assert.equal(result.status, 201, result.text);
+            return result.json.report.id;
+          };
+          const decide = async (id: number, decision: "UPHOLD" | "DISMISS", extra = {}) => {
+            const result = await api(`/api/admin/reports/${id}/resolve`, admin.cookie, "POST", {
+              decision, reason: "private-fixture decision notes", ...extra,
+            });
+            assert.equal(result.status, 200, result.text);
+          };
+
+          assert.equal((await api("/api/listing-notices")).status, 401);
+          const cleared = await publish("Cleared item");
+          const first = await report(cleared, borrower, "private-fixture free text");
+          const other = await report(cleared, outsider);
+          const opened = (await notices("?unread=1")).notices;
+          assert.equal(opened.length, 1);
+          assert.equal(opened[0].kind, "OPEN");
+          assert.equal(opened[0].violationNumber, null);
+          assert.equal(opened[0].listingId, cleared);
+          assert.equal((await notices()).notices.length, 1);
+          assert.deepEqual((await noticeHistory(borrower)).json.notices, []);
+          const ack = `/api/listing-notices/${opened[0].id}/acknowledge`;
+          const headers = (who: User, Origin = base) => ({ Origin, "X-Listing-Viewer": String(who.id) });
+          assert.ok([403, 404].includes((await api(ack, borrower.cookie, "POST", {}, headers(borrower))).status));
+          assert.equal((await api(ack, publisher.cookie, "POST", {}, headers(publisher, "https://evil.example"))).status, 403);
+          assert.equal((await notices("?unread=1")).notices.length, 1);
+          assert.equal((await api(ack, publisher.cookie, "POST", {}, headers(publisher))).status, 200);
+          assert.deepEqual((await notices("?unread=1")).notices, []);
+          assert.ok((await notices()).notices[0].acknowledgedAt);
+          await decide(first, "DISMISS");
+          assert.equal((await notices()).notices.length, 1, "another report still awaits review");
+          await decide(other, "DISMISS");
+          assert.equal((await notices()).notices[0].kind, "DISMISSED");
+          assert.equal((await notices()).pausedUntil, null);
+
+          const one = await publish("First incident");
+          const ids = await Promise.all([report(one), report(one, outsider)]);
+          await Promise.all(ids.map(id => decide(id, "UPHOLD")));
+          const decisions = (await notices()).notices.filter(n => n.listingId === one && n.kind === "RESTRICTED");
+          assert.deepEqual(decisions.map(n => n.violationNumber), [1]);
+          assert.equal((await statusListing(one, false, true)).status, 200);
+          assert.equal((await notices()).notices[0].kind, "RESTORED");
+
+          const two = await publish("Serious incident");
+          await decide(await report(two), "UPHOLD", { escalate: true });
+          const serious = await notices();
+          assert.equal(serious.notices[0].violationNumber, 2);
+          assert.equal(serious.notices[0].escalated, true);
+          assert.equal(serious.pausedUntil, null);
+
+          const three = await publish("Third incident");
+          const four = await publish("Fourth incident");
+          const unaffected = await publish("Unrelated listing");
+          await decide(await report(three), "UPHOLD");
+          const paused = await notices();
+          assert.equal(paused.notices[0].violationNumber, 3);
+          assert.ok(paused.pausedUntil);
+          const duration = Date.parse(paused.pausedUntil) - Date.parse(paused.notices[0].createdAt);
+          assert.ok(Math.abs(duration - 7 * 86400_000) < 5000);
+          assert.equal((await createListing(publisher, "Blocked new listing")).status, 403);
+          const existing = `/api/listings/${unaffected}`;
+          assert.equal((await api(existing)).status, 200);
+          assert.equal((await api(existing, publisher.cookie, "PATCH", { status: "INACTIVE" })).status, 200);
+          assert.equal((await api(existing, publisher.cookie, "PATCH", { status: "ACTIVE" })).status, 403);
+          await assert.rejects(
+            pool.query('UPDATE "Listing" SET status=$1 WHERE id=$2', ["ACTIVE", unaffected]),
+            { code: "23514" },
+          );
+
+          await decide(await report(four), "UPHOLD");
+          const review = await notices();
+          assert.equal(review.notices[0].violationNumber, 4);
+          assert.equal(review.notices[0].escalated, true);
+          assert.equal(review.pausedUntil, paused.pausedUntil);
+          const queued = await pool.query(
+            'SELECT id, "violationNumber" FROM "ListingIncident" WHERE "ownerId"=$1 AND "reviewRequestedAt" IS NOT NULL AND "reviewedAt" IS NULL ORDER BY "violationNumber"',
+            [publisher.id],
+          );
+          assert.deepEqual(queued.rows.map(r => r.violationNumber), [2, 4]);
+          const after = await pool.query('SELECT "accountStatus", "trustScore" FROM "User" WHERE id=$1', [publisher.id]);
+          assert.deepEqual(after.rows, baseline.rows, "review must not suspend the account or change reputation");
+
+          const [second, fourth] = queued.rows;
+          const resolveReview = (id: number, decision: "KEEP" | "SUSPEND", actor = admin) =>
+            api(`/api/admin/listing-reviews/${id}`, actor.cookie, "POST", {
+              decision, reason: "private-fixture manual review", expectedStatus: "ACTIVE",
+            }, { Origin: base });
+          assert.equal((await resolveReview(second.id, "KEEP", publisher)).status, 403);
+          const keep = await resolveReview(second.id, "KEEP");
+          assert.equal(keep.status, 200, keep.text);
+          assert.equal((await resolveReview(second.id, "SUSPEND")).status, 409);
+          assert.equal((await notices()).pausedUntil, paused.pausedUntil, "keeping the account active preserves the publishing pause");
+
+          // Simulate the end of the seven days in this isolated test database.
+          await pool.query(
+            'UPDATE "ListingIncident" SET "pausedUntil"=clock_timestamp() WHERE "ownerId"=$1 AND "violationNumber"=3',
+            [publisher.id],
+          );
+          assert.equal((await notices()).pausedUntil, null);
+          assert.equal((await api(existing, publisher.cookie, "PATCH", { status: "ACTIVE" })).status, 200);
+          await publish("Publication resumed");
+
+          assert.equal((await resolveReview(fourth.id, "SUSPEND", borrower)).status, 403);
+          const suspend = await resolveReview(fourth.id, "SUSPEND");
+          assert.equal(suspend.status, 200, suspend.text);
+          assert.equal((await resolveReview(fourth.id, "SUSPEND")).status, 409);
+          const decisionsRecorded = await pool.query(
+            'SELECT "reviewDecision" FROM "ListingIncident" WHERE "ownerId"=$1 AND "reviewedAt" IS NOT NULL ORDER BY "violationNumber"',
+            [publisher.id],
+          );
+          assert.deepEqual(decisionsRecorded.rows.map(row => row.reviewDecision), ["KEEP", "SUSPEND"]);
+          const suspended = await pool.query('SELECT "accountStatus" FROM "User" WHERE id=$1', [publisher.id]);
+          assert.equal(suspended.rows[0].accountStatus, "SUSPENDED");
         },
       );
     } finally {

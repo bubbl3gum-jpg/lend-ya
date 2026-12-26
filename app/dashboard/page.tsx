@@ -17,6 +17,7 @@ import { bookingPoints } from "@/lib/meetup/counter-store";
 import { memberHandoffs } from "@/lib/trust/service";
 import { formatCredits } from "@/lib/wallet/types";
 import { readLocale } from "@/lib/i18n/server";
+import { safeListingCategory } from "@/lib/listing-notice-types";
 import { LocaleProvider, T } from "@/components/i18n/locale";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -252,7 +253,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                       {reports.map(report => (
                         <li key={report.id}>
                           <strong>{report.listing.title}</strong> · #{report.id}
-                          <p>{report.reason} · {report.status === "OPEN"
+                          <p>{safeListingCategory(report.reason)} · {report.status === "OPEN"
                             ? "Pending administrator review"
                             : report.status === "REVIEWED" ? "Resolved · upheld" : "Resolved · dismissed"}</p>
                           {report.listing.removedAt && <p>Listing removed by administration</p>}
@@ -263,6 +264,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                   </details>
                 )}
                 <nav className="rental-account" aria-label="Account links">
+                  {currentUser.role === "USER" && (
+                    <Link href="/account/listing-notices" prefetch={false}>
+                      {locale === "zh-TW" ? "刊登通知" : "Listing notices"}
+                    </Link>
+                  )}
                   <Link href="/account">Account settings</Link>
                   <Link href={`/profile/${currentUser.id}`}>My public trust profile</Link>
                   <Link href="/account/verification">Trustworthiness &amp; verification</Link>

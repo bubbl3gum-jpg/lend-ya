@@ -1,5 +1,6 @@
 import { stationSelect, eligibleStationWhere } from "@/lib/mrt/network";
 import { parseStationIds } from "@/lib/listing-input";
+import { requireListingPublication } from "@/lib/listing-publication";
 import { requireActiveAccounts } from "@/lib/marketplace-permissions";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -204,6 +205,7 @@ export async function POST(request: Request): Promise<Response> {
     try {
       const listing = await prisma.$transaction(async (tx) => {
         await requireActiveAccounts(tx, [currentUser.id]);
+        await requireListingPublication(tx, currentUser.id);
         return tx.listing.create({
           data: {
             title,

@@ -15,12 +15,14 @@ const sections = [
 
 export function AccountShell({
   showWallet,
+  showListingNotices,
   header,
   children,
   initialTheme,
   initialLocale,
 }: {
   showWallet: boolean;
+  showListingNotices: boolean;
   initialTheme: Appearance;
   initialLocale: Locale;
   header: React.ReactNode;
@@ -28,7 +30,7 @@ export function AccountShell({
 }) {
   return (
     <HeritageSurface initialTheme={initialTheme} initialLocale={initialLocale}>
-      <AccountShellContent header={header} showWallet={showWallet}>
+      <AccountShellContent header={header} showWallet={showWallet} showListingNotices={showListingNotices}>
         {children}
       </AccountShellContent>
     </HeritageSurface>
@@ -36,16 +38,18 @@ export function AccountShell({
 }
 function AccountShellContent({
   showWallet,
+  showListingNotices,
   header,
   children,
 }: {
   showWallet: boolean;
+  showListingNotices: boolean;
   header: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
   const pathname = usePathname();
-  const localized = ["/account", "/account/identity", "/account/wallet"].includes(pathname);
+  const localized = ["/account", "/account/identity", "/account/wallet", "/account/listing-notices"].includes(pathname);
   return (
     <>
       <a className="catalogue-skip" href="#account-content">
@@ -65,6 +69,15 @@ function AccountShellContent({
                 {t(label)}
               </Link>
             ))}
+            {showListingNotices && (
+              <Link
+                href="/account/listing-notices"
+                prefetch={false}
+                aria-current={pathname === "/account/listing-notices" ? "page" : undefined}
+              >
+                {locale === "zh-TW" ? "刊登通知" : "Listing notices"}
+              </Link>
+            )}
             {showWallet && (
               <Link
                 href="/account/wallet"

@@ -1,0 +1,9 @@
+{
+  "adminApiRoutes": [
+    {
+      "file": "app/api/admin/listing-reviews/[id]/route.ts",
+      "sha256": "2bbcf45c39494c764a144bc462ad47b250bd9ac9b074b2979adfa7a5461fc7c8"
+    }
+  ],
+  "boundary": "POST requires an active administrator, same-origin JSON and a reason. The transaction rechecks the actor, locks the owner, checks expected account status and resolves a pending review once. KEEP preserves account status. SUSPEND only applies to active, non-staff users. Both decisions are audited. A report never suspends an account automatically."
+}

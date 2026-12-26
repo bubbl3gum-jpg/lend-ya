@@ -14,6 +14,7 @@ export default async function AccountLayout({
   if (!user) redirect("/login");
   return (
     <AccountShell
+      showListingNotices={user.role === "USER"}
       showWallet={user.role === "USER" && (await memberWalletEnabled(user.id))}
       initialTheme={await readAppearance()}
       initialLocale={await readLocale()}

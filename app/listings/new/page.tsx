@@ -1,6 +1,8 @@
 import { professorStep } from "@/lib/identity/professor-onboarding";
 import { ProfessorOnboarding } from "@/components/professor-onboarding";
 import Link from "next/link";
+import { ListingPause } from "@/components/listing-pause";
+import { listingPauseUntil } from "@/lib/listing-moderation";
 import { LocaleProvider, T } from "@/components/i18n/locale";
 import { readLocale } from "@/lib/i18n/server";
 import { SiteHeader } from "@/components/site-header";
@@ -17,10 +19,13 @@ export default async function NewListingPage() {
     redirect("/login");
   }
 
-  const stations = await prisma.mrtStation.findMany({
-    where: { operational: true, canonicalId: { not: null } },
-    orderBy: { name: "asc" },
-  });
+  const [stations, pausedUntil] = await Promise.all([
+    prisma.mrtStation.findMany({
+      where: { operational: true, canonicalId: { not: null } },
+      orderBy: { name: "asc" },
+    }),
+    listingPauseUntil(prisma, currentUser.id),
+  ]);
 
   return (
     <main>
@@ -44,6 +49,8 @@ export default async function NewListingPage() {
                 >
                   <T id="editor.suspended" />
                 </p>
+              ) : pausedUntil ? (
+                <ListingPause until={pausedUntil.toISOString()} />
               ) : (
                 <CreateListingForm stations={stations} />
               )}

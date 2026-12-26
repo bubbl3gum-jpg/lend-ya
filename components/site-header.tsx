@@ -11,6 +11,7 @@ import { readAppearance } from "@/lib/heritage/appearance";
 import { chatAvailable } from "@/lib/chat/config";
 import { getCurrentUser } from "@/lib/auth";
 import { LogoutButton } from "@/components/logout-button";
+import { ListingNoticePopup } from "@/components/listing-notices";
 import { MemberAnnouncements } from "@/components/member-announcements";
 import { stagingMemberNotices } from "@/lib/announcements/service";
 import { stagingOrigin } from "@/lib/staging-config";
@@ -88,6 +89,7 @@ export async function SiteHeader({
   const content = (
     <>
       {header}
+      {currentUser?.role === "USER" && <ListingNoticePopup key={currentUser.id} viewer={currentUser.id} />}
       {currentUser && stagingOrigin() ? (
         <Suspense fallback={null}>
           <PublishedAnnouncements />

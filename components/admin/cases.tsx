@@ -1,5 +1,6 @@
 import { MeetupActivityLog } from "./meetup-activity";
 import { HandoffVideos } from "@/components/handoff-videos";
+import { ListingReviewQueue } from "./listing-reviews";
 import { ReportCenter } from "@/components/report-center";
 import { reportSession } from "@/lib/reporting";
 import { DamageReview } from "../damage-review";
@@ -48,7 +49,13 @@ export async function AdminCaseDirectory({
         : kind[0].toUpperCase() + kind.slice(1);
   if(kind==="reports" && !Array.from(params.keys()).some(k=>["status","q","page","pageSize"].includes(k))){
     const session=await reportSession();
-    if(session?.admin)return <><AdminTitle title="Reports" description="Review member concerns, meetup help and rental cases."/><ReportCenter session={session} params={await searchParams}/></>;
+    if (session?.admin) return (
+      <>
+        <AdminTitle title="Reports" description="Review member concerns, meetup help and rental cases." />
+        <ListingReviewQueue />
+        <ReportCenter session={session} params={await searchParams} />
+      </>
+    );
   }
   let data: Awaited<ReturnType<typeof caseDirectory>> | undefined,
     inputError: string | undefined;
@@ -83,6 +90,7 @@ export async function AdminCaseDirectory({
             : "Review the original submissions and record accountable decisions."
         }
       />
+      {kind === "reports" && <ListingReviewQueue />}
       {kind === "reports" && <Link className="underline" href="/admin/reports">All reports</Link>}
       {queue.length>0 && <section className="mb-5 grid gap-2 rounded-2xl border border-line bg-wash p-4">
         <h2 className="font-semibold">Damage claims ready for review</h2>
@@ -157,6 +165,7 @@ export async function AdminCaseDirectory({
                   "LISTING_RESTORED",
                   "LISTING_REMOVED",
                   "REPORT_RESOLVED",
+                  "LISTING_REVIEW_DECIDED",
                   "DISPUTE_RESOLVED",
       "EVIDENCE_VIEWED",
       "CHAT_CASE_CLAIMED", "CHAT_EVIDENCE_VIEWED", "CHAT_LOG_VIEWED", "SIGNUP_PHOTOS_VIEWED", "CHAT_CASE_DECIDED", "CHAT_WARNING", "CHAT_REVIEWER_GRANT",
@@ -400,6 +409,7 @@ export async function AdminCaseDetail({
           <AdminActionForm
             key={record.listing.updatedAt.toISOString()}
             title="Resolve listing report"
+            allowEscalation
             endpoint={`/api/admin/reports/${id}/resolve`}
             options={[
               { value: "", label: "Choose a decision" },
@@ -409,7 +419,7 @@ export async function AdminCaseDetail({
                 {
                   value: "REMOVE",
                   label: "Remove listing permanently",
-                  warning: `This listing cannot be restored. Pending requests (${record.listing._count.bookings}) will be cancelled and their deposit holds released. Accepted bookings stay on record for review. The owner’s account stays unchanged.`,
+                  warning: `This listing cannot be restored. Pending requests (${record.listing._count.bookings}) will be cancelled and their deposit holds released. Accepted bookings stay on record for review. This action does not automatically suspend the owner.`,
                   confirmation: `Permanently remove “${record.listing.title}” (#${record.listingId})? This cancels pending requests and releases their holds. Accepted bookings remain for review. This cannot be undone.`,
                   extra: { expectedUpdatedAt: record.listing.updatedAt.toISOString() },
                 },

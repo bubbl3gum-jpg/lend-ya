@@ -16,7 +16,7 @@ test("USD display retains zero, fractional and DECIMAL(12,2) maximum values in e
   }
 });
 test("exact locales, complete typed catalogues and matching interpolation contracts", () => {
-  assert.equal(Object.keys(en).length, 467);
+  assert.equal(Object.keys(en).length, 473);
   assert.equal(message("en","wallet.damageDebit"), "Damage paid from deposit");
   assert.equal(message("zh-TW","wallet.damageCredit"), "損害賠償收入");
   assert.equal(message("en", "install.link"), "Install Hustlen’");
@@ -30,6 +30,7 @@ test("exact locales, complete typed catalogues and matching interpolation contra
   assert.equal(en["nav.messages"], "Inbox");
   assert.equal(zhTW["nav.messages"], "收件匣");
   for (const id of [
+    "editor.pauseTitle", "editor.pauseUntil", "editor.pauseNotices", "editor.pauseHide", "editor.pauseHideInfo", "editor.pauseHidden",
     "auth.phone", "auth.phoneHelp", "nav.unread", "listing.trustDeposit", "listing.trustScore", "listing.scorePending", "listing.ownerReviews", "listing.noReviews", "listing.chatHint",
     "wallet.held","wallet.depositHeld","wallet.depositReleased","wallet.rentalFee","wallet.income","wallet.booking"] as const) {
     assert.ok(en[id].trim() && zhTW[id].trim());

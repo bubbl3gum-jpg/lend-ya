@@ -20,6 +20,7 @@ export function AdminActionForm({
   field = "decision",
   fixed = {},
   dispute = false,
+  allowEscalation = false,
 }: {
   endpoint: string;
   method?: "POST" | "PATCH";
@@ -28,6 +29,7 @@ export function AdminActionForm({
   field?: string;
   fixed?: Record<string, string | boolean | null>;
   dispute?: boolean;
+  allowEscalation?: boolean;
 }) {
   const ready = useSyncExternalStore(subscribeHydration, clientReady, serverNotReady);
   const router = useRouter(),
@@ -54,9 +56,11 @@ export function AdminActionForm({
             selected = String(form.get(field)),
             option = options.find((entry) => entry.value === selected);
           if (!selected || !option || busy || !ready) return;
+          const escalate = allowEscalation && (selected === "UPHOLD" || selected === "REMOVE") && form.has("escalate");
           if (
             !window.confirm(
-              option.confirmation ?? `Confirm ${title}: ${selected}? This action will be recorded in the audit log.`,
+              (option.confirmation ?? `Confirm ${title}: ${selected}? This action will be recorded in the audit log.`) +
+              (escalate ? " Also escalate for immediate account review?" : ""),
             )
           )
             return;
@@ -70,6 +74,7 @@ export function AdminActionForm({
               [field]: field === "restricted" ? selected === "true" : selected,
               reason: String(form.get("reason")),
             };
+            if (escalate) body.escalate = true;
             if (dispute) {
               body.outcome = String(form.get("outcome"));
               body.adminNotes = String(form.get("adminNotes"));
@@ -114,6 +119,19 @@ export function AdminActionForm({
           </select>
         </label>
         {warning && <p role="status" className="text-sm font-medium">{warning}</p>}
+        {allowEscalation && (selection === "UPHOLD" || selection === "REMOVE") && (
+          <div className="grid gap-3 text-sm">
+            <p>
+              Overlapping reports count as one confirmed incident. The first triggers a formal warning, the second a final warning,
+              the third a seven-day publishing pause and the fourth or later an account suspension review.
+            </p>
+            <label key={selection} className="flex items-center gap-3 font-medium">
+              <input type="checkbox" name="escalate" className="size-5" />
+              Escalate for immediate account review
+            </label>
+            <p>Use this for serious violations. An administrator decides separately whether to suspend the account.</p>
+          </div>
+        )}
         {dispute ? (
           <>
             <label className="grid gap-1 text-sm">
