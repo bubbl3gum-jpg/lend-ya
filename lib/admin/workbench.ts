@@ -76,13 +76,24 @@ export async function getOperationsWorkbench(params: URLSearchParams) {
   return prisma.$transaction(
     async (tx) => {
       const rows = queueRows(asOf);
-      const counts = await tx.$queryRaw<
-        { category: WorkbenchCategory; total: number; matching: number }[]
-      >`${rows}
-      SELECT category,count(*)::int total,count(*) FILTER (WHERE ${query.recordId}::int IS NULL OR id=${query.recordId})::int matching FROM entries GROUP BY category`;
-      const entries = await tx.$queryRaw<EntryRow[]>`${rows}
-      SELECT * FROM entries WHERE category=${query.category} AND (${query.recordId}::int IS NULL OR id=${query.recordId})
-      ORDER BY "recordedAt" ASC,id ASC LIMIT ${query.pageSize} OFFSET ${(query.page - 1) * query.pageSize}`;
+      // One materialization of the entire queue serves counts AND the page.
+      // The outer join keeps counts available even for an empty/out-of-range page.
+      type Count = { category: WorkbenchCategory; total: number; matching: number };
+      const results = await tx.$queryRaw<((EntryRow | { id: null }) & { counts: Count[] })[]>`${rows},
+        totals AS (
+          SELECT category,count(*)::int total,
+            count(*) FILTER (WHERE ${query.recordId}::int IS NULL OR id=${query.recordId})::int matching
+          FROM entries GROUP BY category
+        )
+        SELECT summary.counts,p.*
+        FROM (SELECT COALESCE(jsonb_agg(totals), '[]'::jsonb) counts FROM totals) summary
+        LEFT JOIN (
+          SELECT * FROM entries WHERE category=${query.category} AND (${query.recordId}::int IS NULL OR id=${query.recordId})
+          ORDER BY "recordedAt",id LIMIT ${query.pageSize} OFFSET ${(query.page - 1) * query.pageSize}
+        ) p ON true
+        ORDER BY p."recordedAt",p.id`;
+      const counts = results[0].counts;
+      const entries = results.filter(row => row.id !== null);
       const activity = await tx.adminAuditLog.findMany({
         where: {
           targetType: {
@@ -108,7 +119,12 @@ export async function getOperationsWorkbench(params: URLSearchParams) {
         totalPages: Math.max(1, Math.ceil(totalMatching / query.pageSize)),
         items: entries.map(
           (entry): WorkbenchEntry => ({
-            ...entry,
+            id: entry.id,
+            kind: entry.kind,
+            category: entry.category,
+            status: entry.status,
+            relatedId: entry.relatedId,
+            reasons: entry.reasons,
             recordedAt: entry.recordedAt.toISOString(),
             endAt: entry.endAt?.toISOString() ?? null,
             href: investigationHref(

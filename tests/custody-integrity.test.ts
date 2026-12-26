@@ -33,7 +33,19 @@ test("listing history, investigation plans and old-writer fencing on owned synth
   await db.query("ANALYZE");
   const listing=listings[0].id;
   const booking=(await db.query('SELECT id FROM "Booking" WHERE "listingId"=$1 ORDER BY id LIMIT 1',[listing])).rows[0].id;
-  const queue=queueRows(new Date()), checkpoint=bookingCheckpointRows(true);
+  const now = new Date();
+  const queue=queueRows(now), checkpoint=bookingCheckpointRows(true);
+  // Scoped detail reads must give the same flags as the full workbench.
+  const detail = queueRows(now, { bookingId: booking });
+  const listingDetail = queueRows(now, { listingId: listing });
+  const reasons = async (rows: ReturnType<typeof queueRows>, kind: string, id: number) =>
+    (await db.query(rows.text + ` SELECT category,reasons FROM entries
+      WHERE kind=$${rows.values.length + 1} AND id=$${rows.values.length + 2} ORDER BY category`,
+      [...rows.values,kind,id])).rows;
+  assert.deepEqual(await reasons(detail, "BOOKING", booking), await reasons(queue, "BOOKING", booking));
+  assert.deepEqual(await reasons(listingDetail, "LISTING", listing), await reasons(queue, "LISTING", listing));
+  assert.equal((await db.query(detail.text+' SELECT * FROM flags',detail.values)).rowCount,1);
+  assert.equal((await db.query(listingDetail.text+' SELECT * FROM flags',listingDetail.values)).rowCount,20);
   const competing=await db.query(queue.text+` SELECT id FROM entries WHERE 'MULTIPLE_POSSIBLE_HOLDERS'=ANY(reasons)`,queue.values);
   assert.equal(competing.rows.length,32);
   const samples: Array<[string,string,unknown[]]> = [
@@ -43,6 +55,7 @@ test("listing history, investigation plans and old-writer fencing on owned synth
       bool_or("openCase" OR status IN ('INSPECTION','DISPUTED')) FROM "RentalCustody" WHERE "listingId"=$1`,[listing]],
     ["participant",'SELECT "pickupAt","receivedAt","openCase",inspected,ambiguous FROM "RentalCustody" WHERE "bookingId"=$1',[booking]],
     ["investigation",checkpoint.text+' WHERE b.id=$1',[booking]],
+    ["detail",detail.text+" SELECT category,reasons FROM entries WHERE kind='BOOKING'", detail.values],
     ["workbench",queue.text+" SELECT category,count(*) FROM entries GROUP BY category",queue.values],
   ];
   const plans: Record<string,unknown>={};

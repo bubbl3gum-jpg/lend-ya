@@ -319,8 +319,11 @@ async function arrivals(
   tx: Tx,
   b: Pick<Booking, "id" | "ownerId" | "renterId">,
   p: Purpose,
+  // The status reader already holds the booking lock and has fetched both
+  // checks. Mutation paths always read them fresh inside their transaction.
+  checks?: Awaited<ReturnType<typeof latestChecks>>,
 ) {
-  const { owner, borrower } = await latestChecks(tx, b, p),
+  const { owner, borrower } = checks ?? await latestChecks(tx, b, p),
     now = new Date();
   if (
     !owner ||
@@ -1011,10 +1014,12 @@ export async function status(id: number, userId: number) {
     const automatic = await automaticBooking(tx,id);
     let readyForEvidence=false;
     let blockedReason="";
-    const custody = await rentalCustody(tx, id);
-    const physicalStage = p === "PICKUP" ? b.status : returnPhase(custody) ?? (custody.receivedAt ? "RECEIVED" : "UNAVAILABLE");
+    // Pickup uses the locked booking status alone. Only return stages need
+    // the independent physical-custody evidence projection.
+    const custody = p === "RETURN" ? await rentalCustody(tx, id) : null;
+    const physicalStage = custody ? returnPhase(custody) ?? (custody.receivedAt ? "RECEIVED" : "UNAVAILABLE") : b.status;
     if(automatic && ["CONFIRMED","IN_USE"].includes(physicalStage)) {
-      try { await arrivals(tx,b,p); readyForEvidence=true; }
+      try { await arrivals(tx,b,p,checks); readyForEvidence=true; }
       catch(error) { if(!(error instanceof RentalError)) throw error; blockedReason=error.message; }
     }
     // Only project the current public appointment for this booking's two participants.

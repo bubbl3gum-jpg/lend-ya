@@ -62,7 +62,7 @@ export function MarketplaceHomeView({
         <div className="market-grid">
           {data.listings.map((item) => (
             <article key={item.id}>
-              <Link href={`/listings/${item.id}`}>
+              <Link href={`/listings/${item.id}`} prefetch={false}>
                 <div className="listing-image">
                   {item.media[0] ? (
                     <CardPhoto

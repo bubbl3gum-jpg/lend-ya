@@ -136,6 +136,7 @@ export function AdminRecordLink({
   return (
     <Link
       className="font-medium text-brand underline decoration-current underline-offset-4"
+      prefetch={false}
       href={`/admin/${kind}/${id}`}
     >
       {children}

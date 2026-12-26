@@ -4,7 +4,9 @@ import { Prisma } from "@prisma/client";
 export function bookingCheckpointRows(includeReceiptPaths = false) {
   return Prisma.sql`SELECT b.id,b."listingId",c.ambiguous,b.status,b."createdAt",b."endAt",
     c."pickupAt" IS NOT NULL AS handoff_ok, c."receivedAt" IS NOT NULL AS return_ok,
-    ${includeReceiptPaths ? Prisma.sql`(c."receivedAt" IS NOT NULL AND NOT c.enrolled) AS owner_receipt,
+    ${includeReceiptPaths ? Prisma.sql`c."bookingId",c.enrolled,c.prepared,c.submitted,c."openCase",c.inspected,
+      c."inspectionAccepted",c."pickupAt",c."receivedAt",c."pickupProvenance",c."receiptProvenance",c.issued,c.scanned,
+      (c."receivedAt" IS NOT NULL AND NOT c.enrolled) AS owner_receipt,
       (c."receivedAt" IS NOT NULL AND c.enrolled) AS qr_receipt,` : Prisma.empty}
     c.submitted AS return_submitted, c."inspectionAccepted" AS inspection_ok, c."openCase" AS open_case
     FROM "Booking" b JOIN "RentalCustody" c ON c."bookingId"=b.id`;
@@ -12,8 +14,17 @@ export function bookingCheckpointRows(includeReceiptPaths = false) {
 
 // Fixed SQL only. All request values use Prisma's parameter bindings. No evidence,
 // free-text case contents, contact details, credentials or actor names are selected.
-export function queueRows(asOf: Date) {
-  return Prisma.sql`WITH flags AS (${bookingCheckpointRows()}), custody_by_listing AS (
+type DetailScope = { bookingId: number } | { listingId: number } | { reportOnly: true };
+
+export function queueRows(asOf: Date, scope?: DetailScope) {
+  // "flags" feeds several branches and is materialized. Filter before that
+  // boundary on detail pages, preserving ALL competing bookings for a listing.
+  const filter = !scope ? Prisma.empty
+    : "bookingId" in scope ? Prisma.sql`WHERE b.id=${scope.bookingId}`
+    : "listingId" in scope ? Prisma.sql`WHERE b."listingId"=${scope.listingId}`
+    : Prisma.sql`WHERE false`;
+  const detailed = !!scope && "bookingId" in scope;
+  return Prisma.sql`WITH flags AS (${bookingCheckpointRows(detailed)} ${filter}), custody_by_listing AS (
     SELECT "listingId", bool_or(ambiguous) AS uncertain,
       count(*) FILTER (WHERE (handoff_ok OR ambiguous) AND NOT return_ok)>1 AS competing
     FROM flags GROUP BY "listingId"

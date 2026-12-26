@@ -21,6 +21,7 @@ import { recordGrant, readWallet } from "../lib/wallet/ledger";
 import { exerciseStagingWallet, insufficientCredits } from "./support/staging-wallet";
 import { recordPhotoAcknowledgement } from "../lib/identity/portrait-workspace";
 import { PrismaClient } from "@prisma/client";
+import { utcPostgresUrl } from "../lib/postgres-utc";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { claimStagingDatabase, installSignupPhotoTable, installStagingAccess } from "../scripts/staging-database";
 import { grantExistingStagingReviewer, verifyStagingReviewer } from "../scripts/staging-chat-reviewer";
@@ -92,7 +93,7 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
   try { await initial.query("CREATE DATABASE hustlen_test_railway_staging"); }
   finally { await initial.end(); }
   const owner = await connect(adminUrl);
-  const runtime = new PrismaClient({ adapter: new PrismaPg({ connectionString: appUrl }) });
+  const runtime = new PrismaClient({ adapter: new PrismaPg({ connectionString: utcPostgresUrl(appUrl, true), max: 4 }) });
   try {
     await assert.rejects(installStagingAccess(owner));
     await owner.query("CREATE TABLE existing_record (id int)");
@@ -162,6 +163,9 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
     process.env.RAILWAY_ENVIRONMENT_ID = randomUUID();
     assert.equal(await verifiedStagingWorkspace(runtime), false);
     process.env.RAILWAY_ENVIRONMENT_ID = env.RAILWAY_ENVIRONMENT_ID;
+    const [settings] = await runtime.$queryRaw<{jit:string; zone:string}[]>`
+      SELECT current_setting('jit') AS jit, current_setting('timezone') AS zone`;
+    assert.deepEqual(settings, { jit: "off", zone: "UTC" });
     await exerciseRegistrationPhone(runtime, owner);
     await exerciseStagingMail(runtime);
     await exerciseMarketplaceGrants(runtime, appUrl, owner);

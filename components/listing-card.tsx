@@ -38,6 +38,7 @@ export function ListingCard({
     <article className="discovery-card overflow-hidden rounded-xl border border-line bg-surface shadow-sm transition hover:border-line">
       <Link
         href={`/listings/${listing.id}`}
+        prefetch={false}
         onNavigate={onOpen}
         className="block focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
       >

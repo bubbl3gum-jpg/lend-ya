@@ -3,6 +3,7 @@ import type { TrustTier } from "@/lib/trust/badge";
 import type { BookingStatus } from "@prisma/client";
 import Link from "next/link";
 import { PendingBookingRow } from "@/components/booking-actions";
+import { historyHref, type HistoryPages } from "@/app/dashboard/history";
 import { bookingGroups } from "@/lib/booking-navigation";
 import { formatRentalPeriod, formatRentalTime } from "@/lib/booking-time";
 import { formatCredits, type RentalBilling } from "@/lib/wallet/types";
@@ -77,7 +78,8 @@ function Charges({ bill, owner }: { bill: RentalBilling; owner: boolean }) {
 }
 
 /** Server-rendered participant history; the parent query remains authorization-scoped. */
-export function ParticipantBookings({ bookings, currentUserId, role, group, zh }: {
+export function ParticipantBookings({ bookings, currentUserId, role, group, zh, pages }: {
+  pages?: HistoryPages;
   zh: boolean;
   bookings: Booking[];
   currentUserId: number;
@@ -90,13 +92,15 @@ export function ParticipantBookings({ bookings, currentUserId, role, group, zh }
     (owner ? b.ownerId : b.renterId) === currentUserId && bookingGroups[b.status] === group
   );
   const id = `${role}-${group}`;
+  const history = pages?.[role];
+  const total = history?.total ?? rows.length;
   return (
     <section className="rental-group" id={id} aria-labelledby={`${id}-heading`}>
       <div className="rental-subhead" id={active ? (owner ? "lending" : "borrowings") : undefined}>
         <h3 id={`${id}-heading`}>
           {owner ? "Lending" : active ? "My borrowings" : "Borrowing"}
         </h3>
-        {rows.length > 0 && <span className="rental-count">{rows.length}</span>}
+        {total > 0 && <span className="rental-count">{total}</span>}
         {rows.length === 0 && (
           <p className="rental-empty">{active ? "No active rentals." : "No rental history yet."}</p>
         )}
@@ -104,7 +108,7 @@ export function ParticipantBookings({ bookings, currentUserId, role, group, zh }
       {rows.map(booking => {
         const pendingOwner = owner && booking.status === "PENDING";
         const title = (
-          <Link href={`/bookings/${booking.id}`} className="rental-title">
+          <Link prefetch={false} href={`/bookings/${booking.id}`} className="rental-title">
             {booking.listing.title}
             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M6 3l5 5-5 5" stroke="currentColor" strokeWidth="1.6" fill="none" />
@@ -171,6 +175,21 @@ export function ParticipantBookings({ bookings, currentUserId, role, group, zh }
           </article>
         );
       })}
+      {pages && history && history.last > 1 && (
+        <nav aria-labelledby={`${id}-heading`} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+          {history.page > 1 && (
+            <Link prefetch={false} className="action-secondary min-h-11" href={historyHref(pages, role, history.page - 1)}>
+              {zh ? "較新紀錄" : "Newer rentals"}
+            </Link>
+          )}
+          <span className="text-muted">{zh ? `第 ${history.page} 頁，共 ${history.last} 頁` : `Page ${history.page} of ${history.last}`}</span>
+          {history.page < history.last && (
+            <Link prefetch={false} className="action-secondary min-h-11" href={historyHref(pages, role, history.page + 1)}>
+              {zh ? "較舊紀錄" : "Older rentals"}
+            </Link>
+          )}
+        </nav>
+      )}
     </section>
   );
 }

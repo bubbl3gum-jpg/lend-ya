@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import type { Client } from "pg";
 import type { HandoffKind, HandoffStage } from "../../lib/chat/handoff-types";
+import { contactEnabled, inboxPage } from "../../lib/chat/inbox";
 import { activateNewBooking } from "../../lib/meetup/enrollment";
 import { readWallet, recordGrant } from "../../lib/wallet/ledger";
 import { historicalMeetupProof } from "./historical-meetup-proof";
@@ -240,4 +241,60 @@ export async function exerciseHandoffRequests(db: PrismaClient, app: Client) {
   assert.equal(latePanel.unavailable[0].bookingId, lateBooking);
   assert.equal(latePanel.unavailable[0].overdue, true);
   assert.equal(await propose(owner, lateBooking, "PICKUP", "RESCHEDULE", -1, 1, overdue.thread), "expired");
+
+  // The inbox query runs as the restricted application login. Tied activity
+  // times must paginate by id, including threads with no visible messages.
+  const previousChat = process.env.CHAT_ENABLED;
+  process.env.CHAT_ENABLED = "true";
+  try {
+    await db.conversation.updateMany({
+      where: { ownerId, borrowerId: renterId }, data: { lastActivityAt: at(0) },
+    });
+    const first = await inboxPage(db, ownerId, 1);
+    assert.equal(first.nextBefore, `${at(0).toISOString()}_${overdue.thread}`);
+    assert.equal(first.conversations[0].latestMessage, null);
+    const secondPage = await inboxPage(db, ownerId, 2, { lastActivityAt: at(0), id: overdue.thread });
+    assert.deepEqual(secondPage.conversations.map(c => c.id), [active.thread, upcoming.thread]);
+    assert.equal(secondPage.nextBefore, null);
+    assert.equal(secondPage.conversations[0].contactRestricted, false);
+    assert.deepEqual((await inboxPage(db, outsider.id, 20)).conversations, []);
+    assert.equal(contactEnabled({ ownerId, borrowerId: renterId, owner: { accountStatus: "SUSPENDED" },
+      borrower: { accountStatus: "ACTIVE" } }), false);
+
+    const sent = (sequence: number, status: "FLAGGED" | "HELD" | "REJECTED") =>
+      db.chatMessage.create({ data: {
+        conversationId: active.thread, senderId: renterId, clientMessageId: randomUUID(),
+        requestHash: "a".repeat(64), contentHash: "b".repeat(64), normalizedHash: "c".repeat(64),
+        body: "Synthetic message " + sequence, sequence, updatedSequence: sequence,
+        deliverySequence: status === "FLAGGED" ? sequence : null, status, categories: [],
+        ruleCodes: status === "REJECTED" ? ["LINK_BLOCKED"] : [], policyVersion: "fixture",
+      } });
+    const delivered = await sent(1, "FLAGGED");
+    await sent(2, "HELD");
+    const rejected = await sent(3, "REJECTED");
+    await db.conversation.update({ where: { id: active.thread }, data: { version: 3 } });
+    const preview = async (viewer: number) =>
+      (await inboxPage(db, viewer, 20)).conversations.find(c => c.id === active.thread)!;
+    const recipient = await preview(ownerId);
+    assert.equal(recipient.latestMessage?.id, delivered.id);
+    assert.equal(recipient.unreadCount, 1);
+    const sender = await preview(renterId);
+    assert.equal(sender.latestMessage?.id, rejected.id);
+    assert.equal(sender.latestMessage?.linkBlocked, true);
+    assert.equal(sender.unreadCount, 0);
+    await db.conversationParticipant.update({
+      where: { conversationId_userId: { conversationId: active.thread, userId: ownerId } },
+      data: { lastReadSequence: 1 },
+    });
+    assert.equal((await preview(ownerId)).unreadCount, 0);
+    assert.equal((await preview(renterId)).otherReadSequence, 1);
+    await db.userBlock.create({ data: block });
+    assert.equal((await preview(ownerId)).blockedByMe, true);
+    assert.equal((await preview(renterId)).blockedByMe, false);
+    assert.equal((await preview(renterId)).contactRestricted, true);
+    await db.userBlock.delete({ where: { blockerId_blockedId: block } });
+  } finally {
+    if (previousChat === undefined) delete process.env.CHAT_ENABLED;
+    else process.env.CHAT_ENABLED = previousChat;
+  }
 }

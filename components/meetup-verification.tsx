@@ -320,13 +320,18 @@ export function MeetupVerification({
     if (sessionEnded.current) return;
     mounted.current = true;
     const refreshWhenVisible = () => {
-      if (document.hidden || sessionEnded.current) return;
+      if (!mounted.current || document.hidden || sessionEnded.current) return;
       setClock(Date.now());
+      // A slow status response must be allowed to finish. Explicit refreshes
+      // after an action still supersede reads that predate the action.
+      if (statusRequest.current) return;
       void load().catch((e) => {
         if (mounted.current && !sessionEnded.current) setError(e.message);
       });
     };
-    const timer = setInterval(refreshWhenVisible, 3000);
+    // Pending requests only need to notice acceptance. Keep the faster
+    // cadence for arrival, QR and receipt updates once a meetup can begin.
+    const timer = setInterval(refreshWhenVisible, bookingStatus === "PENDING" ? 9000 : 3000);
     document.addEventListener("visibilitychange", refreshWhenVisible);
     const halt = () => {
       clearInterval(timer);
@@ -336,17 +341,13 @@ export function MeetupVerification({
       statusRequest.current = null;
     };
     haltPolling.current = halt;
-    void Promise.resolve()
-      .then(load)
-      .catch((e) => {
-        if (mounted.current && !sessionEnded.current) setError(e.message);
-      });
+    void Promise.resolve().then(refreshWhenVisible);
     return () => {
       mounted.current = false;
       halt();
       if (haltPolling.current === halt) haltPolling.current = () => {};
     };
-  }, [load]);
+  }, [load, bookingStatus]);
   async function perform(work: () => Promise<void>) {
     setBusy(true);
     setError("");

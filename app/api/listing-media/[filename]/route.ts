@@ -1,4 +1,4 @@
-import { parseByteRange } from "@/lib/byte-range";
+import { listingMediaResponse } from "@/lib/listing-media-response";
 import { open } from "node:fs/promises";
 import path from "node:path";
 import { getCurrentUser } from "@/lib/auth";
@@ -20,49 +20,6 @@ async function openListingFile(filename: string) {
   }
 }
 
-async function serveListingFile(request: Request, filename: string, mimeType: string) {
-  const file = await openListingFile(filename);
-  try {
-    const { size } = await file.stat();
-    const headers = new Headers({
-      "Content-Type": mimeType,
-      "Content-Length": String(size),
-      "X-Content-Type-Options": "nosniff",
-      "Cross-Origin-Resource-Policy": "same-origin",
-      "Content-Security-Policy": "default-src 'none'; sandbox",
-    });
-    const video = mimeType === "video/mp4" || mimeType === "video/webm";
-    if (video) headers.set("Accept-Ranges", "bytes");
-    if (request.method === "HEAD") return new Response(null, { headers });
-
-    // This route emits no representation validator for If-Range to match.
-    const range = video && !request.headers.has("If-Range")
-      ? parseByteRange(request.headers.get("Range") ?? "", size)
-      : undefined;
-    if (range === "unsatisfiable") {
-      headers.set("Content-Range", `bytes */${size}`);
-      headers.set("Content-Length", "0");
-      return new Response(null, { status: 416, headers });
-    }
-    const start = range?.start ?? 0;
-    const length = range ? range.end - start + 1 : size;
-    if (range) {
-      headers.set("Content-Range", `bytes ${start}-${range.end}/${size}`);
-      headers.set("Content-Length", String(length));
-    }
-    const bytes = new Uint8Array(length);
-    let offset = 0;
-    while (offset < length) {
-      const { bytesRead } = await file.read(bytes, offset, length - offset, start + offset);
-      if (bytesRead === 0) throw new Error("Unexpected end of listing media.");
-      offset += bytesRead;
-    }
-    return new Response(bytes, { status: range ? 206 : 200, headers });
-  } finally {
-    await file.close();
-  }
-}
-
 async function getListingMedia(request: Request, { params }: MediaContext) {
   const { filename } = await params;
   if (
@@ -71,49 +28,38 @@ async function getListingMedia(request: Request, { params }: MediaContext) {
     )
   )
     return apiError("Media file not found.", 404);
-  const media = await prisma.listingMedia.findFirst({
-    where: {
-      url: {
-        in: [
-          `/api/listing-media/${filename}`,
-          `/uploads/listings/${filename}`,
-        ],
-      },
-    },
-    select: {
-      mimeType: true,
-      listing: {
-        select: {
-          id: true,
-          ownerId: true,
-          status: true,
-          adminRestricted: true,
-          owner: { select: { accountStatus: true } },
-        },
-      },
-    },
-  });
+  // One database round trip per image or video range, with the visibility
+  // checks and file metadata read in the same snapshot. Never cache this.
+  const [media] = await prisma.$queryRaw<{
+    mimeType: string;
+    id: number;
+    ownerId: number;
+    visible: boolean;
+  }[]>`
+    SELECT m."mimeType", l.id, l."ownerId",
+      (l.status = 'ACTIVE' AND NOT l."adminRestricted" AND u."accountStatus" = 'ACTIVE') AS visible
+    FROM "ListingMedia" m
+      JOIN "Listing" l ON l.id = m."listingId"
+      JOIN "User" u ON u.id = l."ownerId"
+    WHERE m.url IN (${`/api/listing-media/${filename}`}, ${`/uploads/listings/${filename}`})
+    LIMIT 1
+  `;
   if (!media) return apiError("Media file not found.", 404);
-  const listing = media.listing;
-  if (
-    listing.status !== "ACTIVE" ||
-    listing.adminRestricted ||
-    listing.owner.accountStatus !== "ACTIVE"
-  ) {
+  if (!media.visible) {
     const user = await getCurrentUser();
     const authorized =
       user &&
-      (user.id === listing.ownerId ||
+      (user.id === media.ownerId ||
         (user.role === "ADMIN" && user.accountStatus === "ACTIVE") ||
         (await prisma.booking.count({
           where: {
-            listingId: listing.id,
+            listingId: media.id,
             OR: [{ ownerId: user.id }, { renterId: user.id }],
           },
         })) > 0);
     if (!authorized) return apiError("Media file not found.", 404);
   }
-  return serveListingFile(request, filename, media.mimeType);
+  return listingMediaResponse(request, await openListingFile(filename), media.mimeType);
 }
 
 export async function GET(request: Request, context: MediaContext): Promise<Response> {

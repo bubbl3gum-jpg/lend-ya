@@ -10,7 +10,8 @@ import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
 import { fail, fields, integer, text, explanation } from "./http";
 import { moderateText, normalizeMessage, CHAT_POLICY_VERSION } from "./policy";
 import { enqueueAnalysis } from "./analysis/jobs";
-import { chatAvailable, retentionSettings } from "./config";
+import { retentionSettings } from "./config";
+import { contactEnabled, type ContactPair, inboxPage, messageDto } from "./inbox";
 type Tx = Prisma.TransactionClient;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const visible = (userId: number): Prisma.ChatMessageWhereInput => ({ OR: [{ status: { in: ["ALLOWED", "FLAGGED"] } }, { senderId: userId }] });
@@ -34,16 +35,6 @@ async function rate(tx: Tx, userId: number, action: string, limit: number, secon
   const record = await tx.chatRateLimit.upsert({ where: { key }, create: { key, attempts: 1, expiresAt: new Date((bucket+1)*seconds*1000) }, update: { attempts: { increment: 1 } } });
   if (record.attempts > limit) fail(429, "RATE_LIMITED", "Too many requests. Try again after the current rate window.");
   await tx.chatRateLimit.deleteMany({ where: { expiresAt: { lt: now } } });
-}
-type ContactPair = {
-  ownerId: number;
-  borrowerId: number;
-  owner: { accountStatus: string };
-  borrower: { accountStatus: string };
-};
-function contactEnabled(c: ContactPair) {
-  return c.owner.accountStatus === "ACTIVE" && c.borrower.accountStatus === "ACTIVE" &&
-    chatAvailable(c.ownerId) && chatAvailable(c.borrowerId);
 }
 async function permitted(tx: Tx, c: ContactPair) {
   if (!contactEnabled(c)) fail(403, "CONTACT_RESTRICTED", "Free-text contact is restricted. Use rental coordination or customer service.");
@@ -107,9 +98,6 @@ export async function createConversation(userId: number, body: Record<string, un
     } });
     return { conversationId: c.id };
   });
-}
-function messageDto(m: { id: number; sequence: number; updatedSequence: number; deliverySequence: number | null; senderId: number; body: string; status: string; ruleCodes: string[]; bookingId: number | null; createdAt: Date }) {
-  return { id: m.id, sequence: m.sequence, updatedSequence: m.updatedSequence, deliverySequence: m.deliverySequence, senderId: m.senderId, body: m.body, status: m.status, linkBlocked: m.status === "REJECTED" && m.ruleCodes.includes("LINK_BLOCKED"), bookingId: m.bookingId, createdAt: m.createdAt.toISOString() };
 }
 async function bookingReference(tx: Tx, c: { listingId: number; ownerId: number; borrowerId: number }, id: number) {
   const b = await tx.booking.findUnique({ where: { id } });
@@ -189,7 +177,9 @@ async function readHistory(userId: number, conversationId: number, limit: number
   return prisma.$transaction(async (tx) => {
     const c = await member(tx, conversationId, userId);
     if (after !== undefined && after > c.version) fail(400, "INVALID_CURSOR", "Cursor is ahead of this conversation.");
-    const rows = await tx.chatMessage.findMany({ where: { conversationId, ...visible(userId), ...(after !== undefined ? { updatedSequence: { gt: after } } : before !== undefined ? { sequence: { lt: before } } : {}) }, orderBy: after !== undefined ? { updatedSequence: "asc" } : { sequence: "desc" }, take: limit+1 });
+    // Most foreground polls are already at the current delivery revision.
+    // Still re-read block state, receipts, account status and handoff metadata.
+    const rows = after === c.version ? [] : await tx.chatMessage.findMany({ where: { conversationId, ...visible(userId), ...(after !== undefined ? { updatedSequence: { gt: after } } : before !== undefined ? { sequence: { lt: before } } : {}) }, orderBy: after !== undefined ? { updatedSequence: "asc" } : { sequence: "desc" }, take: limit+1 });
     const more = rows.length > limit; const items = rows.slice(0,limit);
     const own = c.participants.find((p) => p.userId === userId)!, other = c.participants.find((p) => p.userId !== userId)!;
     const unreadCount = await tx.chatMessage.count({ where: { conversationId, senderId: { not: userId }, status: { in: ["ALLOWED", "FLAGGED"] }, deliverySequence: { gt: own.lastReadSequence } } });
@@ -220,12 +210,11 @@ export async function inbox(userId: number, limit: number, before?: string) {
     if (!match || !Number.isFinite(Date.parse(match[1]))) fail(400,"INVALID_CURSOR","Invalid inbox activity cursor.");
     boundary = {lastActivityAt: new Date(match[1]), id: integer(match[2])};
   }
-  const rows = await prisma.conversation.findMany({ where: { OR: [{ ownerId: userId }, { borrowerId: userId }], ...(boundary ? { AND: [{ OR: [{lastActivityAt: {lt: boundary.lastActivityAt}}, {lastActivityAt: boundary.lastActivityAt, id: {lt: boundary.id}}] }] } : {}) }, orderBy: [{ lastActivityAt: "desc" }, {id: "desc"}], take: limit+1, select: { id: true, lastActivityAt: true } });
-  const conversations = await Promise.all(rows.slice(0,limit).map(async ({ id }) => { const h = await readHistory(userId,id,1); return { ...h.conversation, latestMessage: h.messages[0] ?? null }; }));
+  const { conversations, nextBefore } = await inboxPage(prisma, userId, limit, boundary);
   const notices = await prisma.chatWarning.findMany({ where: { userId }, orderBy: { id: "desc" }, take: 10, select: { id: true, reason: true, createdAt: true, moderationCase: { select: { id: true, appeal: { select: { decision: true } } } } } });
   const { cases, nextBefore: nextCaseBefore } = await ownCases(userId, 20);
   const badges = await peerBadges(userId, conversations);
-  return { conversations: conversations.map((c, i) => ({ ...c, peerBadge: badges[i] })), notices: notices.map((n) => ({ id: n.id, caseId: n.moderationCase.id, reason: n.reason, corrected: n.moderationCase.appeal?.decision === "CORRECT", createdAt: n.createdAt })), cases, nextCaseBefore, nextBefore: rows.length > limit ? `${rows[limit-1].lastActivityAt.toISOString()}_${rows[limit-1].id}` : null, retention: retentionSettings() };
+  return { conversations: conversations.map((c, i) => ({ ...c, peerBadge: badges[i] })), notices: notices.map((n) => ({ id: n.id, caseId: n.moderationCase.id, reason: n.reason, corrected: n.moderationCase.appeal?.decision === "CORRECT", createdAt: n.createdAt })), cases, nextCaseBefore, nextBefore, retention: retentionSettings() };
 }
 export async function markRead(userId: number, id: number, body: Record<string, unknown>) {
   fields(body,["throughMessageId"]); const messageId = integer(body.throughMessageId);

@@ -1,11 +1,11 @@
-import {rentalCustody, custodyDescription} from "../rental-custody";
+import { type RentalCustody, custodyDescription } from "../rental-custody";
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { AdminInputError } from "./auth";
 import { adminRecordId } from "./query";
-import { bookingCheckpointRows, queueRows } from "./workbench-sql";
+import { queueRows } from "./workbench-sql";
 import type { WorkbenchCategory, Reason } from "./workbench-catalog";
 export type InvestigationKind = "BOOKING" | "LISTING" | "REPORT" | "DISPUTE";
 type BookingChecks = {
@@ -90,42 +90,41 @@ export async function getInvestigationSummary(
           href: `/admin/bookings/${bookingId}`,
         };
       }
-      const rows = queueRows(asOf);
-      const matches = await tx.$queryRaw<
-        InvestigationSummary["matches"]
-      >`${rows} SELECT category,reasons FROM entries WHERE kind=${kind} AND id=${id} ORDER BY category`;
+      let matches: InvestigationSummary["matches"];
       let booking: BookingChecks | null = null;
       if (bookingId !== null) {
-        const flags = await tx.$queryRaw<
-          {
-            status: string;
-            handoff_ok: boolean;
-            return_submitted: boolean;
-            return_ok: boolean;
-            owner_receipt: boolean;
-            qr_receipt: boolean;
-            inspection_ok: boolean;
-            open_case: boolean;
-            resolved: number;
-          }[]
-        >`
-        SELECT f.status::text,f.handoff_ok,f.return_submitted,f.return_ok,f.owner_receipt,f.qr_receipt,f.inspection_ok,f.open_case,
-        (SELECT count(*)::int FROM "Dispute" d WHERE d."bookingId"=f.id AND d.status='RESOLVED') resolved
-        FROM (${bookingCheckpointRows(true)}) f WHERE f.id=${bookingId}`;
-        const f = flags[0];
+        // Use the very same custody snapshot for the queue reasons, receipt
+        // paths and description. A dispute's reasons belong to its own ID.
+        const rows = queueRows(asOf, { bookingId });
+        const [f] = await tx.$queryRaw<(RentalCustody & {
+          owner_receipt: boolean;
+          qr_receipt: boolean;
+          resolved: number;
+          matches: InvestigationSummary["matches"];
+        })[]>`${rows}
+          SELECT f.*,
+            (SELECT count(*)::int FROM "Dispute" d WHERE d."bookingId"=f.id AND d.status='RESOLVED') resolved,
+            COALESCE((SELECT jsonb_agg(jsonb_build_object('category',category,'reasons',reasons) ORDER BY category)
+              FROM entries WHERE kind=${kind} AND id=${id}), '[]'::jsonb) matches
+          FROM flags f`;
         if (!f) throw new AdminInputError("Related booking unavailable.", 404);
+        matches = f.matches;
         booking = {
-          description: custodyDescription(await rentalCustody(tx,bookingId)),
-          handoff: f.handoff_ok,
-          submittedReturn: f.return_submitted,
-          physicalReturn: f.return_ok,
+          description: custodyDescription(f),
+          handoff: f.pickupAt !== null,
+          submittedReturn: f.submitted,
+          physicalReturn: f.receivedAt !== null,
           ownerReceipt: f.owner_receipt,
           qrReceipt: f.qr_receipt,
-          acceptedInspection: f.inspection_ok,
-          openDispute: f.open_case,
+          acceptedInspection: f.inspectionAccepted,
+          openDispute: f.openCase,
           resolvedDisputes: f.resolved,
           adminClosed: f.status === "ADMIN_CLOSED",
         };
+      } else {
+        const rows = queueRows(asOf, kind === "LISTING" ? { listingId: id } : { reportOnly: true });
+        matches = await tx.$queryRaw<InvestigationSummary["matches"]>`
+          ${rows} SELECT category,reasons FROM entries WHERE kind=${kind} AND id=${id} ORDER BY category`;
       }
       let listing: InvestigationSummary["listing"] = null;
       if (listingId !== null) {

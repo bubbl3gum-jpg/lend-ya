@@ -80,6 +80,12 @@ export const pickupSql = `
     -- Serialize scoring across workers even for two different bookings by
     -- the same member. Skip any booking currently being handed over.
     IF NOT pg_try_advisory_xact_lock(73491,31) THEN RETURN 0; END IF;
+    -- Most sweeps are idle. Avoid planning the custody/attendance join until
+    -- there is a missed check-in candidate. Recheck everything under lock below.
+    IF NOT EXISTS (
+      SELECT FROM manual_panel.pickup_window
+      WHERE deadline<cutoff AND NOT (owner_verified AND renter_verified)
+    ) THEN RETURN 0; END IF;
     FOR bid IN
       SELECT b.id FROM public."Booking" b JOIN manual_panel.pickup_window w ON w.booking_id=b.id
       WHERE w.deadline<cutoff AND NOT (w.owner_verified AND w.renter_verified)

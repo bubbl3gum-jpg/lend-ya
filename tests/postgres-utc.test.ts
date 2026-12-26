@@ -5,6 +5,8 @@ import { utcPostgresUrl } from "../lib/postgres-utc";
 test("UTC adapter binding preserves target and pins timezone after supplied options", () => {
   const source = "postgresql://user:private@localhost:55433/hustlen_test_utc?schema=public&options=-c%20application_name%3Dhustlen%20-c%20timezone%3DAsia%2FTaipei";
   const url = new URL(utcPostgresUrl(source));
+  const primary = new URL(utcPostgresUrl(source, true));
+  assert.equal(primary.searchParams.get("options"), url.searchParams.get("options") + " -c jit=off");
   assert.equal(url.hostname, "localhost");
   assert.equal(url.port, "55433");
   assert.equal(url.pathname, "/hustlen_test_utc");

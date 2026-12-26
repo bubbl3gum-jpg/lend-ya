@@ -11,26 +11,35 @@ export function useChatPoll(load: (signal: AbortSignal) => Promise<void>, delay:
     const controller = new AbortController();
     const { signal } = controller;
     let pending = false;
+    let timer: number | undefined;
+    let retryDelay = delay;
     async function update() {
-      if (pending || document.hidden) return;
+      window.clearTimeout(timer);
+      if (signal.aborted || pending || document.hidden) return;
       pending = true;
       try {
         await load(signal);
+        retryDelay = delay;
         if (!signal.aborted) setError("");
       } catch (error) {
         if (!signal.aborted) {
+          retryDelay = Math.min(30_000, retryDelay * 2);
           setError(error instanceof Error ? error.message : "Unable to refresh messages.");
         }
       } finally {
         pending = false;
+        // Leave room for other requests on a slow connection. On visibility
+        // return the event below refreshes immediately, even during backoff.
+        if (!signal.aborted && !document.hidden) {
+          timer = window.setTimeout(update, retryDelay);
+        }
       }
     }
     void update();
-    const timer = window.setInterval(update, delay);
     document.addEventListener("visibilitychange", update);
     return () => {
       controller.abort();
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", update);
     };
   }, [load, delay, revision, enabled]);

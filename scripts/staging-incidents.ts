@@ -134,7 +134,13 @@ export async function installIncidents(client: Pick<Client, "query">) {
 
     -- Filter statements inside PostgreSQL. Only a non-party reviewer sees both sides.
     CREATE OR REPLACE FUNCTION manual_panel.theft_feed(p_token text,p_actor int,p_booking int)
-    RETURNS SETOF jsonb LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $read$
+    RETURNS SETOF jsonb LANGUAGE plpgsql STABLE STRICT SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $read$
+    BEGIN
+      -- Avoid constructing a custody plan for bookings with no report.
+      -- STABLE keeps this probe and the authorized read on the same snapshot.
+      IF NOT EXISTS (SELECT FROM manual_panel.theft_report
+          WHERE p_booking=0 OR booking_id=p_booking) THEN RETURN; END IF;
+      RETURN QUERY
       WITH viewer AS (
         SELECT u.role='ADMIN' AS staff FROM public."AuthSession" s JOIN public."User" u ON u.id=s."userId"
         WHERE u.id=p_actor AND u."accountStatus"='ACTIVE' AND session_user='lendya_staging_app'
@@ -161,7 +167,8 @@ export async function installIncidents(client: Pick<Client, "query">) {
             OR (p_actor=t.renter_id AND t.state<>'OPEN' AND EXISTS(
               SELECT FROM manual_panel.theft_event e WHERE e.booking_id=t.booking_id AND e.action='REVIEW')
               AND (p_booking>0 OR t.state IN ('REVIEW','PAUSED'))))))
-      ORDER BY t.state IN ('RESOLVED','DISMISSED'), t.booking_id DESC
+      ORDER BY t.state IN ('RESOLVED','DISMISSED'), t.booking_id DESC;
+    END
     $read$;
     REVOKE ALL ON FUNCTION manual_panel.theft_feed(text,int,int) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION manual_panel.theft_feed(text,int,int) TO lendya_staging_app;

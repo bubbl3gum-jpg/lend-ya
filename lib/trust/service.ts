@@ -120,8 +120,12 @@ async function handoffs(ids: number[], withEstimate = false) {
           'ownerVerified',w.owner_verified,'renterVerified',w.renter_verified)
           FROM manual_panel.pickup_window w WHERE w.booking_id=s.booking_id AND s.stage='PICKUP')`
           : Prisma.sql`NULL::jsonb`} AS pickup
-      FROM manual_panel.attendance_schedule s FULL JOIN manual_panel.attendance_decision d
-        USING (booking_id,stage)
+      -- Restrict both inputs before the full join. Filtering either side
+      -- afterwards would drop historical decisions or undecided meetups.
+      FROM (SELECT * FROM manual_panel.attendance_schedule
+            WHERE booking_id IN (${Prisma.join(ids)})) s
+      FULL JOIN (SELECT * FROM manual_panel.attendance_decision
+                 WHERE booking_id IN (${Prisma.join(ids)})) d USING (booking_id,stage)
       ${automatic ? Prisma.sql`
         UNION ALL
         SELECT booking_id,'PICKUP','AUTO',
@@ -130,7 +134,7 @@ async function handoffs(ids: number[], withEstimate = false) {
           false, recorded_at AT TIME ZONE 'UTC', false, false,
           jsonb_build_object('cancelled',true,'ownerVerified',owner_points=0,'renterVerified',renter_points=0,
             'points',CASE WHEN owner_id=${user.id} THEN owner_points ELSE renter_points END)
-        FROM manual_panel.pickup_result
+        FROM manual_panel.pickup_result WHERE booking_id IN (${Prisma.join(ids)})
       ` : Prisma.empty}
     ) h ON h.booking_id=b.id
     LEFT JOIN manual_panel.return_plan plan ON plan.booking_id=b.id AND h.stage='RETURN'
@@ -201,6 +205,13 @@ export async function pendingTrustCount() {
 
 export async function adminReturnCase(bookingId: number) {
   if (!(await trustEnabled())) return null;
+  // Most bookings have never had a renter no-show decision. Only the
+  // authenticated queue can return a case, and it rechecks current eligibility.
+  await requireAdminPage();
+  const [decision] = await prisma.$queryRaw<{ present: boolean }[]>`
+    SELECT EXISTS (SELECT FROM manual_panel.attendance_decision
+      WHERE booking_id=${bookingId} AND stage='RETURN' AND action='RENTER') AS present`;
+  if (!decision.present) return null;
   const { outstanding } = await adminTrustQueue(1, bookingId);
   return outstanding.find(row => row.decision === "RENTER") ?? null;
 }

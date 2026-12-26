@@ -22,6 +22,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ParticipantBookings } from "@/components/participant-bookings";
 import { SiteHeader } from "@/components/site-header";
+import { bookingWindow, newestFirst, type HistoryQuery } from "./history";
 import "./rentals.css";
 
 function formatPrice(value: string | number | { toString(): string }) {
@@ -31,7 +32,7 @@ function formatPrice(value: string | number | { toString(): string }) {
   }).format(Number(value.toString()));
 }
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<HistoryQuery> }) {
   const currentUser = await getCurrentUser();
   const step = await professorStep(currentUser);
   if (step) return <ProfessorOnboarding step={step} />;
@@ -39,75 +40,84 @@ export default async function DashboardPage() {
     redirect("/login");
   }
 
-  const listings = await prisma.listing.findMany({
-    where: { ownerId: currentUser.id },
-    orderBy: { createdAt: "desc" },
-    select: {
-      id: true,
-      title: true,
-      status: true,
-      adminRestricted: true,
-      price: true,
-      media: {
-        where: { kind: "PHOTO" },
-        orderBy: { createdAt: "asc" },
-        take: 1,
-        select: { url: true },
+  const query = await searchParams;
+  const [{ bookings, pages }, listings, reports, locale] = await Promise.all([
+    // Hold one consistent snapshot for the counts, page IDs and participant
+    // rows. Release it before reading the separate billing and trust ledgers.
+    prisma.$transaction(async tx => {
+      const { where, pages } = await bookingWindow(tx, currentUser.id, query);
+      const bookings = await tx.booking.findMany({
+        where,
+        orderBy: newestFirst,
+        select: {
+          id: true,
+          ownerId: true,
+          renterId: true,
+          status: true,
+          documentationContextId: true,
+          meetup: {select:{bookingId:true,events:{where:{kind:"NEW_BOOKING_VERIFICATION"},select:{id:true},take:1}}},
+          startAt: true,
+          endAt: true,
+          totalPrice: true,
+          listing: { select: { title: true } },
+          owner: { select: { name: true } },
+          renter: { select: { name: true } },
+        },
+      });
+      return { bookings, pages };
+    }, { isolationLevel: "RepeatableRead" }),
+    prisma.listing.findMany({
+      where: { ownerId: currentUser.id },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        adminRestricted: true,
+        price: true,
+        media: {
+          where: { kind: "PHOTO" },
+          orderBy: { createdAt: "asc" },
+          take: 1,
+          select: { url: true },
+        },
       },
-    },
-  });
-
-  const bookings = await prisma.booking.findMany({
-    where: { OR: [{ ownerId: currentUser.id }, { renterId: currentUser.id }] },
-    orderBy: { createdAt: "desc" },
-    select: {
-      id: true,
-      ownerId: true,
-      renterId: true,
-      status: true,
-      documentationContextId: true,
-      meetup: {select:{bookingId:true,events:{where:{kind:"NEW_BOOKING_VERIFICATION"},select:{id:true},take:1}}},
-      startAt: true,
-      endAt: true,
-      totalPrice: true,
-      listing: { select: { title: true } },
-      owner: { select: { name: true } },
-      renter: { select: { name: true } },
-    },
-  });
-
-  const reports = await prisma.listingReport.findMany({
-    where: {
-      OR: [
-        { reporterId: currentUser.id },
-        { listing: { ownerId: currentUser.id } },
-      ],
-    },
-    orderBy: { createdAt: "desc" },
-    take: 50,
-    select: {
-      id: true,
-      reason: true,
-      status: true,
-      createdAt: true,
-      resolvedAt: true,
-      listing: { select: { id: true, title: true } },
-    },
-  });
-  const showWallet = currentUser.role === "USER" && (await memberWalletEnabled(currentUser.id));
-  const reportsUser = currentUser.role === "USER" ? await reportSession() : null;
-  const warnings = reportsUser ? await myWarnings(reportsUser) : [];
-  const changes = currentUser.role === "USER" && currentUser.accountStatus === "ACTIVE" ? await incomingHandoffs(currentUser.id) : [];
-  const notices = await damageNotices(prisma,currentUser.id);
+    }),
+    prisma.listingReport.findMany({
+      where: {
+        OR: [
+          { reporterId: currentUser.id },
+          { listing: { ownerId: currentUser.id } },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      select: {
+        id: true,
+        reason: true,
+        status: true,
+        createdAt: true,
+        resolvedAt: true,
+        listing: { select: { id: true, title: true } },
+      },
+    }),
+    readLocale(),
+  ]);
+  const [showWallet, reportsUser, changes, notices] = await Promise.all([
+    currentUser.role === "USER" && memberWalletEnabled(currentUser.id),
+    currentUser.role === "USER" ? reportSession() : null,
+    currentUser.role === "USER" && currentUser.accountStatus === "ACTIVE" ? incomingHandoffs(currentUser.id) : [],
+    damageNotices(prisma, currentUser.id),
+  ]);
   const bookingIds = bookings.map(booking => booking.id);
-  const [badges, bills, attendance, points] = await Promise.all([
+  const [badges, bills, attendance, points, warnings] = await Promise.all([
     memberBadges([currentUser.id, ...bookings.flatMap(b => [b.ownerId, b.renterId])]),
     showWallet ? rentalBillings(bookingIds) : null,
     memberHandoffs(bookingIds),
     bookingPoints(prisma,bookings.filter(b => bookingGroups[b.status] === "active").map(b=>b.id)),
+    reportsUser ? myWarnings(reportsUser) : [],
   ]);
   const asOf = new Date().getTime();
-  const locale = await readLocale();
   const participantBookings = bookings.map(booking => ({
     ...booking,
     counterpartyBadge: badges.get(booking.ownerId === currentUser.id ? booking.renterId : booking.ownerId),
@@ -123,6 +133,7 @@ export default async function DashboardPage() {
     <ParticipantBookings
       key={role}
       group={group}
+      pages={group === "history" ? pages : undefined}
       zh={locale === "zh-TW"}
       bookings={participantBookings}
       currentUserId={currentUser.id}
@@ -203,7 +214,7 @@ export default async function DashboardPage() {
                   <ul>
                     {listings.map(listing => (
                       <li className="owned-item" key={listing.id}>
-                        <Link className="owned-item-identity" href={`/listings/${listing.id}`}>
+                        <Link prefetch={false} className="owned-item-identity" href={`/listings/${listing.id}`}>
                           {listing.media[0] && (
                             <span className="owned-item-photo" aria-hidden="true">
                               <CardPhoto src={listing.media[0].url} alt="" sizes="64px" />
