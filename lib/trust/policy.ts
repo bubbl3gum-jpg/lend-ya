@@ -5,6 +5,8 @@ export const TEST_RETURN_MINUTES = 5;
 export const TEST_RECOVERY_MINUTES = 5;
 export const STARTING_SCORE = 80;
 export const REWARD_POINTS = 2;
+export const AUTO_PICKUP_POINTS = 2;
+export const REPEAT_PICKUP_POINTS = 3;
 export const NO_SHOW_POINTS = 10;
 export const OWNER_RETURN_POINTS = 7;
 export const TRUST_BENEFIT_SCORE = 90;
@@ -15,7 +17,7 @@ export function noShowPoints(stage: Stage, role: "OWNER" | "RENTER") {
 type Reschedule = { at: string; accepted: boolean; declined: boolean; missed?: boolean; version: number };
 export type Stage = "PICKUP" | "RETURN";
 export type Decision = "OWNER" | "RENTER" | "DISMISS" | "REVERSE";
-export type TrustSummary = { score: number; base: number; rewarded: number; misses: number; ownerReturnMisses: number; disputePoints?: number };
+export type TrustSummary = { score: number; base: number; rewarded: number; misses: number; ownerReturnMisses: number; autoPickupMisses?: number; autoPickupPoints?: number; disputePoints?: number };
 // The first return decision is timed from the agreed end. A renter no-show
 // finding starts a new, independent grace period for late fees.
 export const RETURN_REVIEW_HOURS = 24;
@@ -55,6 +57,7 @@ export type ReturnCase = {
 };
 
 export type MemberHandoff = RecoveryWindow & {
+  autoPickup?: { points: number; ownerVerified: boolean; renterVerified: boolean; cancelled: boolean };
   returnCase?: ReturnCase | null;
   lateEstimate?: { hours: number; fee: string; capped: boolean } | null;
   bookingId: number;
@@ -108,6 +111,11 @@ export function scoreHistory(base: number | null, points: (number | TrustChange)
     if (typeof change !== "number" && change.stage === "DISPUTE") {
       result.disputePoints = (result.disputePoints ?? 0) - delta;
       continue;
+    }
+    if (typeof change !== "number" && change.stage === "PICKUP" &&
+        (delta === -AUTO_PICKUP_POINTS || delta === -REPEAT_PICKUP_POINTS)) {
+      result.autoPickupMisses = (result.autoPickupMisses ?? 0) + 1;
+      result.autoPickupPoints = (result.autoPickupPoints ?? 0) - delta;
     }
     if (delta > 0) result.rewarded++;
     if (delta < 0) result.misses++;

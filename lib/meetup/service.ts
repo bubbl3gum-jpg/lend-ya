@@ -1,3 +1,4 @@
+import { pickupExpired } from "../trust/ledger";
 import { parseClips } from "@/lib/video-policy";
 import { attachVideos } from "@/lib/handoff-videos";
 import { usesDamagePolicy } from "../damage";
@@ -5,7 +6,7 @@ import { bindHandoffTiming, stagingTimersEnabled } from "../trust/timing";
 import "server-only";
 import { bookingPoint } from "./counter-store";
 import { appointmentFor } from "./appointment";
-import { stagingOrigin } from "../staging-config";
+import { primaryStagingService, stagingOrigin } from "../staging-config";
 import { verifiedStagingWorkspace } from "../staging-workspace";
 import { rentalCustody, returnPhase } from "../rental-custody";
 import {AUTOMATIC_ENROLLMENT} from "./enrollment";
@@ -256,7 +257,11 @@ type RecordBooking = Awaited<ReturnType<typeof locked>>;
 async function eligible(tx: Tx, b: RecordBooking, p: Purpose) {
   if (!b.meetup) throw new RentalError("This booking has no enrolled meetup verification workflow.");
   if (p === "PICKUP") {
-    if (!b.disputes.length && ["CONFIRMED", "HANDOFF_PENDING"].includes(b.status)) return b.status;
+    if (!b.disputes.length && ["CONFIRMED", "HANDOFF_PENDING"].includes(b.status)) {
+      if (primaryStagingService(process.env) && await pickupExpired(tx, b.id))
+        throw new RentalError("Pickup check-in closed. Refresh to see the automatic cancellation.", 409);
+      return b.status;
+    }
   } else {
     const phase = returnPhase(await rentalCustody(tx, b.id));
     if (phase) return phase;
@@ -513,11 +518,14 @@ export async function checkIn(
         "Choose browser location or unavailable location.",
         400,
       );
+    // Database defaults use transaction start, which can precede a long lock wait.
+    const [stamp] = await tx.$queryRaw<{ at: Date }[]>`SELECT clock_timestamp() AT TIME ZONE 'UTC' AS at`;
     const check = await tx.meetupCheckIn.create({
       data: {
         bookingId: id,
         userId,
         purpose: p,
+        createdAt: stamp.at,
         role: userId === b.ownerId ? "OWNER" : "BORROWER",
         ...result,
         // Historical DB constraint stays unchanged; never persist test arrival as VERIFIED.

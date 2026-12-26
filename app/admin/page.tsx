@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { primaryStagingService } from "@/lib/staging-config";
+import { GRACE_MINUTES } from "@/lib/trust/policy";
 import { stagingTimersEnabled } from "@/lib/trust/timing";
 import { pendingTrustCount } from "@/lib/trust/service";
 import { requireAdminPage } from "@/lib/admin/auth";
@@ -63,7 +65,9 @@ export default async function Overview() {
             <p className="text-sm text-muted">
               {trust.returns > 0
                 ? "Check who has each item. Overdue returns stay visible even after an attendance decision."
-                : "Review overdue pickups and returns before assigning a no-show."}
+                : primaryStagingService(process.env)
+                  ? `Review older pickups and overdue returns here. New pickups cancel automatically after ${GRACE_MINUTES} minutes if either arrival is unverified.`
+                  : "Review overdue pickups and returns before assigning a no-show."}
             </p>
           </div>
           <Link href="/admin/trust" prefetch={false} className={trust.returns ? "action-primary" : "action-secondary"}>

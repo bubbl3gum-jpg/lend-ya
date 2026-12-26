@@ -142,6 +142,7 @@ export function MeetupVerification({
     pollGeneration = useRef(0),
     haltPolling = useRef<() => void>(() => {});
   const phaseRef = useRef<string | undefined>(undefined);
+  const pickupSnapshot = useRef<string | undefined>(undefined);
   const developerModeRevision = useRef<string | null | undefined>(undefined);
   const cameraGeneration = useRef(0);
   const cameraStream = useRef<MediaStream | null>(null);
@@ -219,6 +220,14 @@ export function MeetupVerification({
         developerModeRevision.current !== undefined &&
         developerModeRevision.current !== revision;
       developerModeRevision.current = value.enabled ? revision : undefined;
+      // Refresh the server's pickup deadline and attendance notice only when
+      // the appointment or verified arrivals change, never on a timer alone.
+      const verifiedCheck = (check?: Check | null) => check?.outcome === "VERIFIED" ? check.id : null;
+      const pickup = value.appointment?.stage === "PICKUP"
+        ? [value.appointment.at, verifiedCheck(value.checks?.owner), verifiedCheck(value.checks?.borrower)].join("/")
+        : undefined;
+      const pickupChanged = pickupSnapshot.current !== undefined && pickupSnapshot.current !== pickup;
+      pickupSnapshot.current = pickup;
       const phase = [value.purpose, value.temporaryLocation?.active?.generation].join("/");
       const scope = [
         bookingId,
@@ -249,7 +258,7 @@ export function MeetupVerification({
       setClock(Date.now());
       if (
         value.enabled &&
-        (modeChanged ||
+        (modeChanged || pickupChanged ||
           value.bookingStatus !== bookingStatus ||
           value.physicalStage !== physicalStage)
       )

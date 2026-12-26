@@ -7,9 +7,13 @@ import { photoComparisonEnabled, professorStep } from "@/lib/identity/professor-
 import { readLocale } from "@/lib/i18n/server";
 import { identityActor } from "@/lib/identity/service";
 import Link from "next/link";
+import { primaryStagingService } from "@/lib/staging-config";
 import { getOwnTrustProfile } from "@/lib/trust-profile";
 import {
+  AUTO_PICKUP_POINTS,
   DEPOSIT_DISCOUNT_PERCENT,
+  GRACE_MINUTES,
+  REPEAT_PICKUP_POINTS,
   NO_SHOW_POINTS,
   OWNER_RETURN_POINTS,
   REWARD_POINTS,
@@ -46,10 +50,11 @@ function ScoreDetails({ scoring, zh }: { scoring: TrustSummary; zh: boolean }) {
             <dd className="font-semibold">{scoring.rewarded} · +{REWARD_POINTS} each</dd>
           </div>
           <div>
-            <dt className="text-muted">Confirmed no-shows</dt>
+            <dt className="text-muted">Missed meetups</dt>
             <dd className="font-semibold">{scoring.misses} total</dd>
             <dd>Missed returns as owner · {scoring.ownerReturnMisses} (−{OWNER_RETURN_POINTS} each)</dd>
-            <dd>Other no-shows · {scoring.misses - scoring.ownerReturnMisses} (−{NO_SHOW_POINTS} each)</dd>
+            {!!scoring.autoPickupMisses && <dd>Missed pickup check-ins · {scoring.autoPickupMisses} (−{scoring.autoPickupPoints} total)</dd>}
+            <dd>Other confirmed misses · {scoring.misses - scoring.ownerReturnMisses - (scoring.autoPickupMisses ?? 0)} (−{NO_SHOW_POINTS} each)</dd>
           </div>
           {scoring.disputePoints !== undefined && <div>
             <dt className="text-muted">Admin dispute deductions</dt>
@@ -61,10 +66,16 @@ function ScoreDetails({ scoring, zh }: { scoring: TrustSummary; zh: boolean }) {
           The same approval pays the owner and returns any deposit. Finish both QR handoffs
           and the final inspection first. Extra condition photos are optional.
         </p>
+        {primaryStagingService(process.env) && <p>
+          For pickups with a check-in deadline, tap “I’ve Arrived” and look for “Location verified”
+          by {GRACE_MINUTES} minutes after pickup time. Early check-ins must still be valid at pickup time.
+          If either check-in is missing at the deadline, the booking cancels automatically. Only people without verified check-ins
+          lose points (−{AUTO_PICKUP_POINTS} for the first miss, −{REPEAT_PICKUP_POINTS} for each repeat).
+          Simulated locations and agreements to continue without GPS don’t count as verified arrivals.
+        </p>}
         <p>
-          Test locations count on this staging site. Rentals with a dispute or confirmed no-show
-          do not earn an automatic bonus.
-          Admin reviews both sides before confirming a no-show. A report alone does not lower your score.
+          Rentals with a dispute or confirmed no-show do not earn an automatic bonus.
+          Admin reviews missed returns. A report alone does not lower your score.
           We apply changes in order, keeping your score between 0 and 100 after each change.
         </p>
         <p>

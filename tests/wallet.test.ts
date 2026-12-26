@@ -86,7 +86,7 @@ test("return decisions identify who missed the handoff without showing the other
       decision, returnMissedBy: missedBy, returnOutstanding: outstanding, note: null,
     };
     return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: router },
-      createElement(HandoffBadge, handoff), createElement(TrustHandoff, { handoff })));
+      createElement(HandoffBadge, handoff), createElement(TrustHandoff, { handoff, ownerView: missedBy === "OWNER" ? decision === "MISSED" : decision !== "MISSED" })));
   };
   for (const [role, label, points] of [["RENTER", "Renter", 10], ["OWNER", "Owner", 7]] as const) {
     const cleared = render("CLEARED", role);
@@ -136,4 +136,27 @@ test("return cases separate owner actions, private Admin follow-up and historica
   assert.match(admin, /Update owner/);
   assert.match(admin, /Open investigation/);
   assert.equal(render(createElement(BookingReturnCase, { row: { ...row, returnOutstanding: false } })), "");
+});
+
+test("automatic pickup notices distinguish protected arrivals from repeat misses", () => {
+  const router = {
+    back() {}, forward() {}, push() {}, replace() {}, prefetch() {}, refresh() {}, bfcacheId: "test",
+  };
+  function render(ownerView: boolean, cancelled: boolean) {
+    const handoff: MemberHandoff = {
+      bookingId: 12, stage: "PICKUP", dueAt: "2026-12-23T04:32:00Z",
+      asOf: cancelled ? "2026-12-23T05:03:00Z" : "2026-12-23T04:50:00Z",
+      decision: cancelled ? ownerView ? "CLEARED" : "MISSED" : null,
+      note: null, reviewMinutes: 1,
+      autoPickup: { ownerVerified: true, renterVerified: false, cancelled, points: cancelled && !ownerView ? 3 : 0 },
+    };
+    return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: router },
+      createElement(TrustHandoff, { handoff, ownerView })));
+  }
+  assert.match(render(true, false), /verified on time/);
+  assert.match(render(false, false), /I’ve Arrived/);
+  assert.match(render(false, false), /30-minute/);
+  assert.match(render(true, true), /score is unchanged/);
+  assert.doesNotMatch(render(true, true), /3 points/);
+  assert.match(render(false, true), /deduction is 3 points/);
 });

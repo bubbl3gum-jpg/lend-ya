@@ -1,3 +1,4 @@
+import { pickupSql } from "./staging-pickup";
 import { installReturnCases } from "./staging-return-case";
 import { installReturnFollowUp } from "./staging-return-follow-up";
 import { installStagingReturnPlan } from "./staging-return-plan";
@@ -65,26 +66,10 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
           OR (c."pickupAt" IS NOT NULL AND ((b.status='IN_USE' AND NOT c.submitted)
             OR (b.status='RETURN_PENDING' AND c.submitted) OR b.status='DISPUTED')));
 
-    CREATE OR REPLACE VIEW manual_panel.attendance_stage AS
-      SELECT booking_id,stage,due_at,reviewable FROM manual_panel.attendance_schedule s
-      WHERE s.open_dispute_id IS NULL AND NOT EXISTS (
-        SELECT FROM manual_panel.attendance_action a
-        WHERE a.booking_id=s.booking_id AND a.stage=s.stage AND a.action<>'NOTE'
-      );
-
     CREATE OR REPLACE VIEW manual_panel.attendance_decision AS
       SELECT DISTINCT ON (booking_id,stage) booking_id,stage,actor_id,action,subject_id,note,recorded_at
       FROM manual_panel.attendance_action WHERE action<>'NOTE'
       ORDER BY booking_id,stage,id DESC;
-
-    -- An attendance decision never clears an outstanding physical return.
-    -- Open disputes go to the existing case, without a parallel judgment.
-    CREATE OR REPLACE VIEW manual_panel.attendance_queue AS
-      SELECT booking_id, stage, s.due_at, s.open_dispute_id, d.action,d.note,d.recorded_at,
-        (s.stage='RETURN' AND s.reviewable) IS TRUE AS outstanding
-      FROM manual_panel.attendance_schedule s FULL JOIN manual_panel.attendance_decision d
-        USING (booking_id,stage)
-      WHERE s.reviewable OR d.action IS NOT NULL;
 
     -- Approval is the same unique, immutable event used to pay both wallets.
     -- A pending bill or a failed payment is never a point. Use the billing
@@ -104,21 +89,9 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
     REVOKE ALL ON manual_panel.trust_completion FROM PUBLIC, lendya_staging_app;
     GRANT SELECT ON manual_panel.trust_completion TO lendya_staging_app;
 
-    CREATE OR REPLACE VIEW manual_panel.trust_event AS
-      SELECT c.booking_id, 'COMPLETE'::text AS stage, member.user_id,
-        ${REWARD_POINTS}::int AS points, c.at
-      FROM manual_panel.trust_completion c
-      CROSS JOIN LATERAL (VALUES (c.owner_id), (c.renter_id)) member(user_id)
-      WHERE c.result='EARNED'
-      UNION ALL
-      SELECT booking_id, stage, subject_id,
-        CASE WHEN stage='RETURN' AND action='OWNER' THEN -${OWNER_RETURN_POINTS} ELSE -${NO_SHOW_POINTS} END,
-        recorded_at AT TIME ZONE 'UTC'
-        FROM manual_panel.attendance_decision WHERE action IN ('OWNER','RENTER')
-      UNION ALL
-      SELECT booking_id, 'DISPUTE', subject_id, -deduction, decided_at
-        FROM manual_panel.dispute_decision WHERE action='CONFIRM';
-
+  `);
+  await installPickupPolicy(client);
+  await client.query(`
     REVOKE ALL ON manual_panel.attendance_action, manual_panel.attendance_stage,
       manual_panel.attendance_schedule, manual_panel.attendance_queue,
       manual_panel.attendance_decision, manual_panel.trust_event FROM PUBLIC, lendya_staging_app;
@@ -212,4 +185,52 @@ export async function installStagingTrust(client: Pick<Client, "query">) {
   await installStagingReturnPlan(client);
   await installReturnFollowUp(client);
   await installReturnCases(client);
+}
+
+// The existing primary database only needs the pickup upgrade and the three
+// projections that consume it. Keep historical Admin and return decisions intact.
+export async function installPickupPolicy(client: Pick<Client, "query">) {
+  await client.query(`
+    ${pickupSql}
+    CREATE OR REPLACE VIEW manual_panel.attendance_stage AS
+      SELECT booking_id,stage,due_at,reviewable FROM manual_panel.attendance_schedule s
+      WHERE (s.stage <> 'PICKUP' OR NOT EXISTS (
+        SELECT FROM manual_panel.pickup_policy p WHERE p.booking_id=s.booking_id
+      )) AND s.open_dispute_id IS NULL AND NOT EXISTS (
+        SELECT FROM manual_panel.attendance_action a
+        WHERE a.booking_id=s.booking_id AND a.stage=s.stage AND a.action<>'NOTE'
+      );
+
+    -- An attendance decision never clears an outstanding physical return.
+    -- Open disputes go to the existing case, without a parallel judgment.
+    CREATE OR REPLACE VIEW manual_panel.attendance_queue AS
+      SELECT booking_id, stage, s.due_at, s.open_dispute_id, d.action,d.note,d.recorded_at,
+        (s.stage='RETURN' AND s.reviewable) IS TRUE AS outstanding
+      FROM manual_panel.attendance_schedule s FULL JOIN manual_panel.attendance_decision d
+        USING (booking_id,stage)
+      WHERE d.action IS NOT NULL OR (s.reviewable AND (s.stage <> 'PICKUP' OR NOT EXISTS (
+        SELECT FROM manual_panel.pickup_policy p WHERE p.booking_id=s.booking_id
+      )));
+
+    CREATE OR REPLACE VIEW manual_panel.trust_event AS
+      SELECT c.booking_id, 'COMPLETE'::text AS stage, member.user_id,
+        ${REWARD_POINTS}::int AS points, c.at
+      FROM manual_panel.trust_completion c
+      CROSS JOIN LATERAL (VALUES (c.owner_id), (c.renter_id)) member(user_id)
+      WHERE c.result='EARNED'
+      UNION ALL
+      SELECT booking_id, stage, subject_id,
+        CASE WHEN stage='RETURN' AND action='OWNER' THEN -${OWNER_RETURN_POINTS} ELSE -${NO_SHOW_POINTS} END,
+        recorded_at AT TIME ZONE 'UTC'
+        FROM manual_panel.attendance_decision WHERE action IN ('OWNER','RENTER')
+      UNION ALL
+      SELECT booking_id, 'DISPUTE', subject_id, -deduction, decided_at
+        FROM manual_panel.dispute_decision WHERE action='CONFIRM'
+      UNION ALL
+      SELECT r.booking_id, 'PICKUP', member.user_id, -member.deduction, r.recorded_at
+      FROM manual_panel.pickup_result r
+      CROSS JOIN LATERAL (VALUES (r.owner_id,r.owner_points), (r.renter_id,r.renter_points)) member(user_id,deduction)
+      WHERE member.deduction > 0;
+
+  `);
 }

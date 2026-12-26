@@ -48,3 +48,16 @@ test("ledger events promote and demote the current badge without saved awards", 
   );
   assert.deepEqual(tiers, ["trusted", "champion", "trusted", null]);
 });
+
+test("missed pickups affect badges and retain a separate breakdown from disputes", () => {
+  const history = scoreHistory(94, [
+    { stage: "PICKUP", points: -2 },
+    { stage: "PICKUP", points: -3 },
+    { stage: "DISPUTE", points: -2 },
+  ]);
+  assert.equal(history.score, 87);
+  assert.equal(history.autoPickupMisses, 2);
+  assert.equal(history.autoPickupPoints, 5);
+  assert.equal(history.disputePoints, 2);
+  assert.equal(render(history.score), "");
+});

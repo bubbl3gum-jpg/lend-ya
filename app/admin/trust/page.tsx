@@ -6,7 +6,7 @@ import { requireAdminPage } from "@/lib/admin/auth";
 import type { SearchParams } from "@/lib/admin/query";
 import { parsePathId } from "@/lib/api-validation";
 import { primaryStagingService } from "@/lib/staging-config";
-import { GRACE_MINUTES, RETURN_REVIEW_HOURS, TEST_PICKUP_MINUTES, TEST_RETURN_MINUTES } from "@/lib/trust/policy";
+import { AUTO_PICKUP_POINTS, REPEAT_PICKUP_POINTS, GRACE_MINUTES, RETURN_REVIEW_HOURS, TEST_PICKUP_MINUTES, TEST_RETURN_MINUTES } from "@/lib/trust/policy";
 import { adminTrustQueue, trustEnabled, fastHandoffsActive } from "@/lib/trust/service";
 
 export default async function AdminTrustPage({
@@ -30,9 +30,10 @@ export default async function AdminTrustPage({
         title="Trust reviews"
         description={!primaryStagingService(process.env)
           ? `Wait ${GRACE_MINUTES} minutes after a missed pickup or ${RETURN_REVIEW_HOURS} hours after the scheduled return before deciding. Read both statements first. No one loses points automatically.`
-          : fast
-            ? `Developer Mode · Review missed pickups after ${TEST_PICKUP_MINUTES} minute and overdue returns after ${TEST_RETURN_MINUTES} minutes. Refresh reviews to check for new cases. No one loses points automatically.`
-            : `Review pickups and returns after the ${GRACE_MINUTES}-minute grace period. No one loses points automatically.`}
+          : (fast
+            ? `Developer Mode · Review older pickups after ${TEST_PICKUP_MINUTES} minute and overdue returns after ${TEST_RETURN_MINUTES} minutes. `
+            : `Review older pickups and overdue returns after ${GRACE_MINUTES} minutes. `) +
+            `Newly accepted pickups cancel automatically if either person lacks a verified arrival after ${GRACE_MINUTES} minutes. Only those without a verified arrival lose points (−${AUTO_PICKUP_POINTS} for the first miss, −${REPEAT_PICKUP_POINTS} for each repeat).`}
       />
       <TrustReviews key={page} outstanding={outstanding} pending={pending} reviewed={reviewed} />
       {(page > 1 || hasNext) && (

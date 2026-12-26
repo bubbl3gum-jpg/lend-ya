@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { formatRentalTime, taipeiInputInstant } from "@/lib/booking-time";
-import { attendanceReviewAt, GRACE_MINUTES, RETURN_REVIEW_HOURS, RETURN_GRACE_HOURS, TEST_RECOVERY_MINUTES, RETURN_LIMIT_HOURS, noShowPoints, type MemberHandoff } from "@/lib/trust/policy";
+import { attendanceReviewAt, AUTO_PICKUP_POINTS, REPEAT_PICKUP_POINTS, GRACE_MINUTES, RETURN_REVIEW_HOURS, RETURN_GRACE_HOURS, TEST_RECOVERY_MINUTES, RETURN_LIMIT_HOURS, noShowPoints, type MemberHandoff } from "@/lib/trust/policy";
 import { formatCredits } from "@/lib/wallet/types";
 import { Disclosure } from "./contextual-ui";
 
@@ -14,7 +14,8 @@ const returnLimitDays = RETURN_LIMIT_HOURS / 24;
 // Wake only at display boundaries. The server independently checks
 // eligibility on submission. A timer can never decide attendance.
 function useAttendance({ dueAt, asOf, decision, stage, disputeOpen, returnOutstanding,
-  returnMissedBy, graceEndsAt, returnLimitAt, reviewMinutes = GRACE_MINUTES }: Timing) {
+  returnMissedBy, graceEndsAt, returnLimitAt, autoPickup, reviewMinutes: minutes }: Timing) {
+  const reviewMinutes = autoPickup ? GRACE_MINUTES : minutes ?? GRACE_MINUTES;
   const due = Date.parse(dueAt);
   const statementAt = due + Math.min(reviewMinutes, GRACE_MINUTES) * 60_000;
   const review = attendanceReviewAt(stage, due, reviewMinutes);
@@ -46,14 +47,20 @@ function useAttendance({ dueAt, asOf, decision, stage, disputeOpen, returnOutsta
   // CLEARED is the viewer’s outcome. A confirmed absence on the other
   // side is distinct from an unassigned or reversed finding.
   const otherMissed = stage === "RETURN" && decision === "CLEARED" && returnMissedBy;
-  const title = disputeOpen && !decision ? (now >= due ? "Return overdue · Dispute open" : null)
+  const bothVerified = autoPickup?.ownerVerified && autoPickup.renterVerified;
+  const title = autoPickup
+    ? autoPickup.cancelled ? "Pickup cancelled automatically"
+      : bothVerified ? "Both arrivals verified"
+      : now >= review ? "Pickup check-in period ended" : "Pickup check-in required"
+    : disputeOpen && !decision ? (now >= due ? "Return overdue · Dispute open" : null)
     : decision === "MISSED" ? `Missed ${label.toLowerCase()}`
     : otherMissed ? `${otherMissed === "RENTER" ? "Renter" : "Owner"} missed the return${returnOutstanding ? " · Item still due" : ""}`
     : decision === "CLEARED" ? (returnOutstanding ? "Return still due · Your score is unchanged" : "Your score is unchanged")
     : decision === "REVERSED" ? "Points restored"
     : now >= due ? `${label} overdue` : null;
-  const caution = !decision || decision === "MISSED" || !!(otherMissed && returnOutstanding);
-  const canWrite = !decision && !disputeOpen && now >= (review > statementAt ? due : statementAt);
+  const caution = autoPickup ? decision === "MISSED" || (!bothVerified && now >= due && !autoPickup.cancelled)
+    : !decision || decision === "MISSED" || !!(otherMissed && returnOutstanding);
+  const canWrite = !autoPickup && !decision && !disputeOpen && now >= (review > statementAt ? due : statementAt);
   return { title, label, statementAt, review, caution, canDecide: now >= review,
     canWrite, canSubmit: canWrite && now >= statementAt,
     gracePassed: now >= graceEnd, windowClosed: now >= limit };
@@ -279,8 +286,9 @@ function ArrangeReturn({ options, bookingId, afterGrace, rescheduling, windowClo
   );
 }
 
-export function TrustHandoff({ handoff, returnOptions, children }: {
+export function TrustHandoff({ handoff, ownerView, returnOptions, children }: {
   handoff: MemberHandoff;
+  ownerView: boolean;
   returnOptions?: ReturnOptions;
   children?: ReactNode;
 }) {
@@ -323,7 +331,44 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
   }
 
   if (!title) return null;
-  const { decision } = handoff;
+  const { decision, autoPickup } = handoff;
+  if (autoPickup) {
+    const deadline = new Date(review);
+    const verified = ownerView ? autoPickup.ownerVerified : autoPickup.renterVerified;
+    return (
+      <section id="handoff-PICKUP" aria-label="Pickup attendance"
+        className={`min-w-0 scroll-mt-6 space-y-2 rounded-xl p-4 text-sm ${caution ? "bg-caution-surface text-caution" : "bg-wash text-ink"}`}>
+        <div role="status" className="space-y-1">
+          <h3 className="text-base font-semibold">{title}</h3>
+          <p>Check-in deadline · <time dateTime={deadline.toISOString()}>{formatRentalTime(deadline)}</time></p>
+          {autoPickup.cancelled ? (
+            <p>{decision === "MISSED"
+              ? `Your location wasn’t verified by the deadline. Your trust deduction is ${autoPickup.points} points.`
+              : "You verified your location on time. Your trust score is unchanged."}</p>
+          ) : autoPickup.ownerVerified && autoPickup.renterVerified ? (
+            <p>You both checked in on time. Complete the handoff below. If a check-in expires, renew it for the QR step.</p>
+          ) : (
+            <>
+              {verified ? (
+                <p>Your location was verified on time. You won’t lose points if the {ownerView ? "renter" : "owner"} misses pickup.</p>
+              ) : !canDecide && (
+                <p>Tap <strong>“I’ve Arrived”</strong> and look for <strong>“Location verified”</strong>.
+                  If your check-in expires before pickup time, check in again.</p>
+              )}
+              <p>The booking cancels automatically if either person misses the {GRACE_MINUTES}-minute check-in window.
+                Only people without a verified check-in lose points (−{AUTO_PICKUP_POINTS} the first time, −{REPEAT_PICKUP_POINTS} for each repeat).</p>
+              {!verified && <p>Simulated check-ins and agreements to continue without GPS don’t count as verified arrivals.</p>}
+            </>
+          )}
+        </div>
+        {autoPickup.cancelled && (
+          <Link href="/customer-service" prefetch={false} className="inline-flex min-h-11 items-center underline">
+            Get help with a correction
+          </Link>
+        )}
+      </section>
+    );
+  }
   const missedBy = handoff.stage === "RETURN" && (decision === "MISSED" || decision === "CLEARED")
     ? handoff.returnMissedBy : null;
   const points = noShowPoints(handoff.stage, missedBy ?? (returnOptions?.owner ? "OWNER" : "RENTER"));

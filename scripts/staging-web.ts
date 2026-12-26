@@ -55,6 +55,19 @@ async function cleanVideoDrafts() {
     console.error("Handoff draft cleanup unavailable.");
   }
 }
+// Each sweep uses the database clock and commits the cancellation, hold
+// release and trust history together. Schedule only after the last call ends.
+async function sweepPickups() {
+  try {
+    const { prisma } = await import("../lib/prisma");
+    const [row] = await prisma.$queryRaw<{ count: number }[]>`SELECT manual_panel.expire_pickups() AS count`;
+    if (row.count) console.log("Expired missed pickups:", row.count);
+  } catch {
+    console.error("Pickup attendance sweep failed. Retrying.");
+  }
+  setTimeout(sweepPickups, 10_000).unref();
+}
+
 async function start() {
   const port = Number(process.env.PORT);
   if (!Number.isInteger(port) || port < 1024 || port > 65535 ||
@@ -103,6 +116,10 @@ async function start() {
   }
   await probe(port, "/", true, 200);
   delete process.env.STAGING_ACCESS_PASSWORD;
+  if (primaryStagingService(process.env)) {
+    void sweepPickups();
+    console.log("Automatic pickup attendance enabled.");
+  }
   ready = true;
   console.log("Staging startup passed. Invitation required, sign-in and marketplace available, anonymous session denied.");
 }

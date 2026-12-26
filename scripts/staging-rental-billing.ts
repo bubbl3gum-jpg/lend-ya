@@ -267,7 +267,9 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
         -- Owner rejection and renter withdrawal share this transition.
         PERFORM manual_panel.lock_wallet(terms.renter_id);
         INSERT INTO manual_panel.rental_event(booking_id,kind) VALUES (NEW.id,'RELEASED');
-      ELSIF (OLD.status = 'CONFIRMED' AND NEW.status = 'CANCELLED'
+      ELSIF ((OLD.status = 'CONFIRMED' ${staging ? `OR (OLD.status='HANDOFF_PENDING'
+                AND EXISTS (SELECT FROM manual_panel.pickup_result WHERE booking_id=NEW.id))` : ""})
+              AND NEW.status = 'CANCELLED'
               AND NOT EXISTS (SELECT FROM public."Dispute" WHERE "bookingId"=NEW.id AND status='OPEN'))
          ${staging ? `OR (OLD.status='RETURN_PENDING' AND NEW.status='INSPECTION'
               AND EXISTS(SELECT FROM manual_panel.return_window WHERE booking_id=NEW.id))` : ""}

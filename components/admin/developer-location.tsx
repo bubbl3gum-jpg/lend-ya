@@ -60,11 +60,17 @@ export function DeveloperLocation({ initial, staging, timing }: { initial: Locat
               ? "Either participant can set a temporary meeting point at pickup or return. Switching off clears all test locations and requires fresh check-ins at the agreed stations."
               : "Bookings use their agreed MRT stations. Switch on to let participants test handoffs where they are. Both check-ins and the QR scan are still required."}
           {timing && mode && (
-            <span className="mt-2 block font-medium">{mode.enabled
-              ? `Pickup review opens after ${TEST_PICKUP_MINUTES} minute. Return reports, new return chats and Admin review open after ${TEST_RETURN_MINUTES} minutes. If Admin confirms a renter no-show, the renter has ${TEST_RECOVERY_MINUTES} minutes before simulated late fees start.`
-              : `Pickup and return reviews open after ${GRACE_MINUTES} minutes. Switching on shortens both waits for all open test bookings and shortens late-fee grace on new decisions.`}
-              {" "}Saved decisions keep their original deadlines.
-            </span>
+            <>
+              <span className="mt-2 block font-medium">
+                New pickups keep the {GRACE_MINUTES}-minute check-in deadline even in Developer Mode.
+                Simulated check-ins don’t count as verified arrivals for automatic cancellation.
+              </span>
+              <span className="mt-2 block">{mode.enabled
+                ? `Older pickup reviews open after ${TEST_PICKUP_MINUTES} minute. Return reports, new return chats and Admin review open after ${TEST_RETURN_MINUTES} minutes. After a confirmed renter no-show, simulated late fees start in ${TEST_RECOVERY_MINUTES} minutes.`
+                : `Older pickup reviews and return reviews open after ${GRACE_MINUTES} minutes. Switching on shortens these waits and the late-fee grace period for new decisions.`}
+                {" "}Saved decisions keep their original deadlines.
+              </span>
+            </>
           )}
         </p>
       </div>

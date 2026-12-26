@@ -78,10 +78,11 @@ async function handoffs(ids: number[], withEstimate = false) {
   const user = await getCurrentUser();
   if (user?.role !== "USER") return [];
   const token = withEstimate ? await currentSessionToken() : null;
+  const automatic = primaryStagingService(process.env);
   // Only the viewing participant's statement and individual outcome leave the database.
   const rows = await handoffQuery(prisma.$queryRaw<(Dated<MemberHandoff, "asOf" | "dueAt"> & { confirmedAt: Date | null })[]>`
     SELECT b.id AS "bookingId", h.stage, manual_panel.handoff_minutes(h.stage) AS "reviewMinutes",
-      h.fast AS "fastRecovery",
+      h.fast AS "fastRecovery", h.pickup AS "autoPickup",
       CASE WHEN h.stage='PICKUP' THEN b."startAt" ELSE b."endAt" END AS "dueAt",
       statement_timestamp() AS "asOf", n.note,
       (h.stage='RETURN' AND h.active) AS "returnOutstanding",
@@ -114,9 +115,23 @@ async function handoffs(ids: number[], withEstimate = false) {
         EXISTS (SELECT FROM manual_panel.attendance_action a WHERE a.booking_id=d.booking_id
           AND a.stage='RETURN' AND a.action='RENTER' AND a.developer_timing AND d.stage='RETURN'
           AND d.action='RENTER') AS fast,
-        d.recorded_at,s.booking_id IS NOT NULL AS active, s.open_dispute_id IS NOT NULL AS disputed
+        d.recorded_at,s.booking_id IS NOT NULL AS active, s.open_dispute_id IS NOT NULL AS disputed,
+        ${automatic ? Prisma.sql`(SELECT jsonb_build_object('cancelled',false,'points',0,
+          'ownerVerified',w.owner_verified,'renterVerified',w.renter_verified)
+          FROM manual_panel.pickup_window w WHERE w.booking_id=s.booking_id AND s.stage='PICKUP')`
+          : Prisma.sql`NULL::jsonb`} AS pickup
       FROM manual_panel.attendance_schedule s FULL JOIN manual_panel.attendance_decision d
         USING (booking_id,stage)
+      ${automatic ? Prisma.sql`
+        UNION ALL
+        SELECT booking_id,'PICKUP','AUTO',
+          CASE WHEN owner_id=${user.id} AND owner_points>0 THEN owner_id
+               WHEN renter_id=${user.id} AND renter_points>0 THEN renter_id END,
+          false, recorded_at AT TIME ZONE 'UTC', false, false,
+          jsonb_build_object('cancelled',true,'ownerVerified',owner_points=0,'renterVerified',renter_points=0,
+            'points',CASE WHEN owner_id=${user.id} THEN owner_points ELSE renter_points END)
+        FROM manual_panel.pickup_result
+      ` : Prisma.empty}
     ) h ON h.booking_id=b.id
     LEFT JOIN manual_panel.return_plan plan ON plan.booking_id=b.id AND h.stage='RETURN'
       AND h.action IN ('OWNER','RENTER')
@@ -138,10 +153,10 @@ export async function bookingHandoffs(bookingId: number) {
 export async function memberHandoffs(ids: number[]) {
   const byBooking = new Map<number, Omit<MemberHandoff, "note">[]>();
   for (const { bookingId, stage, dueAt, asOf, decision, disputeOpen, returnOutstanding,
-    returnMissedBy, reschedule, graceEndsAt, returnLimitAt, reviewMinutes, fastRecovery } of await handoffs(ids)) {
+    returnMissedBy, reschedule, graceEndsAt, returnLimitAt, reviewMinutes, fastRecovery, autoPickup } of await handoffs(ids)) {
     const rows = byBooking.get(bookingId) ?? [];
     rows.push({ bookingId, stage, dueAt, asOf, decision, disputeOpen, returnOutstanding,
-      returnMissedBy, reschedule, graceEndsAt, returnLimitAt, reviewMinutes, fastRecovery });
+      returnMissedBy, reschedule, graceEndsAt, returnLimitAt, reviewMinutes, fastRecovery, autoPickup });
     byBooking.set(bookingId, rows);
   }
   return byBooking;

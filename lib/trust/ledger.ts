@@ -3,6 +3,15 @@ import { RETURN_REVIEW_HOURS, type Stage } from "./policy";
 
 type Database = Pick<Prisma.TransactionClient, "$queryRaw">;
 
+// Caller holds the Booking row lock. Both verified participants can still
+// refresh their expiring QR check-ins after the attendance deadline.
+export async function pickupExpired(db: Database, bookingId: number) {
+  const rows = await db.$queryRaw<{ booking_id: number }[]>`
+    SELECT booking_id FROM manual_panel.pickup_window WHERE booking_id=${bookingId}
+      AND deadline < clock_timestamp() AT TIME ZONE 'UTC' AND NOT (owner_verified AND renter_verified)`;
+  return rows.length > 0;
+}
+
 // Booking end times and attendance_queue.due_at are UTC timestamps without a zone.
 // The shared staging database still allows statements after 30 minutes. Enforce
 // this site's longer wait for initial decisions in the same statement as the write.

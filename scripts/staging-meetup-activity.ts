@@ -22,6 +22,11 @@ export async function installMeetupActivity(client: Pick<Client, "query">) {
       SELECT a.stage,a.actor_id,'ATTENDANCE_'||a.action,a.recorded_at,NULL
         FROM manual_panel.attendance_action a JOIN eligible b ON b.id=a.booking_id
       UNION ALL
+      SELECT 'PICKUP',person.uid,'PICKUP_MISS_'||person.points,r.recorded_at AT TIME ZONE 'UTC',NULL
+        FROM manual_panel.pickup_result r JOIN eligible b ON b.id=r.booking_id
+        CROSS JOIN LATERAL (VALUES (r.owner_id,r.owner_points),(r.renter_id,r.renter_points)) person(uid,points)
+        WHERE person.points>0
+      UNION ALL
       SELECT 'RETURN',p.actor_id,'PLAN_'||p.action,p.recorded_at,p.proposed_at
         FROM manual_panel.return_plan_event p JOIN eligible b ON b.id=p.booking_id
       UNION ALL

@@ -4,7 +4,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { Client } from "pg";
 import { activateNewBooking } from "../../lib/meetup/enrollment";
 import { GRACE_MINUTES, NO_SHOW_POINTS, OWNER_RETURN_POINTS, REWARD_POINTS, type Stage } from "../../lib/trust/policy";
-import { countTrustReviews, writeAttendance } from "../../lib/trust/ledger";
+import { countTrustReviews, pickupExpired, writeAttendance } from "../../lib/trust/ledger";
 import { approveRental, readWallet, recordGrant } from "../../lib/wallet/ledger";
 import { historicalMeetupProof } from "./historical-meetup-proof";
 import { withPreparationPhoto } from "./preparation-photo";
@@ -639,5 +639,105 @@ export async function exerciseTrust(db: PrismaClient, app: Client, clockOwner?: 
       late_start_at = late_confirmed_at + interval '5 minutes' AS pinned
       FROM manual_panel.rental_state WHERE booking_id=$1`,[id])).rows,
     [{ late_hours: 1, fee: "0.50", pinned: true }]);
+  }
+
+  if (clockOwner) {
+    // Only the disposable cluster owner can enroll a backdated fixture.
+    const enroll = (bookingId: number) => clockOwner.query(
+      "INSERT INTO manual_panel.pickup_policy(booking_id) VALUES ($1)", [bookingId]);
+    const expire = async () => (await app.query("SELECT manual_panel.expire_pickups() AS count")).rows[0].count;
+    const held = async (bookingId: number) => (await app.query(
+      "SELECT status, held FROM manual_panel.rental_state WHERE booking_id=$1", [bookingId])).rows[0];
+    const check = async (bookingId: number, actor: Actor, offset: number, outcome = "VERIFIED",
+      purpose = "PICKUP", reason = "LOCATION") => {
+      await clockOwner.query(`INSERT INTO "MeetupCheckIn"
+        ("bookingId","userId",purpose,role,outcome,reason,"policyVersion","requestKey","requestHash","createdAt","expiresAt")
+        SELECT id,$2,$3,$4,$5,$6,'mrt-location-pilot-1',$7,repeat('a',64),
+          "startAt"+$8::int*interval '1 millisecond',"startAt"+$8::int*interval '1 millisecond'+interval '10 minutes'
+        FROM "Booking" WHERE id=$1`,
+      [bookingId, actor.id, purpose, actor.id === ownerId ? "OWNER" : "BORROWER", outcome, reason, randomUUID(), offset]);
+    };
+    const upcoming = await request("Primary acceptance", later);
+    await db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT set_config('lendya.auto_pickup','on',true)`;
+      await tx.booking.update({ where: {id: upcoming}, data: {status: "CONFIRMED"} });
+    });
+    assert.equal((await app.query("SELECT FROM manual_panel.pickup_window WHERE booking_id=$1",[upcoming])).rowCount, 1);
+    const onTime = await request("Verified by deadline", pickupLate);
+    await accept(onTime);
+    await assert.rejects(app.query("INSERT INTO manual_panel.pickup_policy(booking_id) VALUES ($1)", [onTime]),
+      { code: "42501" });
+    await enroll(onTime);
+    await check(onTime, owner, -60_000); // still valid at pickup
+    await check(onTime, renter, grace); // exactly at the inclusive deadline
+    await check(onTime, owner, grace - 1000, "INACCURATE"); // a retry cannot erase a verified arrival
+    const beforeDeadline = await request("Not due yet", recent);
+    await accept(beforeDeadline);
+    await enroll(beforeDeadline);
+    const legacy = await request("Legacy missed pickup", pickupLate);
+    await accept(legacy);
+    const inUse = await request("Already picked up");
+    await pickup(inUse);
+    await enroll(inUse);
+    assert.equal(await expire(), 0);
+    for (const bookingId of [onTime, beforeDeadline, legacy, inUse]) {
+      assert.deepEqual(await held(bookingId), { status: bookingId === inUse ? "IN_USE" : "CONFIRMED", held: true });
+      assert.deepEqual(await points(bookingId), []);
+    }
+
+    const missingRenter = await request("Only owner verified", pickupLate);
+    await accept(missingRenter);
+    await evidence(missingRenter, ownerId, "HANDOFF_OWNER");
+    await db.handoff.create({ data: { bookingId: missingRenter, performedBy: ownerId, ownerConditionConfirmed: true } });
+    await db.booking.update({ where: { id: missingRenter }, data: { status: "HANDOFF_PENDING" } });
+    await enroll(missingRenter);
+    await check(missingRenter, owner, 0);
+    await check(missingRenter, renter, grace + 1); // a late arrival cannot defeat a delayed sweep
+    await check(missingRenter, renter, 0, "VERIFIED", "RETURN");
+    assert.equal(await pickupExpired(db, onTime), false);
+    assert.equal(await pickupExpired(db, beforeDeadline), false);
+    assert.equal(await pickupExpired(db, missingRenter), true);
+    await assert.rejects(app.query(`UPDATE "Booking" SET status='IN_USE' WHERE id=$1`, [missingRenter]),
+      /Pickup check-in deadline passed/);
+    assert.equal(await record(admin, missingRenter, "PICKUP", "RENTER", "both:00"), "unavailable");
+    assert.deepEqual(await held(missingRenter), { status: "HANDOFF_PENDING", held: true });
+    const results = await Promise.all([expire(),
+      db.$queryRaw<{ count: number }[]>`SELECT manual_panel.expire_pickups() AS count`.then(rows => rows[0].count)]);
+    assert.deepEqual(results.sort(), [0, 1]);
+    assert.deepEqual(await held(missingRenter), { status: "CANCELLED", held: false });
+    assert.deepEqual(await points(missingRenter), [{ stage: "PICKUP", user_id: renterId, points: -2 }]);
+
+    const activity = await app.query("SELECT actor,kind FROM manual_panel.meetup_activity($1,$2,$3) WHERE kind LIKE 'PICKUP_MISS_%'",
+      [admin.token,admin.id,missingRenter]);
+    assert.deepEqual(activity.rows, [{actor: renterId, kind: "PICKUP_MISS_2"}]);
+
+    const missingOwner = await request("Only renter verified", pickupLate);
+    await accept(missingOwner);
+    await enroll(missingOwner);
+    await check(missingOwner, renter, 60_000);
+    await check(missingOwner, owner, -hour); // expired before the scheduled pickup
+    assert.equal(await expire(), 1);
+    assert.deepEqual(await held(missingOwner), { status: "CANCELLED", held: false });
+    assert.deepEqual(await points(missingOwner), [{ stage: "PICKUP", user_id: ownerId, points: -2 }]);
+
+    const missingBoth = await request("Neither location verified", pickupLate);
+    await accept(missingBoth);
+    await enroll(missingBoth);
+    await check(missingBoth, owner, 0, "UNAVAILABLE", "PICKUP", "TEST_LOCATION");
+    await check(missingBoth, renter, 0, "INACCURATE");
+    assert.equal(await expire(), 1);
+    assert.equal(await expire(), 0);
+    assert.deepEqual(await held(missingBoth), { status: "CANCELLED", held: false });
+    assert.deepEqual(await points(missingBoth), [
+      { stage: "PICKUP", user_id: ownerId, points: -3 },
+      { stage: "PICKUP", user_id: renterId, points: -3 },
+    ]);
+    const noCheckIns = await request("No one checked in", pickupLate);
+    await accept(noCheckIns);
+    await enroll(noCheckIns);
+    assert.equal(await expire(), 1);
+    assert.deepEqual(await held(noCheckIns), { status: "CANCELLED", held: false });
+    assert.deepEqual(await points(noCheckIns), await points(missingBoth));
+    assert.deepEqual(await points(missingRenter), [{ stage: "PICKUP", user_id: renterId, points: -2 }]);
   }
 }

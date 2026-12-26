@@ -18,7 +18,7 @@ import { installVideos } from "./staging-videos";
 import { installMeetupActivity } from "./staging-meetup-activity";
 import { installStagingDisputes } from "./staging-dispute";
 import { installHandoffRequests } from "./staging-handoff";
-import { installStagingTrust } from "./staging-trust";
+import { installPickupPolicy, installStagingTrust } from "./staging-trust";
 import { installSimulatedWallet } from "./staging-wallet";
 import { installRentalBilling } from "./staging-rental-billing";
 import { installMemberPublishing } from "./staging-announcements";
@@ -265,6 +265,7 @@ async function deploy() {
         await installHandoffRequests(client);
         await installRentalBilling(client, stagingRole);
         await installStagingDisputes(client);
+        await installPickupPolicy(client);
         await installDamage(client);
         await installIncidents(client);
         await installReporting(client);

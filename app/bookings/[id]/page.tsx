@@ -343,7 +343,8 @@ export default async function BookingPage({
                 </div>
               )}
               <p data-custody-phase={physicalStage}>
-                {damage?.timedOut ? "Item received · Inspection period ended without a decision" : custodyDescription(custody)}
+                {attendance.some(h => h.autoPickup?.cancelled) ? "Pickup cancelled · No item transfer recorded"
+                  : damage?.timedOut ? "Item received · Inspection period ended without a decision" : custodyDescription(custody)}
                 {custody.openCase && " · Dispute open"}
               </p>
               {trust?.bonus && (
@@ -370,6 +371,7 @@ export default async function BookingPage({
                 <TrustHandoff
                   key={`${currentUser.id}-${booking.id}-${handoff.stage}`}
                   handoff={handoff}
+                  ownerView={ownerView}
                   returnOptions={handoff.stage === "RETURN" && handoff.returnOutstanding ? {
                     owner: ownerView,
                     deposit: billing ? formatCredits(billing.deposit) : undefined,
@@ -510,9 +512,10 @@ export default async function BookingPage({
           </div>
           {booking.cancelledAt ? (
             <p className="mt-6 text-sm">
-              Cancelled by{" "}
-              {booking.cancelledBy === booking.ownerId ? "owner" : "borrower"}{" "}
-              at {formatDate(booking.cancelledAt)}: {booking.cancellationReason}
+              {attendance.some(h => h.autoPickup?.cancelled) ? "Cancelled automatically"
+                : booking.cancelledBy === booking.ownerId ? "Cancelled by owner"
+                : booking.cancelledBy === booking.renterId ? "Cancelled by borrower" : "Cancelled"}{" "}
+              at {formatDate(booking.cancelledAt)}{booking.cancellationReason && <> · {booking.cancellationReason}</>}
             </p>
           ) : null}
           <section

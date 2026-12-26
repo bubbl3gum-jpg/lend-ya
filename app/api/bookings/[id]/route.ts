@@ -1,3 +1,5 @@
+import { pickupExpired } from "@/lib/trust/ledger";
+import { primaryStagingService } from "@/lib/staging-config";
 import { borrowingPaused } from "@/lib/theft-reports";
 import {acceptDocumentation,documentationFailure} from "@/lib/rental-documentation/service";
 import { receiveReturn } from "@/lib/meetup/service";
@@ -345,6 +347,11 @@ export async function PATCH(
         if (conflict) throw new Error("RESERVATION_CONFLICT");
         if (checkDeposit && record.status === "PENDING")
           await checkRentalDeposit(transaction, bookingId, record.renterId);
+        // The shared preview must not retroactively enroll any bookings.
+        if (primaryStagingService(process.env))
+          await transaction.$queryRaw`SELECT set_config('lendya.auto_pickup','on',true)`;
+      } else if (action === "cancel" && record.status === "CONFIRMED" && primaryStagingService(process.env)) {
+        if (await pickupExpired(transaction, bookingId)) throw new Error("PICKUP_EXPIRED");
       }
       return transaction.booking.updateMany({
         where: { id: bookingId, status: booking.status },
@@ -381,6 +388,8 @@ export async function PATCH(
     });
   } catch (error) {
     const documentationError=documentationFailure(error);if(documentationError)return documentationError;
+    if (error instanceof Error && error.message === "PICKUP_EXPIRED")
+      return apiError("The pickup check-in window has closed. Refresh to see the automatic cancellation.", 409);
     if (error instanceof Error && error.message === "BORROW_PAUSED")
       return apiError("This request cannot be accepted right now. Please try again later.", 409);
     if (error instanceof Error && error.message === "WALLET_DEPOSIT")

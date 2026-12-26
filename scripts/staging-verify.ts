@@ -62,6 +62,9 @@ export async function verificationReady() {
       console.log("Staging return case permissions and private signup storage verified.");
       const [handoffs] = await prisma.$queryRaw<{ ready: boolean }[]>`
         SELECT has_function_privilege('manual_panel.request_handoff(text,int,int,text,int,int,text,text,timestamp,timestamp)','EXECUTE')
+          AND has_function_privilege('manual_panel.expire_pickups()', 'EXECUTE')
+          AND has_table_privilege('manual_panel.pickup_window','SELECT')
+          AND NOT has_table_privilege('manual_panel.pickup_result','INSERT,UPDATE,DELETE')
           AND has_table_privilege('manual_panel.handoff_history','SELECT')
           AND has_table_privilege('manual_panel.handoff_slot','SELECT')
           AND NOT has_table_privilege('manual_panel.handoff_request','INSERT,UPDATE,DELETE')

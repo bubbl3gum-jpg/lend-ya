@@ -92,6 +92,8 @@ const labels: Record<string, string> = {
   REQUEST_ACCEPTED: "Schedule change accepted",
   REQUEST_DECLINED: "Schedule change declined",
   REQUEST_WITHDRAWN: "Schedule change withdrawn",
+  PICKUP_MISS_2: "Automatic cancellation · no verified arrival by deadline (−2 trust points)",
+  PICKUP_MISS_3: "Automatic cancellation · no verified arrival by deadline (−3 trust points)",
   ATTENDANCE_NOTE: "Attendance statement submitted",
   ATTENDANCE_OWNER: "Owner absence confirmed",
   ATTENDANCE_RENTER: "Renter absence confirmed",
