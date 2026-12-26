@@ -203,9 +203,11 @@ export async function moderateListing(
     await tx.$queryRaw`SELECT id FROM "Listing" WHERE id = ${id} FOR UPDATE`;
     const listing = await tx.listing.findUnique({
       where: { id },
-      select: { adminRestricted: true, status: true },
+      select: { adminRestricted: true, status: true, removedAt: true },
     });
     if (!listing) throw new AdminInputError("Listing not found.", 404);
+    if (listing.removedAt)
+      throw new AdminInputError("This listing was permanently removed.", 409);
     if (
       listing.adminRestricted !== body.expectedRestricted ||
       listing.adminRestricted === body.restricted
@@ -227,8 +229,8 @@ export async function moderateListing(
       "LISTING",
       id,
       reason,
-      listing,
-      { ...listing, adminRestricted: restricted },
+      { status: listing.status, adminRestricted: listing.adminRestricted },
+      { status: listing.status, adminRestricted: restricted },
     );
     return { id, adminRestricted: restricted, auditLogId: log.id };
   });
@@ -238,10 +240,16 @@ export async function resolveReport(
   adminId: number,
   body: Record<string, unknown>,
 ) {
-  const id = adminRecordId(rawId),
-    reason = input(body, ["decision", "reason"]);
-  if (!["DISMISS", "UPHOLD"].includes(String(body.decision)))
-    throw new AdminInputError("Decision must be DISMISS or UPHOLD.");
+  const id = adminRecordId(rawId);
+  const { decision, expectedUpdatedAt } = body;
+  const remove = decision === "REMOVE";
+  const reason = input(body, remove
+    ? ["decision", "reason", "expectedUpdatedAt"]
+    : ["decision", "reason"]);
+  if (!remove && decision !== "DISMISS" && decision !== "UPHOLD")
+    throw new AdminInputError("Decision must be DISMISS, UPHOLD or REMOVE.");
+  if (remove && typeof expectedUpdatedAt !== "string")
+    throw new AdminInputError("Review the latest listing before removing it.");
   return prisma.$transaction(async (tx) => {
     await actor(tx, adminId);
     const original = await tx.listingReport.findUnique({
@@ -249,6 +257,12 @@ export async function resolveReport(
       select: { listingId: true },
     });
     if (!original) throw new AdminInputError("Report not found.", 404);
+    // Match acceptance's Booking -> Listing lock order. An open report
+    // already prevents new requests on this listing.
+    if (remove)
+      await tx.$queryRaw`SELECT id FROM "Booking"
+        WHERE "listingId" = ${original.listingId} AND status = 'PENDING'
+        ORDER BY id FOR UPDATE`;
     // All report and listing moderation writers acquire the Listing lock before case state.
     await tx.$queryRaw`SELECT id FROM "Listing" WHERE id = ${original.listingId} FOR UPDATE`;
     const report = await tx.listingReport.findUniqueOrThrow({ where: { id } });
@@ -259,19 +273,48 @@ export async function resolveReport(
       );
     const listing = await tx.listing.findUniqueOrThrow({
       where: { id: report.listingId },
-      select: { adminRestricted: true },
+      select: { adminRestricted: true, status: true, removedAt: true, ownerId: true, updatedAt: true },
     });
-    const status = body.decision === "UPHOLD" ? "REVIEWED" : "DISMISSED";
+    if (remove && (adminId === listing.ownerId || adminId === report.reporterId))
+      throw new AdminInputError("Another administrator must review this listing.", 403);
+    if (remove && (listing.removedAt || listing.updatedAt.toISOString() !== expectedUpdatedAt))
+      throw new AdminInputError("Listing changed or was already removed. Refresh and review it again.", 409);
+    const status = decision === "DISMISS" ? "DISMISSED" : "REVIEWED";
+    const now = new Date();
     await tx.listingReport.update({
       where: { id },
       data: {
         status,
-        resolvedAt: new Date(),
+        resolvedAt: now,
         resolvedBy: adminId,
         decisionReason: reason,
       },
     });
-    if (status === "REVIEWED") {
+    if (remove) {
+      await tx.listing.update({
+        where: { id: report.listingId },
+        data: { status: "INACTIVE", adminRestricted: true, removedAt: now },
+      });
+      // The existing PENDING -> CANCELLED wallet trigger releases request
+      // holds. Never rewrite an accepted rental or its custody records.
+      const cancelled = await tx.booking.updateMany({
+        where: { listingId: report.listingId, status: "PENDING" },
+        data: {
+          status: "CANCELLED",
+          cancelledAt: now,
+          cancelledBy: null,
+          cancellationReason: "Listing removed by administration.",
+        },
+      });
+      await audit(
+        tx, adminId, "LISTING_REMOVED", "LISTING", report.listingId, reason,
+        { status: listing.status, adminRestricted: listing.adminRestricted },
+        {
+          reportId: id, status: "INACTIVE", adminRestricted: true,
+          removedAt: now.toISOString(), cancelledRequests: cancelled.count,
+        },
+      );
+    } else if (status === "REVIEWED" && !listing.removedAt) {
       await tx.listing.update({
         where: { id: report.listingId },
         data: { adminRestricted: true },
@@ -297,6 +340,7 @@ export async function resolveReport(
       { status: "OPEN", listingId: report.listingId },
       {
         status,
+        decision,
         listingId: report.listingId,
         adminRestricted: status === "REVIEWED" || listing.adminRestricted,
       },

@@ -155,6 +155,7 @@ export async function AdminCaseDirectory({
                   "USER_REACTIVATED",
                   "LISTING_RESTRICTED",
                   "LISTING_RESTORED",
+                  "LISTING_REMOVED",
                   "REPORT_RESOLVED",
                   "DISPUTE_RESOLVED",
       "EVIDENCE_VIEWED",
@@ -361,20 +362,60 @@ export async function AdminCaseDetail({
               ["Administrative decision reason", record.decisionReason],
               [
                 "Listing restriction",
-                record.listing.adminRestricted
+                record.listing.removedAt
+                  ? `Permanently removed · ${adminDate(record.listing.removedAt)}`
+                  : record.listing.adminRestricted
                   ? "Restricted"
                   : "No admin restriction",
               ],
             ]}
           />
         </AdminPanel>
+        {record.listing.bookings.length > 0 && (record.status === "OPEN" || record.listing.removedAt) && (
+          <section className="mt-5 rounded-2xl border border-amber-200 bg-caution-surface p-5">
+            <h2 className="font-semibold">Review accepted pickups</h2>
+            <p className="my-2 text-sm">
+              {record.listing.removedAt
+                ? "Listing removed. Review these bookings before pickup."
+                : "Removal keeps these bookings and flags them for review."}
+              {" "}New handoffs are blocked on removed listings. Pickup deadlines still apply.
+            </p>
+            <ul className="space-y-1 text-sm">
+              {record.listing.bookings.map((booking) => (
+                <li key={booking.id}>
+                  <Link className="underline" href={`/admin/bookings/${booking.id}`}>
+                    Booking #{booking.id} · {adminDate(booking.startAt)}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            {record.listing.removedAt && (
+              <Link className="mt-3 inline-block text-sm underline" href="/admin/bookings?removedPickups=true">
+                All pickups for removed listings
+              </Link>
+            )}
+          </section>
+        )}
         {record.status === "OPEN" ? (
           <AdminActionForm
+            key={record.listing.updatedAt.toISOString()}
             title="Resolve listing report"
             endpoint={`/api/admin/reports/${id}/resolve`}
             options={[
-              { value: "DISMISS", label: "Dismiss · unfounded" },
-              { value: "UPHOLD", label: "Uphold · restrict listing" },
+              { value: "", label: "Choose a decision" },
+              ...(record.listing.removedAt ? [
+                { value: "UPHOLD", label: "Uphold report · listing already removed" },
+              ] : [
+                {
+                  value: "REMOVE",
+                  label: "Remove listing permanently",
+                  warning: `This listing cannot be restored. Pending requests (${record.listing._count.bookings}) will be cancelled and their deposit holds released. Accepted bookings stay on record for review. The owner’s account stays unchanged.`,
+                  confirmation: `Permanently remove “${record.listing.title}” (#${record.listingId})? This cancels pending requests and releases their holds. Accepted bookings remain for review. This cannot be undone.`,
+                  extra: { expectedUpdatedAt: record.listing.updatedAt.toISOString() },
+                },
+                { value: "UPHOLD", label: "Restrict listing temporarily" },
+              ]),
+              { value: "DISMISS", label: "Dismiss report" },
             ]}
           />
         ) : null}

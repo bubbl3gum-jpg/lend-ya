@@ -422,4 +422,18 @@ async function exerciseMarketplaceGrants(db: PrismaClient, appUrl: string, owner
     } });
   });
   assert.equal(await db.adminAuditLog.count({ where: { targetType: "LISTING", targetId: listing.id, adminId } }), 1);
+
+  // Exercise removal using the restricted runtime role, including a funded
+  // pending request and an already accepted pickup on the same listing.
+  const removal = spawnSync(process.execPath, [
+    "--import", "./tests/support/server-boundary-loader.mjs", "--import", "tsx",
+    "tests/support/staging-listing-removal.ts", String(booking.id),
+  ], {
+    env: {
+      PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, NODE_ENV: "test",
+      DATABASE_URL: appUrl, TEST_DATABASE_URL: appUrl, MRT_TEST_RUN_ID: randomBytes(12).toString("hex"),
+    },
+    encoding: "utf8", timeout: 30_000,
+  });
+  assert.equal(removal.status, 0, removal.stderr || "Staging listing removal check failed");
 }

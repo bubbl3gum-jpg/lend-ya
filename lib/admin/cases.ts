@@ -36,6 +36,8 @@ const reportSelect = {
       title: true,
       status: true,
       adminRestricted: true,
+      removedAt: true,
+      updatedAt: true,
       owner: { select: participantSelect },
     },
   },
@@ -112,6 +114,7 @@ export function caseQuery(kind: CaseKind, params: URLSearchParams) {
       "SIMULATED_RENTAL_APPROVED",
       "LISTING_RESTRICTED",
       "LISTING_RESTORED",
+      "LISTING_REMOVED",
       "REPORT_RESOLVED",
       "REPORT_REVIEW", "REPORT_DISMISS", "REPORT_UPHOLD", "REPORT_FABRICATION",
       "REPORT_STANDARD", "REPORT_HIGH", "REPORT_URGENT",
@@ -229,7 +232,21 @@ export async function caseDetail(kind: "reports" | "disputes", id: number) {
   if (kind === "reports")
     return prisma.listingReport.findUnique({
       where: { id },
-      select: reportSelect,
+      select: {
+        ...reportSelect,
+        listing: {
+          select: {
+            ...reportSelect.listing.select,
+            bookings: {
+              where: { status: { in: ["CONFIRMED", "HANDOFF_PENDING"] } },
+              select: { id: true, startAt: true },
+              orderBy: [{ startAt: "asc" }, { id: "asc" }],
+              take: 10,
+            },
+            _count: { select: { bookings: { where: { status: "PENDING" } } } },
+          },
+        },
+      },
     });
   return prisma.dispute.findUnique({
     where: { id },

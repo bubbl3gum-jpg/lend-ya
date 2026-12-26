@@ -189,6 +189,7 @@ model Listing {
   condition       String
   status          ListingStatus @default(ACTIVE)
   adminRestricted Boolean @default(false)
+  removedAt       DateTime? @db.Timestamptz(3)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 

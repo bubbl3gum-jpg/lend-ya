@@ -67,7 +67,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       return { bookings, pages };
     }, { isolationLevel: "RepeatableRead" }),
     prisma.listing.findMany({
-      where: { ownerId: currentUser.id },
+      where: { ownerId: currentUser.id, removedAt: null },
       orderBy: { createdAt: "desc" },
       select: {
         id: true,
@@ -98,7 +98,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         status: true,
         createdAt: true,
         resolvedAt: true,
-        listing: { select: { id: true, title: true } },
+        listing: { select: { id: true, title: true, removedAt: true } },
       },
     }),
     readLocale(),
@@ -255,6 +255,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                           <p>{report.reason} · {report.status === "OPEN"
                             ? "Pending administrator review"
                             : report.status === "REVIEWED" ? "Resolved · upheld" : "Resolved · dismissed"}</p>
+                          {report.listing.removedAt && <p>Listing removed by administration</p>}
                           <p className="text-muted">{formatRentalTime(report.resolvedAt ?? report.createdAt)}</p>
                         </li>
                       ))}

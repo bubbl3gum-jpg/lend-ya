@@ -27,6 +27,7 @@ export const adminListingSelect = {
   deposit: true,
   status: true,
   adminRestricted: true,
+  removedAt: true,
   createdAt: true,
   owner: { select: participantSelect },
 } satisfies Prisma.ListingSelect;
@@ -42,7 +43,7 @@ export const adminBookingSelect = {
   deposit: true,
   dailyPrice: true,
   createdAt: true,
-  listing: { select: { id: true, title: true } },
+  listing: { select: { id: true, title: true, removedAt: true } },
   owner: { select: participantSelect },
   renter: { select: participantSelect },
 } satisfies Prisma.BookingSelect;
@@ -220,6 +221,9 @@ export async function getAdminDirectory(kind: Directory, query: AdminQuery) {
   }
   const identifier = parsePathId(query.q);
   const where: Prisma.BookingWhereInput = {
+    ...(query.removedPickups ? {
+      AND: { listing: { removedAt: { not: null } }, status: { in: ["CONFIRMED", "HANDOFF_PENDING"] } },
+    } : {}),
     ...(query.status ? { status: query.status as BookingStatus } : {}),
     ...(query.ownerId ? { ownerId: query.ownerId } : {}),
     ...(query.renterId ? { renterId: query.renterId } : {}),

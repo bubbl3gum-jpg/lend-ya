@@ -847,6 +847,76 @@ test(
         },
       );
       await t.test(
+        "report removal is final, audited once, and preserves accepted rentals and private evidence",
+        async () => {
+          const created = await createListing();
+          assert.equal(created.status, 201, created.text);
+          const { id, media } = created.json.listing;
+          const accepted = await requestBooking(id);
+          assert.equal(accepted.status, 201, accepted.text);
+          assert.equal((await patch(accepted.json.booking.id, "accept")).status, 200);
+          const pending = await api("/api/bookings", borrower.cookie, "POST", {
+            listingId: id,
+            meetingStationId: stationId,
+            startAt: "2035-01-04T10:00+08:00",
+            endAt: "2035-01-05T10:01+08:00",
+          });
+          assert.equal(pending.status, 201, pending.text);
+          const reported = await api(`/api/listings/${id}/report`, outsider.cookie, "POST", {
+            reason: "Prohibited item",
+          });
+          assert.equal(reported.status, 201, reported.text);
+          const reportId = reported.json.report.id;
+          const path = `/api/admin/reports/${reportId}`;
+          const review = await api(path, admin.cookie);
+          assert.equal(review.status, 200, review.text);
+          const { updatedAt } = review.json.record.listing as { updatedAt: string };
+          assert.ok(updatedAt);
+          const decision = { decision: "REMOVE", reason: "Confirmed prohibited item" };
+          const remove = (cookie: string, changes = {}) =>
+            api(`${path}/resolve`, cookie, "POST", { ...decision, expectedUpdatedAt: updatedAt, ...changes });
+          assert.equal((await remove(owner.cookie)).status, 403);
+          assert.equal((await remove(admin.cookie, { reason: " " })).status, 400);
+          assert.equal((await api(`${path}/resolve`, admin.cookie, "POST", decision)).status, 400);
+          assert.equal((await remove(admin.cookie, { expectedUpdatedAt: new Date(0).toISOString() })).status, 409);
+          assert.equal((await detail(pending.json.booking.id)).status, "PENDING");
+          const race = await Promise.all([remove(admin.cookie), remove(admin.cookie)]);
+          assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
+          const resolved = (await api(path, admin.cookie)).json.record;
+          assert.equal(resolved.status, "REVIEWED");
+          assert.equal(resolved.decisionReason, decision.reason);
+          assert.equal(resolved.resolvedBy, admin.id);
+          const listing = resolved.listing as { status: string; adminRestricted: boolean; removedAt: string };
+          assert.equal(listing.status, "INACTIVE");
+          assert.equal(listing.adminRestricted, true);
+          assert.ok(listing.removedAt);
+          assert.equal((await detail(pending.json.booking.id)).status, "CANCELLED");
+          assert.equal((await detail(accepted.json.booking.id)).status, "CONFIRMED");
+          const queue = await api("/api/admin/bookings?removedPickups=true", admin.cookie);
+          assert.equal(queue.status, 200);
+          assert.deepEqual(queue.json.items.map((b) => b.id), [accepted.json.booking.id]);
+          assert.equal((await api("/api/admin/bookings?removedPickups=true", owner.cookie)).status, 403);
+          assert.equal((await statusListing(id, false, true)).status, 409);
+          assert.equal((await api(`/api/listings/${id}`, owner.cookie, "PATCH", { status: "ACTIVE" })).status, 409);
+          assert.equal((await api(`/api/listings/${id}`)).status, 404);
+          assert.equal((await requestBooking(id)).status, 409);
+          assert.equal((await api(media[0].url, outsider.cookie)).status, 404);
+          assert.equal((await api(media[0].url, admin.cookie)).status, 200);
+          assert.equal((await api(media[0].url, borrower.cookie)).status, 200);
+          const logs = await pool.query(
+            `SELECT action,reason FROM "AdminAuditLog" WHERE "adminId"=$1 AND
+             (("targetType"='LISTING' AND "targetId"=$2 AND action='LISTING_REMOVED') OR
+              ("targetType"='REPORT' AND "targetId"=$3 AND action='REPORT_RESOLVED'))
+             ORDER BY action`,
+            [admin.id, id, reportId],
+          );
+          assert.deepEqual(logs.rows, [
+            { action: "LISTING_REMOVED", reason: decision.reason },
+            { action: "REPORT_RESOLVED", reason: decision.reason },
+          ]);
+        },
+      );
+      await t.test(
         "disputes without a return resume obligations without false completion; valid uninspected return resumes inspection",
         async () => {
           const rental = await inUse(),
@@ -1373,6 +1443,35 @@ test(
           await expect(
             page.getByRole("button", { name: "Confirm decision", exact: true }),
           ).toHaveCount(0);
+          const flagged = await createListing();
+          assert.equal(flagged.status, 201, flagged.text);
+          const accepted = await requestBooking(flagged.json.listing.id);
+          assert.equal(accepted.status, 201, accepted.text);
+          const acceptedId = accepted.json.booking.id;
+          assert.equal((await patch(acceptedId, "accept")).status, 200);
+          const prohibited = await api(
+            `/api/listings/${flagged.json.listing.id}/report`,
+            borrower.cookie,
+            "POST",
+            { reason: "Prohibited item" },
+          );
+          assert.equal(prohibited.status, 201, prohibited.text);
+          await page.goto(`${base}/admin/reports/${prohibited.json.report.id}`);
+          await page.getByRole("combobox", { name: "Decision" }).selectOption("REMOVE");
+          await page.getByLabel("Required administrative reason").fill("Confirmed prohibited item");
+          await expect(page.getByText(/This listing cannot be restored/)).toBeVisible();
+          await page.getByRole("button", { name: "Confirm decision" }).scrollIntoViewIfNeeded();
+          await page.screenshot({ path: path.join(process.env.MRT_TEST_ARTIFACT_DIR!, "listing-removal.png") });
+          page.once("dialog", (dialog) => dialog.dismiss());
+          await page.getByRole("button", { name: "Confirm decision" }).click();
+          assert.equal((await api(`/api/admin/reports/${prohibited.json.report.id}`, admin.cookie)).json.record.status, "OPEN");
+          await confirm();
+          await expect(page.getByRole("button", { name: "Confirm decision", exact: true })).toHaveCount(0);
+          await expect(page.getByText("Review accepted pickups")).toBeVisible();
+          await expect(page.locator(`a[href="/admin/bookings/${acceptedId}"]`).first()).toBeVisible();
+          assert.equal((await detail(acceptedId)).status, "CONFIRMED");
+          await page.goto(`${base}/admin/listings/${flagged.json.listing.id}`);
+          await expect(page.getByRole("combobox", { name: "Decision" })).toHaveCount(0);
           const rental = await inUse();
           await stage(rental.id, "return", borrower);
           await patch(rental.id, "inspect");

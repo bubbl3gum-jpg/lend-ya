@@ -81,7 +81,7 @@ export async function AdminDirectory({
             item.category,
             adminMoney(item.price),
             <StatusBadge key="status" status={item.status} />,
-            item.adminRestricted ? "Restricted" : "None",
+            item.removedAt ? "Removed" : item.adminRestricted ? "Restricted" : "None",
             adminDate(item.createdAt),
           ],
         };
@@ -91,7 +91,11 @@ export async function AdminDirectory({
           <AdminRecordLink key="id" kind="bookings" id={item.id}>
             #{item.id}
           </AdminRecordLink>,
-          item.listing.title,
+          item.listing.removedAt && ["CONFIRMED", "HANDOFF_PENDING"].includes(item.status) ? (
+            <span key="pickup">{item.listing.title}
+              <strong className="block text-caution">Review pickup · listing removed</strong>
+            </span>
+          ) : item.listing.title,
           item.owner.name,
           item.renter.name,
           adminDate(item.startAt),
@@ -250,6 +254,12 @@ export async function AdminDirectory({
             </select>
           </label>
         ) : null}
+        {kind === "bookings" && (
+          <label className="flex items-center gap-2 py-2 text-sm">
+            <input type="checkbox" name="removedPickups" value="true" defaultChecked={query.removedPickups} />
+            Review pickups for removed listings
+          </label>
+        )}
         {kind !== "users" ? (
           <label className="grid min-w-0 max-w-full gap-1 text-xs font-medium">
             Owner ID

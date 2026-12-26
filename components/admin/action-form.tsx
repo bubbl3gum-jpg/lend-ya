@@ -5,7 +5,13 @@ import { useRouter } from "next/navigation";
 const subscribeHydration = () => () => {};
 const clientReady = () => true;
 const serverNotReady = () => false;
-type Option = { value: string; label: string };
+type Option = {
+  value: string;
+  label: string;
+  warning?: string;
+  confirmation?: string;
+  extra?: Record<string, string>;
+};
 export function AdminActionForm({
   endpoint,
   method = "POST",
@@ -25,15 +31,17 @@ export function AdminActionForm({
 }) {
   const ready = useSyncExternalStore(subscribeHydration, clientReady, serverNotReady);
   const router = useRouter(),
+    [selection, setSelection] = useState(options[0]?.value),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [error, setError] = useState(false);
+  const warning = options.find((option) => option.value === selection)?.warning;
   return (
     <section className="mt-6 rounded-2xl border border-amber-200 bg-caution-surface p-5">
       <h2 className="text-lg font-semibold">{title}</h2>
       <p className="mt-2 text-sm text-ink">
         {dispute ? "A proposal records the exact finding, outcome and reason for independent review." : "This decision is persisted with your identity, time and required reason."}
-        Existing evidence remains intact.
+        {" "}Existing evidence remains intact.
       </p>
       <form
         method="post"
@@ -43,10 +51,12 @@ export function AdminActionForm({
         onSubmit={async (e) => {
           e.preventDefault();
           const form = new FormData(e.currentTarget),
-            selected = String(form.get(field));
+            selected = String(form.get(field)),
+            option = options.find((entry) => entry.value === selected);
+          if (!selected || !option || busy || !ready) return;
           if (
             !window.confirm(
-              `Confirm ${title}: ${selected}? This action will be recorded in the audit log.`,
+              option.confirmation ?? `Confirm ${title}: ${selected}? This action will be recorded in the audit log.`,
             )
           )
             return;
@@ -56,6 +66,7 @@ export function AdminActionForm({
           try {
             const body: Record<string, unknown> = {
               ...fixed,
+              ...option.extra,
               [field]: field === "restricted" ? selected === "true" : selected,
               reason: String(form.get("reason")),
             };
@@ -90,17 +101,19 @@ export function AdminActionForm({
           Decision
           <select
             name={field}
+            onChange={(event) => setSelection(event.target.value)}
             required
             disabled={busy}
             className="min-w-0 max-w-full rounded-lg border bg-surface p-2"
           >
             {options.map((o) => (
-              <option key={o.value} value={o.value}>
+              <option key={o.value} value={o.value} disabled={!o.value}>
                 {o.label}
               </option>
             ))}
           </select>
         </label>
+        {warning && <p role="status" className="text-sm font-medium">{warning}</p>}
         {dispute ? (
           <>
             <label className="grid gap-1 text-sm">

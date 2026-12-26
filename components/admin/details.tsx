@@ -241,7 +241,9 @@ export async function AdminListingDetail({
             ["Status", <StatusBadge key="status" status={record.status} />],
             [
               "Administrative restriction",
-              record.adminRestricted ? "Restricted" : "None",
+              record.removedAt
+                ? `Permanently removed · ${adminDate(record.removedAt)}`
+                : record.adminRestricted ? "Restricted" : "None",
             ],
             ["Created", adminDate(record.createdAt)],
             ["Updated", adminDate(record.updatedAt)],
@@ -261,21 +263,23 @@ export async function AdminListingDetail({
           </pre>
         ) : null}
       </AdminPanel>
-      <AdminActionForm
-        title="Change listing restriction"
-        endpoint={`/api/admin/listings/${record.id}/moderation`}
-        method="PATCH"
-        field="restricted"
-        fixed={{ expectedRestricted: record.adminRestricted }}
-        options={[
-          {
-            value: record.adminRestricted ? "false" : "true",
-            label: record.adminRestricted
-              ? "Remove admin restriction · other eligibility checks remain"
-              : "Restrict listing",
-          },
-        ]}
-      />
+      {!record.removedAt && (
+        <AdminActionForm
+          title="Change listing restriction"
+          endpoint={`/api/admin/listings/${record.id}/moderation`}
+          method="PATCH"
+          field="restricted"
+          fixed={{ expectedRestricted: record.adminRestricted }}
+          options={[
+            {
+              value: record.adminRestricted ? "false" : "true",
+              label: record.adminRestricted
+                ? "Remove admin restriction · other eligibility checks remain"
+                : "Restrict listing",
+            },
+          ]}
+        />
+      )}
       <CaseHistory type="LISTING" id={record.id} />
       <div className="mt-6">
         <AdminPanel title="Listing media">
@@ -367,6 +371,13 @@ export async function AdminBookingDetail({
         description="Review the rental agreement and recorded handoffs. Private condition evidence can be inspected from a related dispute investigation."
       />
       {investigationContext}
+      {record.listing.removedAt && ["CONFIRMED", "HANDOFF_PENDING"].includes(record.status) && (
+        <AdminPanel title="Review pickup · listing removed">
+          <p>This booking was accepted before removal. Check the handoff record and pickup deadline.
+            New handoffs are blocked. Existing obligations and deposit holds remain in place.</p>
+          <Link className="mt-2 inline-block underline" href={`/admin/listings/${record.listing.id}`}>Review listing and reports</Link>
+        </AdminPanel>
+      )}
       <MeetupActivityLog bookingId={record.id} />
       {billing && (
         <AdminPanel title="Simulated wallet">

@@ -9,6 +9,7 @@ export type AdminQuery = {
   role?: "USER" | "ADMIN";
   accountStatus?: "ACTIVE" | "SUSPENDED";
   restricted?: boolean;
+  removedPickups?: boolean;
   status?: string;
   category?: string;
   ownerId?: number;
@@ -36,7 +37,7 @@ export function parseAdminQuery(
       ? ["role", "accountStatus"]
       : kind === "listings"
         ? ["status", "category", "ownerId", "restricted"]
-        : ["status", "ownerId", "renterId"]),
+        : ["status", "ownerId", "renterId", "removedPickups"]),
   ];
   for (const key of params.keys())
     if (!allowed.includes(key) || params.getAll(key).length !== 1)
@@ -68,6 +69,10 @@ export function parseAdminQuery(
     if (!["ACTIVE", "SUSPENDED"].includes(accountStatus))
       throw new AdminInputError("Invalid account status.");
     result.accountStatus = accountStatus as "ACTIVE" | "SUSPENDED";
+  }
+  if (params.has("removedPickups")) {
+    if (params.get("removedPickups") !== "true") throw new AdminInputError("Invalid pickup review filter.");
+    result.removedPickups = true;
   }
   const restricted = params.get("restricted");
   if (restricted) {

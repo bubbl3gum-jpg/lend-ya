@@ -214,6 +214,7 @@ export async function installStagingAccess(client: Client) {
     await installDamage(client);
     await installIncidents(client);
     await installReporting(client);
+    await installListingRemoval(client);
     await installVideos(client);
     await installHandoffRequests(client);
     await installMeetupActivity(client);
@@ -237,6 +238,14 @@ export async function installSignupPhotoTable(client: Client, env: NodeJS.Proces
     await client.query(sql);
     await client.query('GRANT SELECT, INSERT ON public."SignupPhotoPair" TO lendya_staging_app');
   });
+}
+
+// Marked primary upgrades skip Prisma deploy. Apply the same additive guard
+// there and grant the runtime only the new column permission it needs.
+async function installListingRemoval(client: Client) {
+  const sql = await readFile(resolve("prisma/migrations/20261227000000_listing_removal/migration.sql"), "utf8");
+  await client.query(sql);
+  await client.query('GRANT UPDATE("removedAt") ON public."Listing" TO lendya_staging_app');
 }
 
 async function deploy() {
@@ -269,6 +278,7 @@ async function deploy() {
         await installDamage(client);
         await installIncidents(client);
         await installReporting(client);
+        await installListingRemoval(client);
         await installVideos(client);
         await installMeetupActivity(client);
       });
