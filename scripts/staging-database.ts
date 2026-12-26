@@ -13,6 +13,7 @@ import { installRegistrationPhone } from "./staging-registration-phone";
 import { installLocationEvents } from "./staging-location-schema";
 import { installDamage } from "./staging-damage";
 import { installIncidents } from "./staging-incidents";
+import { installReporting } from "./staging-reporting";
 import { installStagingDisputes } from "./staging-dispute";
 import { installHandoffRequests } from "./staging-handoff";
 import { installStagingTrust } from "./staging-trust";
@@ -210,6 +211,7 @@ export async function installStagingAccess(client: Client) {
     await installStagingTrust(client);
     await installDamage(client);
     await installIncidents(client);
+    await installReporting(client);
     await installHandoffRequests(client);
     if (reviewerReleaseTarget(process.env)) {
       reviewerId = await grantExistingStagingReviewer(client, process.env.STAGING_ADMIN_EMAIL);
@@ -261,6 +263,7 @@ async function deploy() {
         await installStagingDisputes(client);
         await installDamage(client);
         await installIncidents(client);
+        await installReporting(client);
       });
       console.log("Staging handoff requests and request deposit holds installed.");
       return;

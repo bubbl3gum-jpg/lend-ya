@@ -1,3 +1,4 @@
+import { reportSession, myWarnings } from "@/lib/reporting";
 import { BorrowingNotices } from "@/components/theft-report";
 import { damageNotices } from "@/lib/damage";
 import { professorStep } from "@/lib/identity/professor-onboarding";
@@ -91,6 +92,8 @@ export default async function DashboardPage() {
     },
   });
   const showWallet = currentUser.role === "USER" && (await memberWalletEnabled(currentUser.id));
+  const reportsUser = currentUser.role === "USER" ? await reportSession() : null;
+  const warnings = reportsUser ? await myWarnings(reportsUser) : [];
   const notices = await damageNotices(prisma,currentUser.id);
   const bookingIds = bookings.map(booking => booking.id);
   const [bills, attendance, points] = await Promise.all([
@@ -132,6 +135,9 @@ export default async function DashboardPage() {
               <h1 className="page-title mt-2">Welcome, {currentUser.name}</h1>
             </div>
             <div className="flex flex-wrap gap-2 text-sm">
+              {reportsUser && <Link href="/reports" prefetch={false} className="action-secondary min-h-11">
+                My reports{warnings.length > 0 && ` · ${warnings.length} warning${warnings.length === 1 ? "" : "s"}`}
+              </Link>}
               {showWallet && (
                 <Link href="/account/wallet" prefetch={false} className="action-secondary min-h-11">
                   <T id="wallet.title" />

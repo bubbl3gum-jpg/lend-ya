@@ -1,4 +1,5 @@
-import { IncidentQueue } from "@/components/theft-report";
+import { ReportCenter } from "@/components/report-center";
+import { reportSession } from "@/lib/reporting";
 import { DamageReview } from "../damage-review";
 import { damageStatus, damageQueue } from "@/lib/damage";
 import { prisma } from "@/lib/prisma";
@@ -43,6 +44,10 @@ export async function AdminCaseDirectory({
       kind === "audit-logs"
         ? "Audit Logs"
         : kind[0].toUpperCase() + kind.slice(1);
+  if(kind==="reports" && !Array.from(params.keys()).some(k=>["status","q","page","pageSize"].includes(k))){
+    const session=await reportSession();
+    if(session?.admin)return <><AdminTitle title="Reports" description="Review member concerns, meetup help and rental cases."/><ReportCenter session={session} params={await searchParams}/></>;
+  }
   let data: Awaited<ReturnType<typeof caseDirectory>> | undefined,
     inputError: string | undefined;
   try {
@@ -76,7 +81,7 @@ export async function AdminCaseDirectory({
             : "Review the original submissions and record accountable decisions."
         }
       />
-      {kind === "reports" && <IncidentQueue />}
+      {kind === "reports" && <Link className="underline" href="/admin/reports">All reports</Link>}
       {queue.length>0 && <section className="mb-5 grid gap-2 rounded-2xl border border-line bg-wash p-4">
         <h2 className="font-semibold">Damage claims ready for review</h2>
         {queue.map(entry=><Link key={entry.id} className="underline" href={`/admin/disputes/${entry.id}`}>

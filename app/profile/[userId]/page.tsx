@@ -1,3 +1,5 @@
+import { ReportForm } from "@/components/report-form";
+import { reportSession } from "@/lib/reporting";
 import { notFound } from "next/navigation";
 import { parsePathId } from "@/lib/api-validation";
 import { getTrustProfile } from "@/lib/trust-profile";
@@ -15,6 +17,7 @@ export default async function ProfilePage({
   if (id === null) notFound();
   const profile = await getTrustProfile(id);
   if (!profile) notFound();
+  const session = await reportSession();
   const initialRole = (await searchParams).role === "owner" ? "owner" : "renter";
   return (
     <main>
@@ -25,6 +28,12 @@ export default async function ProfilePage({
           profile={profile}
           initialRole={initialRole}
         />
+        {session && !session.admin && session.id !== id && (
+          <details className="disclosure my-5 max-w-2xl">
+            <summary>Report this user</summary>
+            <ReportForm id={id} />
+          </details>
+        )}
       </div>
     </main>
   );

@@ -15,6 +15,7 @@ export type TheftReport = {
   events: {
     action: string;
     actor: number | null;
+    photos: number[];
     note: string;
     contact: string;
     at: string;

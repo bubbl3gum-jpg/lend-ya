@@ -14,6 +14,7 @@ export const auditDirectories: ReadonlyMap<string, string | null> = new Map([
   ["REPORT", "reports"],
   ["DISPUTE", "disputes"],
   ["CHAT_CASE", null],
+  ["MEMBER_REPORT", null],
   ["CONVERSATION", null],
 ]);
 
@@ -112,6 +113,8 @@ export function caseQuery(kind: CaseKind, params: URLSearchParams) {
       "LISTING_RESTRICTED",
       "LISTING_RESTORED",
       "REPORT_RESOLVED",
+      "REPORT_REVIEW", "REPORT_DISMISS", "REPORT_UPHOLD", "REPORT_FABRICATION",
+      "REPORT_STANDARD", "REPORT_HIGH", "REPORT_URGENT",
       "DISPUTE_RESOLVED",
       "EVIDENCE_VIEWED",
       "CHAT_CASE_CLAIMED", "CHAT_EVIDENCE_VIEWED", "CHAT_LOG_VIEWED", "SIGNUP_PHOTOS_VIEWED", "CHAT_CASE_DECIDED", "CHAT_WARNING", "CHAT_REVIEWER_GRANT",

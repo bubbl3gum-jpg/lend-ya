@@ -118,6 +118,20 @@ export async function installIncidents(client: Pick<Client, "query">) {
     REVOKE ALL ON FUNCTION manual_panel.theft_action(text,int,int,int,text,text,text,boolean) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION manual_panel.theft_action(text,int,int,int,text,text,text,boolean) TO lendya_staging_app;
 
+    CREATE TABLE IF NOT EXISTS manual_panel.report_photo (
+      id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, booking_id int NOT NULL, revision int NOT NULL,
+      mime text NOT NULL CHECK(mime IN ('image/jpeg','image/png','image/webp')),
+      data bytea NOT NULL CHECK(octet_length(data) BETWEEN 1 AND 5242880),
+      FOREIGN KEY(booking_id,revision) REFERENCES manual_panel.theft_event
+    );
+    CREATE INDEX IF NOT EXISTS private_report_images ON manual_panel.report_photo(booking_id,revision);
+    CREATE TABLE IF NOT EXISTS manual_panel.report_access (
+      id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, booking_id int NOT NULL REFERENCES manual_panel.theft_report,
+      actor int NOT NULL REFERENCES public."User", photo int REFERENCES manual_panel.report_photo,
+      accessed timestamptz NOT NULL DEFAULT clock_timestamp()
+    );
+    REVOKE ALL ON manual_panel.report_photo,manual_panel.report_access FROM PUBLIC,lendya_staging_app;
+
     -- Filter statements inside PostgreSQL. Only a non-party reviewer sees both sides.
     CREATE OR REPLACE FUNCTION manual_panel.theft_feed(p_token text,p_actor int,p_booking int)
     RETURNS SETOF jsonb LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $read$
@@ -135,6 +149,8 @@ export async function installIncidents(client: Pick<Client, "query">) {
           FROM manual_panel.theft_event last WHERE last.booking_id=t.booking_id AND last.revision=t.revision) END,
         'events',coalesce((SELECT jsonb_agg(jsonb_build_object(
           'at',e.recorded_at,'action',e.action,'note',e.note,'contact',e.contact,
+          'photos',ARRAY(SELECT p.id FROM manual_panel.report_photo p WHERE p.booking_id=e.booking_id
+            AND p.revision=e.revision ORDER BY p.id),
           'actor',CASE WHEN staff THEN e.actor END) ORDER BY e.revision)
           FROM manual_panel.theft_event e WHERE e.booking_id=t.booking_id
           AND p_booking>0 AND (staff OR e.actor=p_actor)),'[]'::jsonb))

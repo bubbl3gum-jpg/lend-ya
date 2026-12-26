@@ -77,6 +77,22 @@ function Case({
             : "This report is separate from return, billing and damage claims. It does not establish fault."}
         </p>
       )}
+      {view !== "renter" && (
+        <form
+          method="post"
+          action={`/api/reports/document/${booking}`}
+          target="_blank"
+          rel="noopener"
+        >
+          <button className="action-secondary">
+            Open printable investigation record ↗
+          </button>
+          <p className="mt-1 text-sm text-muted">
+            Includes booking dates and case milestones. Private statements,
+            photos and personal contact fields are excluded.
+          </p>
+        </form>
+      )}
       {events.length > 0 && (
         <details className="disclosure" open={admin && !closed}>
           <summary>
@@ -94,6 +110,17 @@ function Case({
                 </strong>
                 <p className="text-muted">{formatRentalTime(e.at)}</p>
                 <p className="whitespace-pre-wrap">{e.note}</p>
+                {e.photos.map((id, index) => (
+                  <a
+                    key={id}
+                    className="mr-4 inline-block py-2 underline"
+                    href={`/api/reports/photo/${id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    View evidence photo {index + 1} ↗
+                  </a>
+                ))}
                 {e.contact && (
                   <p className="whitespace-pre-wrap">
                     <strong>Contact attempts · </strong>
@@ -170,53 +197,11 @@ export async function BorrowingNotices({ actor }: { actor: number }) {
   ));
 }
 
-export async function IncidentQueue({ booking }: { booking?: number }) {
+export async function IncidentQueue({ booking }: { booking: number }) {
   const user = await getCurrentUser();
   if (user?.role !== "ADMIN") return null;
   const reports = await theftReports(user.id, booking);
   if (!reports || (!reports.length && booking)) return null;
   if (booking && reports[0]) return <Case item={reports[0]} view="admin" />;
-  const row = (item: TheftReport) => (
-    <Link
-      key={item.booking}
-      prefetch={false}
-      className={panel}
-      href={`/admin/bookings/${item.booking}`}
-    >
-      <strong>
-        Booking #{item.booking} · {labels[item.state]}
-      </strong>
-      {item.latest && (
-        <span>
-          {actions[item.latest.action]} · {formatRentalTime(item.latest.at)}
-        </span>
-      )}
-      <span className="underline">Review evidence and actions</span>
-    </Link>
-  );
-  const active = reports.filter(
-    (r) => r.state !== "DISMISSED" && r.state !== "RESOLVED",
-  );
-  const closed = reports.filter((r) => !active.includes(r));
-  return (
-    <section className="mb-6 grid gap-2">
-      <h2 className="font-semibold">
-        Suspected theft reports · {active.length} open
-      </h2>
-      <p className="text-sm">
-        For messages and meetup help requests, visit{" "}
-        <Link className="underline" href="/admin/chat">
-          Chat moderation
-        </Link>
-        . Reviewer access is required.
-      </p>
-      {active.map(row)}
-      {closed.length > 0 && (
-        <details className="disclosure">
-          <summary>Closed reports ({closed.length})</summary>
-          {closed.map(row)}
-        </details>
-      )}
-    </section>
-  );
+  return null;
 }

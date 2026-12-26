@@ -372,6 +372,65 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client, fixtu
   // Two independent, explicit owner reports. Only an unrelated reviewer can pause borrowing.
   const ownerToken = randomUUID();
   await db.authSession.create({data:{userId:ownerId, tokenHash:hash(ownerToken),expiresAt}});
+  const reportAction = async (key:string, user:number, source:string, ref:number, version:number, verb:string, confirmed=true) =>
+    (await app.query("SELECT manual_panel.report_action($1,$2,$3,$4,$5,$6,$7,$8) result",
+      [key,user,source,ref,version,verb,"Private fixture statement",confirmed])).rows[0].result;
+  const reports = async (key:string,user:number,source:string) =>
+    (await app.query("SELECT manual_panel.report_list($1,$2,'ALL',$3,0) item",[key,user,source])).rows.map(row=>row.item);
+  const submit = (verb:string,subject=renterId) => reportAction(ownerToken,ownerId,"MEMBER",subject,0,verb);
+  assert.equal(await submit("SAFETY",ownerId),"denied");
+  assert.equal(await submit("SAFETY"),"created");
+  assert.equal(await submit("SAFETY"),"duplicate");
+  assert.equal(await submit("SCAM"),"created");
+  const cases=await reports(token,admin,"MEMBER");
+  assert.equal(cases[0].priority,1);
+  assert.equal(cases[0].category,"SAFETY");
+  assert.equal((await reports(memberToken,renterId,"MEMBER")).length,0);
+  assert.equal((await reports(ownerToken,ownerId,"MEMBER"))[0].statement,undefined);
+  assert.equal((await reports(token,renterId,"MEMBER")).length,0);
+  const warnings=async(key:string,actor:number)=>(await app.query("SELECT manual_panel.my_warnings($1,$2) item",[key,actor])).rows;
+  for(const row of cases){
+    const step=(version:number,verb:string,confirm=true)=>reportAction(token,admin,"MEMBER",row.ref,version,verb,confirm);
+    assert.equal(await reportAction(ownerToken,ownerId,"MEMBER",row.ref,0,"DISMISS"),"denied");
+    assert.equal(await step(0,"FABRICATION"),"conflict");
+    assert.equal(await step(0,"REVIEW"),"created");
+    assert.equal(await step(0,"UPHOLD"),"conflict");
+    assert.equal(await step(1,"DISMISS"),"created");
+    assert.equal((await warnings(ownerToken,ownerId)).length,cases.indexOf(row));
+    assert.equal(await step(2,"FABRICATION",false),"conflict");
+    assert.equal(await step(2,"FABRICATION"),"created");
+    assert.equal(await step(3,"FABRICATION"),"conflict");
+  }
+  assert.equal((await warnings(ownerToken,ownerId)).length,2);
+  assert.equal((await reports(token,admin,"MEMBER"))[0].strikes,2);
+  const repeat = (key:string,actor:number)=>app.query("SELECT manual_panel.report_list($1,$2,'REPEATED','ALL',0) item",[key,actor]);
+  assert.equal((await repeat(token,admin)).rowCount,1);
+  assert.equal((await repeat(ownerToken,ownerId)).rowCount,0);
+  const oldListing = await db.listing.findFirstOrThrow({where:{ownerId}});
+  const listingCase=await db.listingReport.create({data:{listingId:oldListing.id,reporterId:renterId,reason:"Safety concern"}});
+  const listingRow=(await reports(token,admin,"LISTING")).find(row=>row.ref===listingCase.id);
+  assert.equal(listingRow.priority,1);
+  assert.equal(await reportAction(token,admin,"LISTING",listingCase.id,0,"STANDARD"),"invalid");
+  assert.equal((await reports(ownerToken,ownerId,"LISTING")).length,0);
+  const meetingRows=await reports(token,admin,"MEETUP");
+  assert.ok(meetingRows.some(row=>row.priority===1));
+  const unassigned=meetingRows.find(row=>!row.assigned);
+  assert.ok(unassigned && !unassigned.scoped && !unassigned.history);
+  assert.equal(await reportAction(token,admin,"MEETUP",unassigned.ref,0,"URGENT"),"denied");
+  assert.ok((await reports(token,admin,"CHAT")).length>0);
+  // Change the fixture grant via the disposable cluster owner, then query as the web role.
+  await fixture.query('UPDATE "ChatReviewer" SET enabled=false WHERE "userId"=$1',[admin]);
+  try {
+    assert.equal((await reports(token,admin,"MEETUP")).length,0);
+    assert.equal((await reports(token,admin,"CHAT")).length,0);
+  } finally { await fixture.query('UPDATE "ChatReviewer" SET enabled=true WHERE "userId"=$1',[admin]); }
+  assert.equal(await submit("HARASSMENT"),"created");
+  const openCase=(await reports(token,admin,"MEMBER"))[0].ref;
+  assert.equal(await reportAction(token,admin,"MEMBER",openCase,0,"URGENT"),"created");
+  assert.equal(await reportAction(token,admin,"MEMBER",openCase,1,"REVIEW"),"created");
+  assert.equal(await reportAction(token,admin,"MEMBER",openCase,2,"UPHOLD"),"created");
+  assert.equal((await warnings(memberToken,renterId)).length,1);
+  await assert.rejects(app.query("SELECT * FROM manual_panel.report_warning"));
   const action = async (id:number, revision:number, verb:string, key=token, actor=admin, confirmed=true) =>
     (await app.query("SELECT manual_panel.theft_action($1,$2,$3,$4,$5,$6,$7,$8) result",
       [key,actor,id,revision,verb,"Private statement by "+actor,verb==="REPORT"?"Contact attempts":"",confirmed])).rows[0].result;
@@ -389,7 +448,22 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client, fixtu
   await inspectRental(first,-10000,false,"LOCATION",async()=>{
     assert.equal(await action(first,0,"REPORT",memberToken,renterId),"denied");
     assert.equal(await action(first,0,"REPORT",ownerToken,ownerId,false),"invalid");
-    assert.equal(await report(first),"created");
+    const evidence = (data:string) => app.query("SELECT manual_panel.submit_theft($1,$2,$3,0,'REPORT','private text','private contact',true,$4::jsonb) result",
+      [ownerToken,ownerId,first,JSON.stringify([{mime:"image/png",data}])]);
+    await assert.rejects(evidence(""));
+    assert.equal(await feed(first),undefined);
+    assert.equal((await evidence("YWJj")).rows[0].result,"created");
+    const pid=(await feed(first)).events[0].photos[0];
+    const photo=async(key:string,user:number)=>(await app.query("SELECT * FROM manual_panel.open_report_photo($1,$2,$3)",[key,user,pid])).rowCount;
+    assert.equal(await photo(ownerToken,ownerId),1);
+    assert.equal(await photo(token,admin),1);
+    assert.equal(await photo(memberToken,renterId),0);
+    await assert.rejects(app.query("SELECT * FROM manual_panel.report_photo"));
+    const document=async(key:string,user:number)=>(await app.query("SELECT manual_panel.investigation_record($1,$2,$3) record",[key,user,first])).rows[0].record;
+    assert.equal(await document(memberToken,renterId),null);
+    assert.equal((await document(ownerToken,ownerId)).booking,first);
+    assert.doesNotMatch(JSON.stringify(await document(token,admin)),/private|@example|YWJj/);
+    assert.equal((await reports(ownerToken,ownerId,"THEFT"))[0].ref,first);
     assert.equal(await report(first),"conflict");
     assert.equal(await feed(first,memberToken,renterId),undefined);
     assert.equal(await action(first,1,"PAUSE"),"conflict");

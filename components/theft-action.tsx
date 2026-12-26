@@ -33,17 +33,30 @@ export function TheftAction({
         setBusy(true);
         setError("");
         try {
+          const payload = JSON.stringify({
+            action,
+            booking,
+            revision,
+            note: data.get("note"),
+            contact: data.get("contact") ?? "",
+            confirmed: data.has("confirm"),
+          });
+          const files = data
+            .getAll("photos")
+            .filter((f): f is File => f instanceof File && !!f.name);
+          if (files.length > 3 || files.some((f) => f.size > 5242880))
+            throw new Error("Choose up to three photos of at most 5 MB each.");
+          const form = new FormData();
+          form.set("payload", payload);
+          files.forEach((f) => form.append("photos", f));
           const result = await fetch("/api/theft-reports", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              action,
-              booking,
-              revision,
-              note: data.get("note"),
-              contact: data.get("contact") ?? "",
-              confirmed: data.has("confirm"),
-            }),
+            ...(files.length
+              ? { body: form }
+              : {
+                  headers: { "Content-Type": "application/json" },
+                  body: payload,
+                }),
           });
           const response = await result.json();
           if (!result.ok || !response.saved)
@@ -113,6 +126,23 @@ export function TheftAction({
             required
             maxLength={1000}
           />
+        </label>
+      )}
+      {["REPORT", "UPDATE", "RESPOND"].includes(action) && (
+        <label className="grid gap-2">
+          Evidence photos (optional)
+          <input
+            name="photos"
+            className="w-full min-w-0"
+            type="file"
+            multiple
+            accept="image/jpeg,image/webp,image/png"
+          />
+          <span className="text-muted">
+            Up to 3 photos per submission, 5 MB each, 8 per person per case.
+            Only you and authorized Admins can view them. Leave out IDs and
+            contact details.
+          </span>
         </label>
       )}
       {(reporting || action === "PAUSE") && (
