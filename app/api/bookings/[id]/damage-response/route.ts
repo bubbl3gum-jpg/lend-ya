@@ -1,3 +1,4 @@
+import { attachVideos } from "@/lib/handoff-videos";
 import { getCurrentUser, currentSessionToken } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { parsePathId } from "@/lib/api-validation";
@@ -28,7 +29,7 @@ export async function POST(
     )
       throw new RentalError("Use the booking page to respond.", 403);
     const { body, photos, hasPreparationCameraPhoto } =
-      await readEvidenceBody(request);
+      await readEvidenceBody(request, true);
     const { position, offer, explanation } = body;
     if (
       hasPreparationCameraPhoto ||
@@ -46,6 +47,7 @@ export async function POST(
         await tx.$queryRaw`SELECT id FROM "Booking" WHERE id=${id} AND "renterId"=${user.id} AND status='DISPUTED' FOR UPDATE`;
       if (!Array.isArray(participant) || !participant.length)
         throw new RentalError("This response is unavailable.", 403);
+      await attachVideos(tx, id, user.id, "DAMAGE_RESPONSE", body.videoIds);
       const ids: string[] = [];
       for (const photo of photos) {
         const saved = await tx.bookingEvidencePhoto.create({

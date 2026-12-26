@@ -1,3 +1,4 @@
+import { attachVideos } from "@/lib/handoff-videos";
 import { damageStatus } from "./damage";
 import { retireTestCentre } from "./meetup/test-location";
 import { requirePickupAvailability, rentalCustody, returnPhase } from "./rental-custody";
@@ -40,6 +41,7 @@ export async function submitRentalStage(
       throw new RentalError("Only the owner may submit a preparation camera photo at handoff.", 403);
     if(action==="handoff"&&await replayReceipt(transaction,booking,userId,"PICKUP",submission.meetupChallengeId,completionHash))return {status:booking.status,replayed:true};
     const savePhotos = async (stage: string) => {
+      await attachVideos(transaction, bookingId, userId, stage, submission.videoIds);
       const urls: string[] = [];
       for (const [index, photo] of submission.photos.entries()) {
         const saved = await transaction.bookingEvidencePhoto.create({

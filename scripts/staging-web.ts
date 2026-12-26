@@ -43,6 +43,18 @@ function probe(port: number, path: string, invite: boolean, expected: number) {
     }).on("error", reject).end();
   });
 }
+// Drafts become unusable at 24 hours even between cleanups. Keep cleanup
+// independent of page visits, including on a quiet test deployment.
+async function cleanVideoDrafts() {
+  try {
+    const { prisma } = await import("../lib/prisma");
+    const { discardClip } = await import("../lib/video-storage");
+    const expired = await prisma.$queryRaw<{id:string}[]>`SELECT manual_panel.expire_videos() id`;
+    for (const row of expired) await discardClip(row.id);
+  } catch {
+    console.error("Handoff draft cleanup unavailable.");
+  }
+}
 async function start() {
   const port = Number(process.env.PORT);
   if (!Number.isInteger(port) || port < 1024 || port > 65535 ||
@@ -51,6 +63,11 @@ async function start() {
   }
   await access("storage/listings", constants.W_OK | constants.R_OK);
   await verificationReady();
+  if (primaryStagingService(process.env)) {
+    await access("storage/handoff-videos", constants.W_OK | constants.R_OK);
+    void cleanVideoDrafts();
+    setInterval(cleanVideoDrafts, 3600_000).unref();
+  }
   console.log("Staging database, restricted role, private media volume, meetup settings and first sign-in face comparison ready.");
   const app = next({ dev: false, hostname: "0.0.0.0", port });
   const handle = app.getRequestHandler();

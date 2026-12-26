@@ -1,3 +1,4 @@
+import { parseClips } from "./video-policy";
 import sharp from "sharp";
 import { parseChecklist, type RentalChecklist } from "@/lib/rental-checklist";
 import { RentalError } from "@/lib/rental-errors";
@@ -6,6 +7,7 @@ export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 export const MAX_TOTAL_PHOTO_BYTES = 20 * 1024 * 1024;
 export type PrivatePhoto = { data: Uint8Array<ArrayBuffer>; mimeType: string };
 export type RentalSubmission = {
+  videoIds?: string[];
   damageRequested?: string;
   conditionConfirmed: boolean;
   returnConfirmed: boolean;
@@ -158,13 +160,14 @@ async function boundedBody(
   return new Uint8Array(Buffer.concat(chunks));
 }
 
-export async function readEvidenceBody(request: Request) {
+export async function readEvidenceBody(request: Request, allowVideos = false) {
   const contentType = request.headers.get("content-type") ?? "";
   const multipart = contentType.startsWith("multipart/form-data;");
   const bytes = await boundedBody(
     request,
-    multipart ? MAX_TOTAL_PHOTO_BYTES + 65536 : 32768,
+    multipart ? MAX_TOTAL_PHOTO_BYTES + (allowVideos ? 1024 * 1024 : 65536) : 32768,
   );
+  let videoIds: string[] = [];
   let body: unknown;
   let files: File[] = [];
   let hasPreparationCameraPhoto = false;
@@ -181,6 +184,7 @@ export async function readEvidenceBody(request: Request) {
       )
         throw new Error("Invalid payload.");
       body = JSON.parse(payload);
+      if (allowVideos) videoIds = parseClips(form.getAll("videoId"));
       const camera = form.getAll("cameraPhoto");
       if (camera.length > 1) throw new Error("Only one primary camera photo is allowed.");
       hasPreparationCameraPhoto = camera.length === 1;
@@ -189,7 +193,7 @@ export async function readEvidenceBody(request: Request) {
         throw new Error("Invalid photo field.");
       files = photos as File[];
       for (const [key] of form)
-        if (key !== "payload" && key !== "photos" && key !== "cameraPhoto")
+        if (key !== "payload" && key !== "photos" && key !== "cameraPhoto" && !(allowVideos && key === "videoId"))
           throw new Error("Unexpected upload field.");
     } else {
       if (!contentType.startsWith("application/json"))
@@ -205,6 +209,8 @@ export async function readEvidenceBody(request: Request) {
   }
   if (!body || typeof body !== "object" || Array.isArray(body))
     throw new RentalError("Provide a JSON object.", 400);
+  if ("videoIds" in body) throw new RentalError("Attach videos separately.", 400);
+  if (videoIds.length) Object.assign(body, {videoIds});
   return {
     body: body as Record<string, unknown>,
     ...(hasPreparationCameraPhoto ? { hasPreparationCameraPhoto: true as const } : {}),
@@ -213,9 +219,9 @@ export async function readEvidenceBody(request: Request) {
 }
 
 export async function readRentalSubmission(request: Request): Promise<RentalSubmission> {
-  const { body, ...media } = await readEvidenceBody(request);
+  const { body, ...media } = await readEvidenceBody(request, true);
   const requested = body.damageRequested;
   if (requested !== undefined && (typeof requested !== "string" || !/^\d{1,10}(?:\.\d{1,2})?$/.test(requested) || Number(requested)<=0))
     throw new RentalError("Enter a positive damage estimate with at most two decimal places.", 400);
-  return { ...parseEvidence(body), ...media, ...(typeof requested==="string" ? { damageRequested: requested } : {}) };
+  return { ...parseEvidence(body), ...media, ...(body.videoIds ? { videoIds: parseClips(body.videoIds) } : {}), ...(typeof requested==="string" ? { damageRequested: requested } : {}) };
 }

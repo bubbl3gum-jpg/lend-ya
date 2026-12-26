@@ -7,5 +7,5 @@ unset RECOVERY_GMAIL_CLIENT_ID RECOVERY_GMAIL_CLIENT_SECRET RECOVERY_GMAIL_REFRE
 test "${RAILWAY_VOLUME_MOUNT_PATH:-}" = /app/storage
 mountpoint -q /app/storage || { echo 'Private media volume missing.' >&2; exit 1; }
 umask 077
-install -d -m 0700 -o node -g node /app/storage/listings
+install -d -m 0700 -o node -g node /app/storage/listings /app/storage/handoff-videos
 exec setpriv --reuid=node --regid=node --init-groups --no-new-privs node --import tsx scripts/staging-web.ts

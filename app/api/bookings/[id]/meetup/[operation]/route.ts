@@ -36,7 +36,7 @@ async function route(
         throw new RentalError("Unknown meetup operation.", 404);
       response = Response.json(await status(id, user.id));
     } else if (operation === "receipt" && request.headers.get("content-type")?.startsWith("multipart/form-data;")) {
-      const { body, photos, hasPreparationCameraPhoto } = await readEvidenceBody(request);
+      const { body, photos, hasPreparationCameraPhoto } = await readEvidenceBody(request, true);
       if (!hasPreparationCameraPhoto || !photos.length)
         throw new RentalError("Take a return photo before confirming receipt.", 400);
       response = Response.json(await receiveReturn(id, user.id, body, photos));

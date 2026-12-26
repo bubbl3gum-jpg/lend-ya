@@ -14,6 +14,7 @@ import { readAppearance } from "@/lib/heritage/appearance";
 import { agreementEnabled } from "@/lib/rental-documentation/service";
 import { AgreedRentalDocumentation } from "@/components/documentation-agreement";
 import { stationSelect, stationLabel } from "@/lib/mrt/network";
+import { HandoffVideos } from "@/components/handoff-videos";
 import { RentalEvidence } from "@/components/rental-evidence";
 import { formatRentalTime, formatRentalPeriod, rentalDays } from "@/lib/booking-time";
 import { VerifiedReviewForm } from "@/components/verified-review-form";
@@ -251,8 +252,9 @@ export default async function BookingPage({
       (custody.receivedAt ? "RECEIVED" : "UNAVAILABLE"));
   const ownerView = booking.ownerId === currentUser.id;
   const openDispute = booking.disputes.findIndex(dispute => dispute.status === "OPEN");
+  const videosEnabled = primaryStagingService(process.env) && await verifiedStagingWorkspace(prisma);
   const active = openDispute < 0 && ["CONFIRMED","HANDOFF_PENDING","IN_USE"].includes(booking.status) &&
-    primaryStagingService(process.env) && await verifiedStagingWorkspace(prisma);
+    videosEnabled;
   const upcoming = active && (await prisma.$queryRaw<{ booking_id:number }[]>`
     SELECT booking_id FROM manual_panel.handoff_slot WHERE booking_id=${booking.id}`).length > 0;
   const outstanding = openDispute < 0 && attendance.some(h => h.stage === "RETURN" && h.returnOutstanding);
@@ -399,6 +401,7 @@ export default async function BookingPage({
                     description={booking.disputes.find(d=>d.id===damage.disputeId)?.description}/>
                 ) : null}
                 <BookingActions
+                  videosEnabled={videosEnabled}
                   damagePolicy={damagePolicy}
                   expired={damage?.timedOut}
                   acceptanceDeposit={billing?.state === "REQUESTED"
@@ -520,6 +523,7 @@ export default async function BookingPage({
                   No condition evidence has been submitted.
                 </p>
               )}
+            {videosEnabled && <HandoffVideos bookingId={booking.id} />}
             <RentalEvidence
               bookingId={booking.id}
               title={

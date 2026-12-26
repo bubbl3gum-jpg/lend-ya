@@ -170,6 +170,7 @@ export function PreparationCamera({
       {open ? (
         <>
           <video
+            data-camera-active
             ref={preview}
             autoPlay
             muted
@@ -204,6 +205,7 @@ export function PreparationCamera({
           data-motion="replace"
           disabled={files.length >= maxFiles}
           onClick={() => {
+            if (document.querySelector("[data-handoff-recorder]")) return setError("Close the video camera before taking a photo.");
             setError("");
             setReady(false);
             setOpen(true);

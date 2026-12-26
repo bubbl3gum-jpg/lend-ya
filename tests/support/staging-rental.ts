@@ -20,11 +20,12 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client, fixtu
   } });
   const { id: ownerId } = await member("billing-owner");
   const { id: renterId } = await member("billing-renter");
-  const token = randomUUID(), memberToken = randomUUID();
+  const token = randomUUID(), memberToken = randomUUID(), ownerToken = randomUUID();
   const hash = (value: string) => createHash("sha256").update(value).digest("hex");
   const expiresAt = new Date(Date.now() + 3600_000);
   await db.authSession.createMany({ data: [
     { userId: admin, tokenHash: hash(token), expiresAt },
+    { userId: ownerId, tokenHash: hash(ownerToken), expiresAt },
     { userId: renterId, tokenHash: hash(memberToken), expiresAt },
   ] });
   const { id: meetingStationId } = await db.mrtStation.findFirstOrThrow({ where: { operational: true } });
@@ -127,6 +128,14 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client, fixtu
   // pg serializes dates in local time for timestamp-without-zone columns.
   // Match the UTC wall clock Prisma writes, including on Macs in Taipei.
   const pgClock = (instant: Date) => new Date(instant.toISOString().slice(0, -1));
+  async function attachClip(bid:number,step:string,owner:boolean){
+    const clip=randomUUID(), key=owner?ownerToken:memberToken, uid=owner?ownerId:renterId;
+    const [draft]=await db.$queryRaw<{ok:boolean}[]>`SELECT manual_panel.stage_video(${key},${uid}::int,${bid}::int,${step},${clip}::uuid) ok`;
+    assert.equal(draft.ok,true,step);
+    const [saved]=await db.$queryRaw<{ok:boolean}[]>`SELECT manual_panel.attach_videos(${key},${uid}::int,${bid}::int,${step},${[clip]}::uuid[]) ok`;
+    assert.equal(saved.ok,true,step);
+    return clip;
+  }
   const inspectRental = async (
     bookingId: number, elapsed: number, acceptable: boolean, location: "LOCATION" | "TEST_LOCATION" = "LOCATION",
     beforeReturn?: () => Promise<void>,
@@ -145,16 +154,19 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client, fixtu
       bookingId, timestamp: new Date(+pickupAt - 60000), performedBy: ownerId, ownerConditionConfirmed: true,
     } });
     await db.booking.update({ where, data: { status: "HANDOFF_PENDING" } });
+    await attachClip(bookingId,"HANDOFF_BORROWER",false);
     await historicalMeetupProof(app, bookingId, ownerId, renterId, "PICKUP", pgClock(pickupAt), location);
     await db.handoff.update({ where: { bookingId }, data: {
       confirmedBy: renterId, conditionConfirmed: true, confirmedAt: pickupAt,
     } });
     await db.booking.update({ where, data: { status: "IN_USE" } });
+    await attachClip(bookingId,"RETURN_BORROWER",false);
     await beforeReturn?.();
     await db.return.create({ data: {
       bookingId, timestamp: new Date(+receivedAt - 60000), initiatedBy: renterId, returnConfirmed: true,
     } });
     await db.booking.update({ where, data: { status: "RETURN_PENDING" } });
+    await attachClip(bookingId,"RECEIPT_OWNER",true);
     await historicalMeetupProof(app, bookingId, ownerId, renterId, "RETURN", pgClock(receivedAt), location);
     if (receipt) {
       const photo=await db.bookingEvidencePhoto.create({data:{
@@ -179,6 +191,7 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client, fixtu
     assert.deepEqual(proof, { pickupAt, receivedAt, ambiguous: false, pickupProvenance: location, receiptProvenance: location });
     assert.equal((await approve(bookingId))?.outcome, "unavailable");
     assert.deepEqual(await rewards(bookingId), []);
+    await attachClip(bookingId,"INSPECTION_OWNER",true);
     const inspectedAt = new Date(+receivedAt + 3 * hour);
     await db.$transaction(async tx => {
       await tx.return.update({ where: { bookingId }, data: {
@@ -324,6 +337,10 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client, fixtu
       assert.ok(row.ok);
       return d.id;
     });
+    const responseClip=await attachClip(id,"DAMAGE_RESPONSE",false);
+    const adminClips=await app.query("SELECT * FROM manual_panel.video_list($1,$2,$3,$4)",[token,admin,id,dispute]);
+    assert.ok(adminClips.rows.some(row=>row.id===responseClip));
+    assert.equal((await app.query("SELECT * FROM manual_panel.video_list($1,$2,$3,$4)",[token,admin,id,dispute+1])).rowCount,0);
     const timing=(await app.query(`SELECT fast,EXTRACT(EPOCH FROM respond_by-delivered_at)::int AS response,
       EXTRACT(EPOCH FROM review_by-respond_by)::int AS review FROM manual_panel.damage_status WHERE booking_id=$1`,[id])).rows[0];
     assert.deepEqual(timing,finding==="REPAIR"?{fast:true,response:120,review:60}:{fast:false,response:172800,review:172800});
@@ -370,8 +387,6 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client, fixtu
   }
 
   // Two independent, explicit owner reports. Only an unrelated reviewer can pause borrowing.
-  const ownerToken = randomUUID();
-  await db.authSession.create({data:{userId:ownerId, tokenHash:hash(ownerToken),expiresAt}});
   const reportAction = async (key:string, user:number, source:string, ref:number, version:number, verb:string, confirmed=true) =>
     (await app.query("SELECT manual_panel.report_action($1,$2,$3,$4,$5,$6,$7,$8) result",
       [key,user,source,ref,version,verb,"Private fixture statement",confirmed])).rows[0].result;
@@ -442,6 +457,37 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client, fixtu
   const first = await item(), second = await item();
   await accept(first);
   await accept(second);
+  {
+    const step="HANDOFF_OWNER", a=randomUUID(), b=randomUUID(), stale=randomUUID();
+    const stage=async(clip:string,key=ownerToken,user=ownerId)=>(await app.query(
+      "SELECT manual_panel.stage_video($1,$2,$3,$4,$5) ok",[key,user,first,step,clip])).rows[0].ok;
+    const attach=async(ids:string[],booking=first,phase=step)=>(await app.query(
+      "SELECT manual_panel.attach_videos($1,$2,$3,$4,$5) ok",[ownerToken,ownerId,booking,phase,ids])).rows[0].ok;
+    const list=async(key:string,user:number,dispute=0)=>(await app.query(
+      "SELECT * FROM manual_panel.video_list($1,$2,$3,$4)",[key,user,first,dispute])).rows;
+    await assert.rejects(app.query("SELECT * FROM manual_panel.handoff_video"));
+    assert.equal(await stage(a,memberToken,renterId),false);
+    assert.equal(await stage(a,memberToken,ownerId),false);
+    for(const id of [a,b,stale]) assert.equal(await stage(id),true);
+    assert.equal(await attach([a],second),false);
+    assert.equal(await attach([a],first,"RETURN_BORROWER"),false);
+    assert.equal(await attach([a,b,randomUUID()]),false);
+    assert.deepEqual(await list(ownerToken,ownerId),[]);
+    await app.query("BEGIN");
+    assert.equal(await attach([a,b]),true);
+    await app.query("ROLLBACK");
+    assert.deepEqual(await list(memberToken,renterId),[]);
+    assert.equal(await attach([a,b]),true);
+    assert.equal(await attach([a]),false);
+    assert.deepEqual((await list(memberToken,renterId)).map(row=>row.id).sort(),[a,b].sort());
+    assert.deepEqual(await list(token,admin),[]);
+    assert.deepEqual(await list(token,admin,999999),[]);
+    assert.deepEqual(await list(memberToken,ownerId),[]);
+    await fixture.query("UPDATE manual_panel.handoff_video SET created_at=now()-interval '25 hours' WHERE booking_id=$1",[first]);
+    assert.equal(await attach([stale]),false);
+    assert.deepEqual((await app.query("SELECT manual_panel.expire_videos() id")).rows,[{id:stale}]);
+    assert.equal((await list(ownerToken,ownerId)).length,2);
+  }
   const report = (id:number) => action(id,0,"REPORT",ownerToken,ownerId);
   assert.equal(await report(first),"conflict");
   await assert.rejects(app.query("SELECT * FROM manual_panel.theft_event"));

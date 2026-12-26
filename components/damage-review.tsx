@@ -1,5 +1,6 @@
 "use client";
 
+import { useHandoffClips } from "./handoff-video";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { formatRentalTime } from "@/lib/booking-time";
@@ -72,12 +73,14 @@ function useSubmission() {
 
 function ResponseForm({ id, requested }: { id: number; requested: string }) {
   const { busy, message, send } = useSubmission();
+  const clips = useHandoffClips(id,"DAMAGE_RESPONSE");
   const [position, setPosition] = useState("");
   return (
     <form
       className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
+        if (busy || clips.blocked) return;
         const form = new FormData(e.currentTarget);
         const data = new FormData();
         data.set(
@@ -88,6 +91,7 @@ function ResponseForm({ id, requested }: { id: number; requested: string }) {
             explanation: form.get("explanation"),
           }),
         );
+        clips.append(data);
         for (const file of form.getAll("photos"))
           if (file instanceof File && file.size) data.append("photos", file);
         if (window.confirm("Submit your final response for Admin review?"))
@@ -124,7 +128,7 @@ function ResponseForm({ id, requested }: { id: number; requested: string }) {
           </label>
         )}
         <label>
-          Explain what happened and which photos support your response
+          Explain what happened and which photos or videos support your response
           <textarea
             name="explanation"
             required
@@ -143,7 +147,8 @@ function ResponseForm({ id, requested }: { id: number; requested: string }) {
             className={control}
           />
         </label>
-        <button className="action-primary">Send response to Admin</button>
+        {clips.controls}
+        <button disabled={clips.blocked} className="action-primary">Send response to Admin</button>
       </fieldset>
       <p role="status">{message}</p>
     </form>

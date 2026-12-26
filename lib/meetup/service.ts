@@ -1,3 +1,5 @@
+import { parseClips } from "@/lib/video-policy";
+import { attachVideos } from "@/lib/handoff-videos";
 import { usesDamagePolicy } from "../damage";
 import { bindHandoffTiming, stagingTimersEnabled } from "../trust/timing";
 import "server-only";
@@ -1152,7 +1154,8 @@ export async function receiveReturn(
   body: Record<string, unknown>,
   photos: import("../booking-evidence").PrivatePhoto[] = [],
 ) {
-  fields(body, ["action", "meetupChallengeId", "physicalReceipt"]);
+  fields(body, ["action", "meetupChallengeId", "physicalReceipt", "videoIds"]);
+  const videoIds = parseClips(body.videoIds);
   if (
     typeof body.meetupChallengeId !== "string" ||
     !/^[a-f0-9-]{36}$/.test(body.meetupChallengeId) ||
@@ -1167,6 +1170,7 @@ export async function receiveReturn(
       challengeId: body.meetupChallengeId,
       physicalReceipt: true,
       action: "inspect",
+      ...(videoIds.length ? { videoIds } : {}),
       ...(photos.length ? { photos: photos.map(photo => digest(Buffer.from(photo.data).toString("base64"))) } : {}),
     }),
   );
@@ -1204,6 +1208,7 @@ export async function receiveReturn(
       );
     // Determine eligibility while the original custody state is still locked.
     const needsPhotos = await usesDamagePolicy(tx,id);
+    await attachVideos(tx, id, userId, "RECEIPT_OWNER", videoIds);
     generation = await requireMeetupReceipt(
       tx,
       b,

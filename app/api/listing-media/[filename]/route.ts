@@ -1,3 +1,4 @@
+import { parseByteRange } from "@/lib/byte-range";
 import { open } from "node:fs/promises";
 import path from "node:path";
 import { getCurrentUser } from "@/lib/auth";
@@ -17,16 +18,6 @@ async function openListingFile(filename: string) {
     if (!isMissingFile(error)) throw error;
     return open(path.join(process.cwd(), "public", "uploads", "listings", filename), "r");
   }
-}
-
-function parseByteRange(header: string, size: number) {
-  // Unrecognized units and multipart ranges fall back to the complete response.
-  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
-  if (!match || (!match[1] && !match[2])) return undefined;
-  const [, first, last] = match;
-  const start = first ? Number(first) : Math.max(0, size - Number(last));
-  const end = first && last ? Math.min(Number(last), size - 1) : size - 1;
-  return start > end ? "unsatisfiable" : { start, end };
 }
 
 async function serveListingFile(request: Request, filename: string, mimeType: string) {

@@ -1,9 +1,11 @@
 "use client";
+import { useHandoffClips } from "./handoff-video";
 import { useEffect, useId, useRef, useState } from "react";
 import { PreparationCamera } from "./preparation-camera";
 import { checklistItems, checklistAnswers } from "@/lib/rental-checklist";
 
 type Props = {
+  videosEnabled?: boolean;
   bookingId: number;
   actorId?: number;
   meetupChallengeId?: string | null;
@@ -15,6 +17,7 @@ type Props = {
   ownerPreparation?: boolean;
 };
 export function RentalEvidenceForm({
+  videosEnabled = false,
   bookingId,
   action,
   title,
@@ -25,6 +28,9 @@ export function RentalEvidenceForm({
   meetupChallengeId,
   requirePhysicalReceipt = false,
 }: Props) {
+  const clips = useHandoffClips(bookingId,
+    action === "inspection" ? "INSPECTION_OWNER" : action === "return" ? "RETURN_BORROWER" :
+      ownerPreparation ? "HANDOFF_OWNER" : "HANDOFF_BORROWER", videosEnabled);
   const notesId = useId();
   const [physicalReceipt, setPhysicalReceipt] = useState(false);
   const draftKey = `hustlen:condition-draft:${bookingId}:${action}:${actorId ?? "participant"}`;
@@ -75,6 +81,7 @@ export function RentalEvidenceForm({
       className="space-y-4 rounded-2xl border border-line p-4"
       onSubmit={async (event) => {
         event.preventDefault();
+        if (busy || clips.blocked) return;
         if (ownerPreparation && !cameraFiles.length) {
           setError("Take at least one preparation photo before submitting.");
           return;
@@ -111,6 +118,7 @@ export function RentalEvidenceForm({
             for (const extra of cameraFiles.slice(1))
               data.append("photos", extra);
           }
+          clips.append(data);
           files.forEach((file) => data.append("photos", file));
           const response = await fetch(`/api/bookings/${bookingId}/${action}`, {
             method: "POST",
@@ -238,6 +246,7 @@ export function RentalEvidenceForm({
             </span>
           </label>
         )}
+        {clips.controls}
         {Object.entries(checklistItems).map(([key, label]) => (
           <label
             key={key}
@@ -341,7 +350,7 @@ export function RentalEvidenceForm({
       <button
         data-motion={busy ? "progress" : undefined}
         disabled={
-          busy ||
+          busy || clips.blocked ||
           !confirmed ||
           (ownerPreparation && cameraFiles.length === 0) ||
           (requirePhysicalReceipt &&

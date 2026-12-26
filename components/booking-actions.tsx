@@ -11,6 +11,7 @@ const clientReady = () => true;
 const serverNotReady = () => false;
 
 type BookingActionsProps = {
+  videosEnabled?: boolean;
   damagePolicy?: boolean;
   expired?: boolean;
   acceptanceDeposit?: { amount: string; held: boolean };
@@ -28,6 +29,7 @@ type BookingActionsProps = {
   inspectionRecorded?: boolean;
 };
 export function BookingActions({
+  videosEnabled = false,
   damagePolicy = false,
   expired = false,
   acceptanceDeposit,
@@ -194,6 +196,7 @@ export function BookingActions({
         ) : null}
         {status === "CONFIRMED" && isOwner ? (
           <RentalEvidenceForm
+            videosEnabled={videosEnabled}
             key={bookingId}
             bookingId={bookingId}
             actorId={currentUserId}
@@ -210,6 +213,7 @@ export function BookingActions({
           </p>
         ) : null}
         <MeetupVerification
+          videosEnabled={videosEnabled}
           returnCamera={damagePolicy}
           bookingId={bookingId}
           userId={currentUserId}
@@ -221,6 +225,7 @@ export function BookingActions({
         />
         {status === "HANDOFF_PENDING" && isBorrower ? (
           <RentalEvidenceForm
+            videosEnabled={videosEnabled}
             bookingId={bookingId}
             actorId={currentUserId}
             action="handoff"
@@ -240,6 +245,7 @@ export function BookingActions({
           <fieldset disabled={automaticMeetup && !evidenceReady}>
             <legend className="sr-only">Borrower return evidence</legend>
             <RentalEvidenceForm
+              videosEnabled={videosEnabled}
               bookingId={bookingId}
               actorId={currentUserId}
               action="return"
@@ -265,6 +271,7 @@ export function BookingActions({
         ) : null}
         {!expired && status === "INSPECTION" && isOwner && !inspectionRecorded ? (
           <RentalEvidenceForm
+            videosEnabled={videosEnabled}
             bookingId={bookingId}
             actorId={currentUserId}
             damagePolicy={damagePolicy}

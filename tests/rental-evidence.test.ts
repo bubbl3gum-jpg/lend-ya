@@ -139,3 +139,22 @@ test("damage cost must be positive, bounded and precise to cents",async()=>{
   for(const invalid of [0,"0","-1","1.239","10000000000","1e2","NaN"]) await assert.rejects(read(invalid),/positive damage/);
   assert.equal((await read("350.55")).damageRequested,"350.55");
 });
+
+test("many video references stay distinct from required camera evidence and other reports",async()=>{
+  const ids=Array.from({length:125},()=>crypto.randomUUID());
+  function request(clips:string[],payload:object={checklist}){
+    const data=new FormData();
+    data.set("payload",JSON.stringify(payload));
+    for(const id of clips)data.append("videoId",id);
+    return new Request("https://example.invalid",{method:"POST",body:data});
+  }
+  const parsed=await readRentalSubmission(request(ids));
+  assert.deepEqual(parsed.videoIds,ids);
+  assert.equal(parsed.hasPreparationCameraPhoto,undefined);
+  assert.equal(parsed.photos.length,0);
+  assert.equal(parsed.returnConfirmed,false);
+  await assert.rejects(readRentalSubmission(request([ids[0],ids[0]])));
+  await assert.rejects(readRentalSubmission(request(["../image.mp4"])));
+  await assert.rejects(readRentalSubmission(request([],{checklist,videoIds:ids})));
+  await assert.rejects(readEvidenceBody(request(ids)));
+});

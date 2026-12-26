@@ -1,3 +1,4 @@
+import { HandoffVideos } from "@/components/handoff-videos";
 import { ReportCenter } from "@/components/report-center";
 import { reportSession } from "@/lib/reporting";
 import { DamageReview } from "../damage-review";
@@ -458,6 +459,7 @@ export async function AdminCaseDetail({
         className="mt-6 grid min-w-0 gap-4 xl:grid-cols-2"
         aria-label="Investigation evidence"
       >
+        <HandoffVideos bookingId={b.id} dispute={id} />
         <RentalEvidence
           bookingId={b.id}
           evidenceBase={`/api/admin/disputes/${id}/evidence`}

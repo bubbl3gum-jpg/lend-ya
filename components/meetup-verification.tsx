@@ -1,4 +1,5 @@
 "use client";
+import { useHandoffClips } from "./handoff-video";
 import { PreparationCamera } from "./preparation-camera";
 import type { MeetingPoint } from "@/lib/meetup/counter";
 import type { Appointment } from "@/lib/meetup/appointment";
@@ -95,6 +96,7 @@ export function MeetupVerification({
   bookingStatus,
   physicalStage,
   onState,
+  videosEnabled = false,
   returnCamera = false,
   required = false,
 }: {
@@ -103,6 +105,7 @@ export function MeetupVerification({
   isOwner: boolean;
   bookingStatus: string;
   physicalStage: string;
+  videosEnabled?: boolean;
   returnCamera?: boolean;
   required?: boolean;
   onState: (
@@ -111,6 +114,7 @@ export function MeetupVerification({
     readyForEvidence?: boolean,
   ) => void;
 }) {
+  const clips = useHandoffClips(bookingId, "RECEIPT_OWNER", videosEnabled && isOwner);
   const [captures,setCaptures] = useState<{proof:string; files:File[]} | null>(null);
   const zh = useLocale().locale === "zh-TW";
   const router = useRouter(),
@@ -476,6 +480,7 @@ export function MeetupVerification({
             ? "Camera scanning needs HTTPS or localhost and a supported browser. Use the one-time manual code."
             : "QR scanning is required. Restart the camera in a supported secure browser or request assistance.",
         );
+      if (document.querySelector("[data-handoff-recorder]")) throw Error("Close the video camera before scanning.");
       cameraDiagnostic("start");
       const generation = ++cameraGeneration.current;
       setCamera(true);
@@ -1061,6 +1066,7 @@ export function MeetupVerification({
                     </button>
                     <video
                       ref={video}
+                      data-camera-active={camera || undefined}
                       hidden={!camera}
                       playsInline
                       muted
@@ -1132,6 +1138,9 @@ export function MeetupVerification({
                             : `${p === "PICKUP" ? "Complete physical receipt and required checklist" : "Acknowledge physical return receipt"} within ${Math.ceil((Date.parse(data.challenge.confirmationExpiresAt) - clock) / 1000)} seconds (until ${formatRentalTime(data.challenge.confirmationExpiresAt, "en-US", "second")}). ${p === "RETURN" ? "Condition inspection remains a separate required step. " : ""}Scanning alone does not confirm custody.`}
                         </p>
                       )}
+                    {p === "RETURN" && videosEnabled && isOwner && (
+                      <fieldset disabled={busy}>{clips.controls}</fieldset>
+                    )}
                     {proof && p === "RETURN" && (
                       <>
                         {returnCamera && (
@@ -1153,18 +1162,19 @@ export function MeetupVerification({
                         </label>
                         <button
                           className={button}
-                          disabled={busy || !physical || (returnCamera && !returnPhotos.length)}
+                          disabled={busy || clips.blocked || !physical || (returnCamera && !returnPhotos.length)}
                           onClick={() =>
                             void perform(async () => {
                               const receipt = { meetupChallengeId: proof, physicalReceipt: true };
                               if (returnCamera) {
                                 const body = new FormData();
                                 body.set("payload", JSON.stringify(receipt));
+                                clips.append(body);
                                 body.set("cameraPhoto",returnPhotos[0]);
                                 for (const file of returnPhotos.slice(1)) body.append("photos",file);
                                 await api("receipt",body);
                                 setCaptures(null);
-                              } else await api("receipt",receipt);
+                              } else await api("receipt",{...receipt, ...clips.payload});
                               setPhysical(false);
                               router.refresh();
                             })
