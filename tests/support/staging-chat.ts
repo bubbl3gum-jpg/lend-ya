@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { blockContact, createConversation, history, inbox, markRead, reportContact, sendMessage } from "../../lib/chat/service";
 import { listChatLogs, readChatLog } from "../../lib/chat/logs";
 import { queue, claim, readCase, decide } from "../../lib/chat/moderation";
+import { assistance } from "../../lib/meetup/service";
 import { prisma } from "../../lib/prisma";
 import { stagingDatabase, stagingRole } from "../../lib/staging-workspace";
 
@@ -58,6 +59,16 @@ async function exerciseChat() {
   await sendMessage(renterId, id, followUp);
   const delta = await history(ownerId, id, 10, first.cursor);
   assert.deepEqual(delta.messages.map(m => m.body), [followUp.body]);
+  const gps = await assistance(bookingId, ownerId, { reason: "LOCATION_PROBLEM" });
+  const safety = await assistance(bookingId, ownerId, { reason: "SAFETY_CONCERN" });
+  assert.ok(gps.caseId && safety.caseId && gps.caseId !== safety.caseId);
+  assert.equal((await assistance(bookingId, ownerId, { reason: "SAFETY_CONCERN" })).caseId, safety.caseId);
+  await claim(outsider, safety.caseId);
+  const help = await readCase(outsider, safety.caseId);
+  assert.equal(help.case.category, "SAFETY_CONCERN");
+  const close = { classification: "NO_VIOLATION", reason: "Safety advice provided", expectedVersion: help.case.version };
+  await assert.rejects(decide(outsider, safety.caseId, { ...close, action: "WARN" }), { code: "INVALID_INPUT" });
+  await decide(outsider, safety.caseId, { ...close, action: "DISMISS" });
   assert.deepEqual(await prisma.booking.findUniqueOrThrow({ where }), booking);
 }
 

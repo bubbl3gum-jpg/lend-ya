@@ -129,6 +129,7 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client, fixtu
   const pgClock = (instant: Date) => new Date(instant.toISOString().slice(0, -1));
   const inspectRental = async (
     bookingId: number, elapsed: number, acceptable: boolean, location: "LOCATION" | "TEST_LOCATION" = "LOCATION",
+    beforeReturn?: () => Promise<void>,
   ) => {
     const receipt = elapsed < 0;
     const receivedAt = receipt ? new Date(Date.now()+elapsed) : new Date(+pickupAt + elapsed);
@@ -149,6 +150,7 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client, fixtu
       confirmedBy: renterId, conditionConfirmed: true, confirmedAt: pickupAt,
     } });
     await db.booking.update({ where, data: { status: "IN_USE" } });
+    await beforeReturn?.();
     await db.return.create({ data: {
       bookingId, timestamp: new Date(+receivedAt - 60000), initiatedBy: renterId, returnConfirmed: true,
     } });
@@ -367,6 +369,66 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client, fixtu
     assert.deepEqual(events,points?[{user_id:conduct==="FALSE_CLAIM"?ownerId:renterId,points:-points}]:[]);
   }
 
-  await db.authSession.deleteMany({ where: { tokenHash: { in: [hash(token), hash(memberToken)] } } });
+  // Two independent, explicit owner reports. Only an unrelated reviewer can pause borrowing.
+  const ownerToken = randomUUID();
+  await db.authSession.create({data:{userId:ownerId, tokenHash:hash(ownerToken),expiresAt}});
+  const action = async (id:number, revision:number, verb:string, key=token, actor=admin, confirmed=true) =>
+    (await app.query("SELECT manual_panel.theft_action($1,$2,$3,$4,$5,$6,$7,$8) result",
+      [key,actor,id,revision,verb,"Private statement by "+actor,verb==="REPORT"?"Contact attempts":"",confirmed])).rows[0].result;
+  const feed = async (id:number,key=token,actor=admin) =>
+    (await app.query("SELECT manual_panel.theft_feed($1,$2,$3) item",[key,actor,id])).rows[0]?.item;
+  const paused = async () => (await app.query("SELECT manual_panel.borrowing_paused($1) paused",[renterId])).rows[0].paused;
+  const item = async () => request("Report test "+randomUUID(),"0.01","1.00");
+  const accept = (id:number) => db.booking.update({where:{id},data:{status:"CONFIRMED"}});
+  const first = await item(), second = await item();
+  await accept(first);
+  await accept(second);
+  const report = (id:number) => action(id,0,"REPORT",ownerToken,ownerId);
+  assert.equal(await report(first),"conflict");
+  await assert.rejects(app.query("SELECT * FROM manual_panel.theft_event"));
+  await inspectRental(first,-10000,false,"LOCATION",async()=>{
+    assert.equal(await action(first,0,"REPORT",memberToken,renterId),"denied");
+    assert.equal(await action(first,0,"REPORT",ownerToken,ownerId,false),"invalid");
+    assert.equal(await report(first),"created");
+    assert.equal(await report(first),"conflict");
+    assert.equal(await feed(first,memberToken,renterId),undefined);
+    assert.equal(await action(first,1,"PAUSE"),"conflict");
+    assert.equal(await action(first,1,"REVIEW",ownerToken,ownerId),"denied");
+    assert.equal(await action(first,1,"REVIEW",memberToken,admin),"denied");
+    assert.equal(await action(first,1,"REVIEW"),"created");
+    assert.equal(await paused(),false);
+    const pendingId = await item();
+    assert.equal(await action(first,2,"PAUSE",token,admin,false),"invalid");
+    assert.equal(await action(first,2,"PAUSE"),"created");
+    assert.equal(await paused(),true);
+    await assert.rejects(item(),/Borrowing unavailable/);
+    await assert.rejects(accept(pendingId),/Borrowing unavailable/);
+    assert.deepEqual(await billing(pendingId),initial);
+    assert.equal(await action(first,3,"RESPOND",memberToken,renterId),"created");
+    assert.equal(await action(first,3,"LIFT"),"conflict");
+    assert.equal((await feed(first,memberToken,renterId)).events.length,1);
+    assert.equal((await feed(first,ownerToken,ownerId)).events.length,1);
+    assert.equal((await feed(first)).events.length,4);
+    assert.equal((await feed(0)).events.length,0);
+    assert.equal((await feed(0)).latest.action,"RESPOND");
+    assert.equal(await action(first,4,"LIFT"),"created");
+    await accept(pendingId);
+    assert.equal(await action(first,5,"PAUSE"),"created");
+    await inspectRental(second,-10000,false,"LOCATION",async()=>{
+      assert.equal(await report(second),"created");
+      assert.equal(await action(second,1,"REVIEW"),"created");
+      assert.equal(await action(second,2,"PAUSE"),"created");
+      assert.equal(await action(second,3,"DISMISS"),"created");
+      assert.equal(await paused(),true);
+    });
+    assert.equal(await paused(),true);
+  });
+  assert.equal(await paused(),false);
+  assert.equal((await feed(first)).received,true);
+  assert.equal(await action(first,6,"RESOLVE"),"created");
+  assert.equal(await action(first,7,"PAUSE"),"conflict");
+  assert.equal(await db.adminAuditLog.count({where:{targetId:first,action:"THEFT_REPORT_PAUSE"}}),2);
+  await item();
+  await db.authSession.deleteMany({ where: { tokenHash: { in: [hash(token), hash(memberToken),hash(ownerToken)] } } });
   assert.equal(await approve(pending), undefined);
 }

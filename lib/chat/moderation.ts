@@ -107,6 +107,9 @@ export async function decide(userId: number, caseId: number, body: Record<string
       if (action === "RELEASE") await event(tx,"MESSAGE_VISIBLE",`message:${m.id}:visible`,{ conversationId: conversation.id, messageId: m.id, deliverySequence: sequence });
     } else if (m?.status === "HELD") fail(409,"HELD_DECISION_REQUIRED","Explicitly release or reject a held message.");
     if (action === "CORRECT" && (c.kind !== "APPEAL" || c.parent?.decision !== "WARN")) fail(400,"INVALID_INPUT","Corrections require an appeal case.");
+    // A coordination case references the person asking for help.
+    if (c.kind === "COORDINATION" && (action !== "DISMISS" || classification !== "NO_VIOLATION"))
+      fail(400,"INVALID_INPUT","Close help requests without a violation. Review misconduct in a separate report.");
     if (action === "WARN") {
       await tx.chatWarning.create({ data: { caseId, userId: c.targetUserId, reason } });
       await audit(tx,userId,caseId,"CHAT_WARNING",{}, { targetUserId: c.targetUserId });

@@ -1,3 +1,4 @@
+import { borrowingPaused } from "@/lib/theft-reports";
 import {RentalError} from "@/lib/rental-errors";
 import { checkCounter } from "@/lib/meetup/counter-store";
 import {activateNewBooking} from "@/lib/meetup/service";
@@ -169,6 +170,8 @@ export async function POST(request: Request): Promise<Response> {
     return await prisma.$transaction(
       async (transaction) => {
         await requireActiveAccounts(transaction, [currentUser.id]);
+        if (body.quote !== true && await borrowingPaused(transaction, currentUser.id))
+          return apiError("New borrowing is temporarily paused. Open My rentals to review your case and respond.", 403);
         await transaction.$queryRaw`SELECT id FROM "Listing" WHERE id = ${listingId} FOR UPDATE`;
         if (startAt.getTime() <= Date.now())
           throw new RentalError("Start time expired while waiting. Choose a future start.", 400);

@@ -1261,12 +1261,13 @@ export async function assistance(
     const b = await locked(tx, id, userId);
     if (!b.meetup)
       throw new RentalError("Meetup preview is not enrolled for this booking.");
-    const dedupKey = `meetup-support:${id}:${userId}:${Math.floor(Date.now() / 86400000)}`;
+    const purpose = ["CONFIRMED", "HANDOFF_PENDING"].includes(b.status) ? "PICKUP" : "RETURN";
+    const dedupKey = `meetup-support:${id}:${userId}:${purpose}:${reason}:${Math.floor(Date.now() / 86400000)}`;
     const previous = await tx.chatModerationCase.findUnique({
       where: { dedupKey },
     });
     if (previous) return { caseId: previous.id, replayed: true };
-    if (!(await limit(tx, id, userId, "RETURN", "assistance", 3, 86400)))
+    if (!(await limit(tx, id, userId, purpose, reason === "SAFETY_CONCERN" ? "safety" : "assistance", 3, 86400)))
       return {
         failure:
           "Assistance request limit reached for this booking; your existing case remains available.",
@@ -1296,8 +1297,8 @@ export async function assistance(
         targetUserId: userId,
         reporterId: userId,
         kind: "COORDINATION",
-        category: "RENTAL_SUPPORT",
-        reportReason: reason,
+        category: reason === "SAFETY_CONCERN" ? "SAFETY_CONCERN" : "RENTAL_SUPPORT",
+        reportReason: purpose + " · " + reason,
         evidence: { bookingId: id, messages: [] },
         dedupKey,
       },
@@ -1313,7 +1314,7 @@ export async function assistance(
       tx,
       id,
       userId,
-      ["CONFIRMED", "HANDOFF_PENDING"].includes(b.status) ? "PICKUP" : "RETURN",
+      purpose,
       "ASSISTANCE_REQUESTED",
     );
     return {

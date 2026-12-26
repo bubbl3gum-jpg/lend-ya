@@ -1,3 +1,4 @@
+import { IncidentQueue } from "@/components/theft-report";
 import { InvestigationContext } from "@/components/admin/investigation-context";
 import { AdminBookingDetail } from "@/components/admin/details";
 import { BookingReturnCase } from "@/components/admin/trust-reviews";
@@ -22,6 +23,7 @@ export default async function Page({
       params={params}
       investigationContext={
         <>
+          <IncidentQueue booking={adminRecordId(id)} />
           <ReturnCase id={id} />
           <InvestigationContext
             kind="BOOKING"

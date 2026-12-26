@@ -1,3 +1,4 @@
+import { BorrowingNotices } from "@/components/theft-report";
 import { damageNotices } from "@/lib/damage";
 import { professorStep } from "@/lib/identity/professor-onboarding";
 import { ProfessorOnboarding } from "@/components/professor-onboarding";
@@ -145,6 +146,7 @@ export default async function DashboardPage() {
             </div>
           </header>
 
+          {currentUser.role === "USER" && <BorrowingNotices actor={currentUser.id} />}
           {notices.map(notice=><Link key={notice.id} href={`/bookings/${notice.id}#damage-review`}
             className="mb-3 block rounded-2xl border border-line bg-wash p-4">
             <strong>Damage claim · {notice.title} · #{notice.id}</strong>

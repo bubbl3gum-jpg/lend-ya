@@ -1,3 +1,4 @@
+import { BookingReport } from "@/components/theft-report";
 import { damageStatus, usesDamagePolicy } from "@/lib/damage";
 import { DamageReview } from "@/components/damage-review";
 import { ContextPanel, Disclosure } from "@/components/contextual-ui";
@@ -390,6 +391,8 @@ export default async function BookingPage({
                     )}
                 </TrustHandoff>
               ))}
+              <BookingReport actor={currentUser.id} booking={booking.id} owner={ownerView}
+                eligible={custody.enrolled && !!returnPhase(custody)} />
               <LocaleProvider initialLocale={await readLocale()}>
                 {damage && (damage.disputeId || booking.status==="INSPECTION" || damage.timedOut) ? (
                   <DamageReview id={booking.id} data={{...damage,conduct:null,concealed:null}} renter={!ownerView}

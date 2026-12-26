@@ -1,3 +1,4 @@
+import { borrowingPaused } from "@/lib/theft-reports";
 import {acceptDocumentation,documentationFailure} from "@/lib/rental-documentation/service";
 import { receiveReturn } from "@/lib/meetup/service";
 import { isSerializationConflict } from "@/lib/database-conflicts";
@@ -300,6 +301,7 @@ export async function PATCH(
           record.ownerId,
           record.renterId,
         ]);
+        if (await borrowingPaused(transaction, record.renterId)) throw new Error("BORROW_PAUSED");
         const listing = await transaction.listing.findUniqueOrThrow({
           where: { id: record.listingId },
           include: {
@@ -379,6 +381,8 @@ export async function PATCH(
     });
   } catch (error) {
     const documentationError=documentationFailure(error);if(documentationError)return documentationError;
+    if (error instanceof Error && error.message === "BORROW_PAUSED")
+      return apiError("This request cannot be accepted right now. Please try again later.", 409);
     if (error instanceof Error && error.message === "WALLET_DEPOSIT")
       return apiError("The renter needs enough available credits for the refundable deposit. Ask them to contact Admin, then retry.", 409);
     if (error instanceof Error && error.message === "WALLET_UNAVAILABLE")
