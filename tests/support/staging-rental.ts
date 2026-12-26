@@ -1,3 +1,4 @@
+import { readMeetupActivity } from "../../lib/admin/read-meetup-activity";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { insufficientCredits } from "./staging-wallet";
@@ -185,6 +186,20 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client, fixtu
       assert.equal(result.ok,true);
     }
     await db.booking.update({ where, data: { status: "INSPECTION" } });
+    if (!receipt) {
+      const activity = await db.$transaction(tx=>readMeetupActivity(tx,bookingId,admin,token));
+      assert.ok(activity?.enrolled);
+      for (const phase of activity.stages) {
+        assert.deepEqual(phase.periods[0].rows.map(r=>r.order),
+          location==="TEST_LOCATION" ? [null,null] : ["Same time","Same time"]);
+        assert.ok(phase.timeline.some(e=>e.label==="Physical receipt confirmed"));
+        assert.ok(phase.timeline.some(e=>e.label==="Video evidence submitted"));
+        assert.equal(phase.timeline.filter(e=>e.check).length,2);
+      }
+      assert.doesNotMatch(JSON.stringify(activity),/requestHash|requestKey|challengeId|policyVersion|accuracyMeters|distanceBand|latitude|longitude|tokenHash/);
+      assert.equal(await readMeetupActivity(db,bookingId,renterId,memberToken),null);
+      assert.equal((await app.query("SELECT * FROM manual_panel.meetup_activity($1,$2,$3)",[memberToken,admin,bookingId])).rowCount,0);
+    }
     if (receipt) return;
     const [proof] = await db.$queryRaw<unknown[]>`SELECT "pickupAt", "receivedAt", ambiguous, "pickupProvenance", "receiptProvenance"
       FROM "RentalCustody" WHERE "bookingId" = ${bookingId}`;

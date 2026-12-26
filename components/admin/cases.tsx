@@ -1,3 +1,4 @@
+import { MeetupActivityLog } from "./meetup-activity";
 import { HandoffVideos } from "@/components/handoff-videos";
 import { ReportCenter } from "@/components/report-center";
 import { reportSession } from "@/lib/reporting";
@@ -397,6 +398,7 @@ export async function AdminCaseDetail({
         <p className="mb-4"><a className="action-secondary" href="#decide-dispute">Review and resolve dispute ↓</a></p>
       )}
       {investigationContext}
+      <MeetupActivityLog bookingId={b.id} />
       <div className="context-grid"><AdminPanel title="Case and rental agreement">
         <DetailFields
           fields={[

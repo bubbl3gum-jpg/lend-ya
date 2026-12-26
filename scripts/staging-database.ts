@@ -15,6 +15,7 @@ import { installDamage } from "./staging-damage";
 import { installIncidents } from "./staging-incidents";
 import { installReporting } from "./staging-reporting";
 import { installVideos } from "./staging-videos";
+import { installMeetupActivity } from "./staging-meetup-activity";
 import { installStagingDisputes } from "./staging-dispute";
 import { installHandoffRequests } from "./staging-handoff";
 import { installStagingTrust } from "./staging-trust";
@@ -215,6 +216,7 @@ export async function installStagingAccess(client: Client) {
     await installReporting(client);
     await installVideos(client);
     await installHandoffRequests(client);
+    await installMeetupActivity(client);
     if (reviewerReleaseTarget(process.env)) {
       reviewerId = await grantExistingStagingReviewer(client, process.env.STAGING_ADMIN_EMAIL);
     }
@@ -267,6 +269,7 @@ async function deploy() {
         await installIncidents(client);
         await installReporting(client);
         await installVideos(client);
+        await installMeetupActivity(client);
       });
       console.log("Staging handoff requests and request deposit holds installed.");
       return;

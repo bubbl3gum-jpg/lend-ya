@@ -620,6 +620,7 @@ export function TrustReviews({ outstanding = [], pending, reviewed }: {
                       </h3>
                       <p className="mt-1 text-sm text-muted">
                         <AdminRecordLink kind="bookings" id={row.bookingId}>Booking #{row.bookingId}</AdminRecordLink>
+                        {" · "}<Link prefetch={false} className="font-semibold text-brand underline" href={`/admin/bookings/${row.bookingId}#meetup-activity`}>View meetup activity</Link>
                         {" · "}Due <time dateTime={row.dueAt}>{adminDate(row.dueAt)}</time>
                       </p>
                       <p className="mt-1 text-sm">Owner · <bdi>{row.owner}</bdi> &nbsp; Renter · <bdi>{row.renter}</bdi></p>

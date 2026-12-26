@@ -1,3 +1,4 @@
+import { MeetupActivityLog } from "./meetup-activity";
 import { SignupPhotos } from "@/components/admin/signup-photos";
 import { signupPhotoStorageEnabled } from "@/lib/identity/signup-photos";
 import { AdminActionForm } from "@/components/admin/action-form";
@@ -355,6 +356,7 @@ export async function AdminBookingDetail({
         description="Review the rental agreement and recorded handoffs. Private condition evidence can be inspected from a related dispute investigation."
       />
       {investigationContext}
+      <MeetupActivityLog bookingId={record.id} />
       {billing && (
         <AdminPanel title="Simulated wallet">
           <RentalCharges bill={billing} owner={false} detailed />
