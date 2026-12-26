@@ -1,3 +1,4 @@
+import { damageStatus } from "./damage";
 import { retireTestCentre } from "./meetup/test-location";
 import { requirePickupAvailability, rentalCustody, returnPhase } from "./rental-custody";
 import { digest, requireStageArrivals, requireMeetupReceipt, replayReceipt } from "@/lib/meetup/service";
@@ -204,6 +205,10 @@ export async function submitRentalStage(
       );
     const custody = await rentalCustody(transaction, bookingId);
     if (custody.enrolled && !custody.receivedAt) throw new RentalError("Verified physical return is required for inspection.");
+    const window = await damageStatus(transaction,bookingId);
+    if (window?.expired) throw new RentalError("Inspection time has ended. Admin will review payment.");
+    if (window && !submission.acceptable && (!submission.damageRequested || !submission.conditionNotes))
+      throw new RentalError("Describe the damage, identify the photo evidence and enter the estimated cost.",400);
     const photos = await savePhotos("INSPECTION_OWNER");
     const inspectedAt = new Date();
     await transaction.return.update({
@@ -224,6 +229,16 @@ export async function submitRentalStage(
           : {}),
       },
     });
+    if (window && !submission.acceptable) {
+      const dispute = await transaction.dispute.create({data:{
+        bookingId, openedBy:userId, reason:"Return damage", description:submission.conditionNotes!,
+      }});
+      await transaction.booking.update({where:{id:bookingId},data:{status:"DISPUTED"}});
+      const [claim] = await transaction.$queryRaw<{ok:boolean}[]>`SELECT manual_panel.open_damage(
+        ${dispute.id}::int,${submission.damageRequested}::numeric) AS ok`;
+      if (!claim?.ok) throw new RentalError("The inspection window closed or the return record changed.");
+      return {status:"DISPUTED",inspectionAccepted:false};
+    }
     if (submission.acceptable)
       await transaction.booking.update({
         where: { id: bookingId },

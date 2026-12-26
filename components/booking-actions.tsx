@@ -11,6 +11,8 @@ const clientReady = () => true;
 const serverNotReady = () => false;
 
 type BookingActionsProps = {
+  damagePolicy?: boolean;
+  expired?: boolean;
   acceptanceDeposit?: { amount: string; held: boolean };
   documentationPilot?: boolean;
   meetupRequired?: boolean;
@@ -26,6 +28,8 @@ type BookingActionsProps = {
   inspectionRecorded?: boolean;
 };
 export function BookingActions({
+  damagePolicy = false,
+  expired = false,
   acceptanceDeposit,
   documentationPilot = false,
   meetupRequired = false,
@@ -206,6 +210,7 @@ export function BookingActions({
           </p>
         ) : null}
         <MeetupVerification
+          returnCamera={damagePolicy}
           bookingId={bookingId}
           userId={currentUserId}
           isOwner={isOwner}
@@ -258,10 +263,11 @@ export function BookingActions({
             verification, then separate inspection.
           </p>
         ) : null}
-        {status === "INSPECTION" && isOwner && !inspectionRecorded ? (
+        {!expired && status === "INSPECTION" && isOwner && !inspectionRecorded ? (
           <RentalEvidenceForm
             bookingId={bookingId}
             actorId={currentUserId}
+            damagePolicy={damagePolicy}
             action="inspection"
             title="Save owner inspection decision"
             onSaved={saved}
@@ -273,10 +279,10 @@ export function BookingActions({
             dispute for administrative review.
           </p>
         ) : null}
-        {status === "INSPECTION" && isBorrower && !inspectionRecorded ? (
+        {!expired && status === "INSPECTION" && isBorrower && !inspectionRecorded ? (
           <p data-motion="replace" className="text-sm">The owner is inspecting your return.</p>
         ) : null}
-        {["IN_USE", "RETURN_PENDING", "INSPECTION"].includes(status) &&
+        {!damagePolicy && ["IN_USE", "RETURN_PENDING", "INSPECTION"].includes(status) &&
         isParticipant &&
         !hasDispute ? (
           disputeOpen ? (
@@ -342,7 +348,7 @@ export function BookingActions({
             </button>
           )
         ) : null}
-        {status === "ADMIN_CLOSED" ? (
+        {!damagePolicy && status === "ADMIN_CLOSED" ? (
           <p className="rounded-xl bg-wash p-4 text-sm">
             This rental was closed by an administrator after reviewing the
             recorded inspection. Participant evidence is preserved. This does
@@ -350,7 +356,7 @@ export function BookingActions({
             payment settlement.
           </p>
         ) : null}
-        {status === "DISPUTED" ? (
+        {!damagePolicy && status === "DISPUTED" ? (
           <p className="rounded-xl bg-danger-surface p-4 text-sm text-danger">
             Administrative review is required. Condition evidence is preserved.
             Normal rental completion is blocked.

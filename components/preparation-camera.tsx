@@ -55,10 +55,12 @@ const buttonStyle =
   "rounded-lg border border-line px-3 py-2 disabled:opacity-50";
 
 export function PreparationCamera({
+  returnMode = false,
   files,
   maxFiles,
   onChange,
 }: {
+  returnMode?: boolean;
   files: File[];
   maxFiles: number;
   onChange: (files: File[]) => void;
@@ -172,7 +174,7 @@ export function PreparationCamera({
             autoPlay
             muted
             playsInline
-            aria-label="Preparation camera preview"
+            aria-label={returnMode ? "Return camera preview" : "Preparation camera preview"}
             className="max-h-72 rounded-lg"
             onPlaying={() => setReady(true)}
           />
@@ -207,7 +209,7 @@ export function PreparationCamera({
             setOpen(true);
           }}
         >
-          {error ? "Retry preparation camera" : files.length
+          {returnMode ? (error ? "Retry return camera" : files.length ? "Take another photo" : "Open return camera") : error ? "Retry preparation camera" : files.length
             ? "Open camera for another photo"
             : "Open preparation camera"}
         </button>

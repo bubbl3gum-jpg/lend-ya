@@ -1,3 +1,5 @@
+import { usesDamagePolicy } from "../damage";
+import { bindHandoffTiming, stagingTimersEnabled } from "../trust/timing";
 import "server-only";
 import { bookingPoint } from "./counter-store";
 import { appointmentFor } from "./appointment";
@@ -1148,6 +1150,7 @@ export async function receiveReturn(
   id: number,
   userId: number,
   body: Record<string, unknown>,
+  photos: import("../booking-evidence").PrivatePhoto[] = [],
 ) {
   fields(body, ["action", "meetupChallengeId", "physicalReceipt"]);
   if (
@@ -1164,6 +1167,7 @@ export async function receiveReturn(
       challengeId: body.meetupChallengeId,
       physicalReceipt: true,
       action: "inspect",
+      ...(photos.length ? { photos: photos.map(photo => digest(Buffer.from(photo.data).toString("base64"))) } : {}),
     }),
   );
   let generation: string | undefined;
@@ -1198,6 +1202,8 @@ export async function receiveReturn(
       throw new RentalError(
         "A valid borrower return and bilateral pickup are required.",
       );
+    // Determine eligibility while the original custody state is still locked.
+    const needsPhotos = await usesDamagePolicy(tx,id);
     generation = await requireMeetupReceipt(
       tx,
       b,
@@ -1208,6 +1214,20 @@ export async function receiveReturn(
     );
     const custody = await rentalCustody(tx, id);
     if (!custody.receivedAt || custody.ambiguous) throw new RentalError("Physical receipt evidence could not be corroborated.");
+    if (needsPhotos) {
+      if (!photos.length) throw new RentalError("Take a return photo before confirming receipt.",400);
+      const ids: string[] = [];
+      for (const photo of photos) {
+        const saved = await tx.bookingEvidencePhoto.create({data:{
+          bookingId:id, uploaderId:userId, stage:"INSPECTION_OWNER", ...photo,
+        },select:{id:true}});
+        ids.push(saved.id);
+      }
+      if (stagingTimersEnabled()) await bindHandoffTiming(tx);
+      const [window] = await tx.$queryRaw<{ok:boolean}[]>`SELECT manual_panel.return_photos(
+        ${id}::int,${userId}::int,${ids}::text[]) AS ok`;
+      if (!window?.ok) throw new RentalError("Return photos could not be verified. Retry before confirming receipt.");
+    } else if (photos.length) throw new RentalError("The return changed. Refresh the booking.");
     const status = custody.openCase ? "DISPUTED" : "INSPECTION";
     if (status !== b.status) await tx.booking.update({ where: { id }, data: { status } });
     return {

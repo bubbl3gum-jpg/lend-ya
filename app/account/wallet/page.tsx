@@ -10,6 +10,8 @@ const entryLabels = {
   DEPOSIT_HOLD: "wallet.depositHeld",
   DEPOSIT_RELEASE: "wallet.depositReleased",
   RENTAL_FEE: "wallet.rentalFee",
+  DAMAGE_DEBIT: "wallet.damageDebit",
+  DAMAGE_CREDIT: "wallet.damageCredit",
   OWNER_PAYOUT: "wallet.income",
 } as const;
 

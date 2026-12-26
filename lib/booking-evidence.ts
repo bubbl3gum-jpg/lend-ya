@@ -6,6 +6,7 @@ export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 export const MAX_TOTAL_PHOTO_BYTES = 20 * 1024 * 1024;
 export type PrivatePhoto = { data: Uint8Array<ArrayBuffer>; mimeType: string };
 export type RentalSubmission = {
+  damageRequested?: string;
   conditionConfirmed: boolean;
   returnConfirmed: boolean;
   acceptable?: boolean;
@@ -157,9 +158,7 @@ async function boundedBody(
   return new Uint8Array(Buffer.concat(chunks));
 }
 
-export async function readRentalSubmission(
-  request: Request,
-): Promise<RentalSubmission> {
+export async function readEvidenceBody(request: Request) {
   const contentType = request.headers.get("content-type") ?? "";
   const multipart = contentType.startsWith("multipart/form-data;");
   const bytes = await boundedBody(
@@ -207,8 +206,16 @@ export async function readRentalSubmission(
   if (!body || typeof body !== "object" || Array.isArray(body))
     throw new RentalError("Provide a JSON object.", 400);
   return {
-    ...parseEvidence(body as Record<string, unknown>),
+    body: body as Record<string, unknown>,
     ...(hasPreparationCameraPhoto ? { hasPreparationCameraPhoto: true as const } : {}),
     photos: await validatePrivatePhotos(files),
   };
+}
+
+export async function readRentalSubmission(request: Request): Promise<RentalSubmission> {
+  const { body, ...media } = await readEvidenceBody(request);
+  const requested = body.damageRequested;
+  if (requested !== undefined && (typeof requested !== "string" || !/^\d{1,10}(?:\.\d{1,2})?$/.test(requested) || Number(requested)<=0))
+    throw new RentalError("Enter a positive damage estimate with at most two decimal places.", 400);
+  return { ...parseEvidence(body), ...media, ...(typeof requested==="string" ? { damageRequested: requested } : {}) };
 }

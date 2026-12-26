@@ -1,3 +1,5 @@
+import { damageStatus, usesDamagePolicy } from "@/lib/damage";
+import { DamageReview } from "@/components/damage-review";
 import { ContextPanel, Disclosure } from "@/components/contextual-ui";
 import { RentalProgress } from "@/components/rental-progress";
 import {
@@ -238,6 +240,8 @@ export default async function BookingPage({
     booking.status === "COMPLETED" || booking.disputes.length ? bookingTrust(booking.id) : null,
     bookingPoint(prisma, booking.id),
   ]);
+  const damagePolicy = custody.enrolled && await usesDamagePolicy(prisma,booking.id);
+  const damage = damagePolicy && custody.receivedAt ? await damageStatus(prisma,booking.id) : null;
   const physicalStage = ["PENDING", "CONFIRMED", "HANDOFF_PENDING"].includes(
     booking.status,
   )
@@ -271,6 +275,7 @@ export default async function BookingPage({
       case "HANDOFF_PENDING":
         return "Meet for pickup";
       case "INSPECTION":
+        if (damage?.timedOut) return "Waiting for Admin payment approval";
         return booking.return?.inspectedAt
           ? "Review the recorded inspection"
           : ownerView
@@ -331,7 +336,7 @@ export default async function BookingPage({
                 </div>
               )}
               <p data-custody-phase={physicalStage}>
-                {custodyDescription(custody)}
+                {damage?.timedOut ? "Item received · Inspection period ended without a decision" : custodyDescription(custody)}
                 {custody.openCase && " · Dispute open"}
               </p>
               {trust?.bonus && (
@@ -363,7 +368,7 @@ export default async function BookingPage({
                     deposit: billing ? formatCredits(billing.deposit) : undefined,
                     chat: active && chat ? { newThread: false, action: null } : chat,
                     dispute: openDispute >= 0 ? "open"
-                      : ["IN_USE", "RETURN_PENDING", "INSPECTION"].includes(booking.status) ? "available" : null,
+                      : !damagePolicy && ["IN_USE", "RETURN_PENDING", "INSPECTION"].includes(booking.status) ? "available" : null,
                   } : undefined}
                 >
                   {ownerView && handoff.stage === "RETURN" && handoff.returnMissedBy === "RENTER" &&
@@ -386,7 +391,13 @@ export default async function BookingPage({
                 </TrustHandoff>
               ))}
               <LocaleProvider initialLocale={await readLocale()}>
+                {damage && (damage.disputeId || booking.status==="INSPECTION" || damage.timedOut) ? (
+                  <DamageReview id={booking.id} data={{...damage,conduct:null,concealed:null}} renter={!ownerView}
+                    description={booking.disputes.find(d=>d.id===damage.disputeId)?.description}/>
+                ) : null}
                 <BookingActions
+                  damagePolicy={damagePolicy}
+                  expired={damage?.timedOut}
                   acceptanceDeposit={billing?.state === "REQUESTED"
                     ? { amount: billing.deposit, held: billing.held }
                     : undefined}
@@ -560,7 +571,7 @@ export default async function BookingPage({
               title="Borrower return"
               actor={booking.renter.name}
               stage="RETURN_BORROWER"
-              photos={booking.evidencePhotos}
+              photos={booking.evidencePhotos.filter(p=>!damage?.replyIds.includes(p.id))}
               notes={booking.return?.conditionNotes ?? null}
               checklist={booking.return?.checklist}
               submittedAt={booking.return?.timestamp ?? null}
@@ -570,12 +581,18 @@ export default async function BookingPage({
                   : undefined
               }
             />
+            {damage && damage.replyIds.length>0 && <RentalEvidence bookingId={booking.id} title="Renter response photos" actor={booking.renter.name}
+              stage="RETURN_BORROWER" photos={booking.evidencePhotos.filter(p=>damage.replyIds.includes(p.id))}
+              notes={null} checklist={null} submittedAt={damage.repliedAt}/>}
+            {damage && <RentalEvidence bookingId={booking.id} title="Owner photos at receipt" actor={booking.owner.name}
+              stage="INSPECTION_OWNER" photos={booking.evidencePhotos.filter(p=>damage.photos.includes(p.id))}
+              notes={null} checklist={null} submittedAt={custody.receivedAt}/>}
             <RentalEvidence
               bookingId={booking.id}
               title="Owner return inspection"
               actor={booking.owner.name}
               stage="INSPECTION_OWNER"
-              photos={booking.evidencePhotos}
+              photos={booking.evidencePhotos.filter(p=>!damage?.photos.includes(p.id))}
               notes={booking.return?.inspectionNotes ?? null}
               checklist={booking.return?.inspectionChecklist}
               submittedAt={
@@ -587,7 +604,7 @@ export default async function BookingPage({
                 booking.return?.inspectionAccepted === true
                   ? "Return accepted; rental completed."
                   : booking.return?.inspectionAccepted === false
-                    ? "Problem found. Rental remains under inspection."
+                    ? damage?.disputeId ? "Problem reported in the damage claim." : "Problem found. Rental remains under inspection."
                     : booking.return?.conditionConfirmed
                       ? "Legacy return confirmed."
                       : undefined
@@ -605,11 +622,12 @@ export default async function BookingPage({
                 </p>
                 <p>{dispute.description}</p>
                 <p>
-                  {dispute.status === "OPEN"
+                  {damage?.disputeId===dispute.id ? (damage.finding ? "Final Admin decision recorded." : damage.reviewable ? "Waiting for Admin review." : "Renter response period open.") :
+                    dispute.status === "OPEN"
                     ? "Pending administrator review. Normal completion is blocked."
                     : `Resolved · ${dispute.finding ?? "Recorded decision"} · ${dispute.bookingOutcome ?? "See rental status"}`}
                 </p>
-                {dispute.finding === "NO_ACTIONABLE_ISSUE" && (
+                {dispute.id !== damage?.disputeId && dispute.finding === "NO_ACTIONABLE_ISSUE" && (
                   <p>Dispute dismissed. No trust points were deducted for this decision.</p>
                 )}
                 {trust?.deductions.filter(entry => entry.id === dispute.id).map(entry => (

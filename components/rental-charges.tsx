@@ -8,6 +8,7 @@ function depositStatus(bill: RentalBilling) {
       ? "Held since request · Released if declined or cancelled"
       : "Not yet held · This earlier request reserves the deposit on acceptance";
   }
+  if (Number(bill.damage)>0) return `${bill.held ? "Held until approval" : "Settled"} · Damage ${bill.damage} · Refund ${bill.refund} credits`;
   if (bill.held) return bill.state === "REVIEW" ? "Held for review" : "Held until Admin approval";
   switch (bill.state) {
     case "HELD": return "Check wallet activity";

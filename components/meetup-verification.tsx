@@ -1,4 +1,5 @@
 "use client";
+import { PreparationCamera } from "./preparation-camera";
 import type { MeetingPoint } from "@/lib/meetup/counter";
 import type { Appointment } from "@/lib/meetup/appointment";
 import { MeetupCountdown } from "./meetup-countdown";
@@ -94,6 +95,7 @@ export function MeetupVerification({
   bookingStatus,
   physicalStage,
   onState,
+  returnCamera = false,
   required = false,
 }: {
   bookingId: number;
@@ -101,6 +103,7 @@ export function MeetupVerification({
   isOwner: boolean;
   bookingStatus: string;
   physicalStage: string;
+  returnCamera?: boolean;
   required?: boolean;
   onState: (
     enabled: boolean,
@@ -108,6 +111,7 @@ export function MeetupVerification({
     readyForEvidence?: boolean,
   ) => void;
 }) {
+  const [captures,setCaptures] = useState<{proof:string; files:File[]} | null>(null);
   const zh = useLocale().locale === "zh-TW";
   const router = useRouter(),
     [data, setData] = useState<State | null>(null),
@@ -153,8 +157,10 @@ export function MeetupVerification({
         method: body ? "POST" : "GET",
         cache: "no-store",
         ...(signal ? { signal } : {}),
-        headers: { "Content-Type": "application/json" },
-        ...(body ? { body: JSON.stringify(body) } : {}),
+        ...(body instanceof FormData ? {body} : {
+          headers: { "Content-Type": "application/json" },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        }),
       });
       if (r.status === 401 && signal) throw new MeetupSessionEnded();
       const result = await r.json();
@@ -227,6 +233,7 @@ export function MeetupVerification({
         setCode("");
         setFeedback("");
         setPhysical(false);
+        setCaptures(null);
         setFallbackAck(false);
         setSimulationAck(false);
         issueRetry.current = null;
@@ -272,6 +279,7 @@ export function MeetupVerification({
       setCode("");
       setFeedback("");
       setPhysical(false);
+      setCaptures(null);
       setFallbackAck(false);
       setSimulationAck(false);
       setCamera(false);
@@ -604,6 +612,7 @@ export function MeetupVerification({
     Date.parse(data.challenge.confirmationExpiresAt ?? "") > clock
       ? data.challenge.id
       : null;
+  const returnPhotos = captures && captures.proof === proof ? captures.files : [];
   const qrStage =
     data.physicalStage === "HANDOFF_PENDING" ||
     data.physicalStage === "RETURN_PENDING";
@@ -1125,6 +1134,14 @@ export function MeetupVerification({
                       )}
                     {proof && p === "RETURN" && (
                       <>
+                        {returnCamera && (
+                          <fieldset className="space-y-2 rounded-xl border border-line p-3" disabled={busy}>
+                            <legend className="font-semibold">Photograph the return</legend>
+                            <p>Take at least one photo now. Include the item, accessories and any damage. If the camera fails, report a meetup issue below.</p>
+                            <PreparationCamera key={proof} returnMode files={returnPhotos} maxFiles={8}
+                              onChange={files => setCaptures({proof,files})} />
+                          </fieldset>
+                        )}
                         <label data-motion="enter" className="flex gap-2">
                           <input
                             type="checkbox"
@@ -1136,13 +1153,18 @@ export function MeetupVerification({
                         </label>
                         <button
                           className={button}
-                          disabled={busy || !physical}
+                          disabled={busy || !physical || (returnCamera && !returnPhotos.length)}
                           onClick={() =>
                             void perform(async () => {
-                              await api("receipt", {
-                                meetupChallengeId: proof,
-                                physicalReceipt: true,
-                              });
+                              const receipt = { meetupChallengeId: proof, physicalReceipt: true };
+                              if (returnCamera) {
+                                const body = new FormData();
+                                body.set("payload", JSON.stringify(receipt));
+                                body.set("cameraPhoto",returnPhotos[0]);
+                                for (const file of returnPhotos.slice(1)) body.append("photos",file);
+                                await api("receipt",body);
+                                setCaptures(null);
+                              } else await api("receipt",receipt);
                               setPhysical(false);
                               router.refresh();
                             })

@@ -53,7 +53,9 @@ export async function installStagingDisputes(client: Client) {
             'decision',d.action,'deduction',d.deduction,'memberId',d.subject_id,'bookingStatus',d.booking_status)
         WHERE d.dispute_id=NEW.id AND d.booking_id=NEW."bookingId" AND d.actor_id=NEW."resolvedBy"
           AND d.decided_at=NEW."resolvedAt" AND d.outcome=NEW."bookingOutcome" AND d.reason=NEW."decisionSummary"
-          AND NEW.finding=CASE d.action WHEN 'DISMISS' THEN 'NO_ACTIONABLE_ISSUE' ELSE 'ISSUE_CONFIRMED' END
+          AND NEW.finding=CASE WHEN d.action='CONFIRM' OR EXISTS(
+            SELECT FROM manual_panel.damage_result WHERE booking_id=d.booking_id AND cost>0)
+            THEN 'ISSUE_CONFIRMED' ELSE 'NO_ACTIONABLE_ISSUE' END
           AND d.subject_id IS NOT DISTINCT FROM CASE d.subject WHEN 'OWNER' THEN b."ownerId" WHEN 'RENTER' THEN b."renterId" END
       ) THEN RAISE EXCEPTION 'Recorded staging decision required' USING ERRCODE='23514'; END IF;
       RETURN NULL;
@@ -140,8 +142,14 @@ export async function installStagingDisputes(client: Client) {
         next_status:='ADMIN_CLOSED'; outcome:='CLOSE_RETURNED';
       ELSE RETURN 'unavailable'; END IF;
 
+      -- A monetary case cannot be closed through the older points-only endpoint.
+      IF EXISTS(SELECT FROM manual_panel.damage_claim WHERE dispute_id=p_case)
+        AND NOT EXISTS(SELECT FROM manual_panel.damage_result WHERE booking_id=b.id AND actor=p_actor)
+      THEN RETURN 'unavailable'; END IF;
       member:=CASE p_subject WHEN 'OWNER' THEN b."ownerId" WHEN 'RENTER' THEN b."renterId" END;
-      verdict:=CASE p_action WHEN 'DISMISS' THEN 'NO_ACTIONABLE_ISSUE' ELSE 'ISSUE_CONFIRMED' END;
+      verdict:=CASE WHEN p_action='CONFIRM' OR EXISTS(
+        SELECT FROM manual_panel.damage_result WHERE booking_id=b.id AND cost>0)
+        THEN 'ISSUE_CONFIRMED' ELSE 'NO_ACTIONABLE_ISSUE' END;
       stamp:=clock_timestamp() AT TIME ZONE 'UTC';
       UPDATE public."Dispute" SET status='RESOLVED',"resolvedAt"=stamp,"resolvedBy"=p_actor,
         finding=verdict,"decisionSummary"=p_reason,"bookingOutcome"=outcome WHERE id=p_case;
@@ -150,7 +158,10 @@ export async function installStagingDisputes(client: Client) {
       VALUES (p_actor,'DISPUTE_RESOLVED','DISPUTE',p_case,p_reason,
         jsonb_build_object('status','OPEN','bookingId',b.id,'bookingStatus','DISPUTED','evidenceRevision',p_revision),
         jsonb_build_object('status','RESOLVED','bookingId',b.id,'bookingStatus',next_status,'finding',verdict,
-          'outcome',outcome,'decision',p_action,'deduction',p_deduction,'memberId',member,'reviewedBothSides',true),stamp)
+          'outcome',outcome,'decision',p_action,'deduction',p_deduction,'memberId',member,'reviewedBothSides',true)
+          || coalesce((SELECT jsonb_build_object('damageFinding',finding,'cost',cost,'award',award,
+                   'conduct',conduct,'concealed',concealed) FROM manual_panel.damage_result WHERE booking_id=b.id),
+                   '{}'::jsonb),stamp)
       RETURNING id INTO audit;
       INSERT INTO manual_panel.dispute_decision(
         dispute_id,booking_id,revision,actor_id,action,subject,subject_id,deduction,reason,outcome,booking_status,audit_id,decided_at)

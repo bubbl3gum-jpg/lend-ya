@@ -194,7 +194,7 @@ test("fresh isolated cluster, durable marks, idempotent migrations, least privil
       ]);
       // One final rounding, never a rounded hourly price multiplied by hours.
       assert.equal((await app.query("SELECT fee FROM manual_panel.rental_charge(100, interval '3 hours')")).rows[0].fee, "12.50");
-      await exerciseRentalBilling(runtime, app);
+      await exerciseRentalBilling(runtime, app, owner);
       await exerciseTrust(runtime, app, owner);
       await exerciseDisputes(runtime, app);
       await exerciseTrustBilling(runtime, app);

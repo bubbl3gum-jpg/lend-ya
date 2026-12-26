@@ -34,7 +34,9 @@ function BillBreakdown({ bill }: { bill: RentalBill }) {
           <p>{bill.days > 0 ? "+ " : ""}{bill.extraHours} {bill.extraHours === 1 ? "hour" : "hours"} × ({rate} ÷ 24) credits</p>
         )}
         <p>
-          {!/[1-9]/.test(bill.deposit) ? "No deposit" :
+          {bill.timedOut && <strong className="block">Inspection period ended without an owner decision</strong>}
+          {Number(bill.damage)>0 ? `Deposit · ${bill.deposit} credits · Damage ${bill.damage} · Refund ${bill.refund} · Owner total ${bill.ownerTotal}` :
+          !/[1-9]/.test(bill.deposit) ? "No deposit" :
             `${bill.held ? "Deposit held" : "Deposit refunded"} · ${formatCredits(bill.deposit)} credits`}
         </p>
       </div>
@@ -126,7 +128,7 @@ export function RentalBills({ bills }: { bills: RentalBill[] }) {
                       <h3 className="font-semibold">{bill.title}</h3>
                       <p className="mt-1 text-sm text-muted">
                         <AdminRecordLink kind="bookings" id={bookingId}>Booking #{bookingId}</AdminRecordLink>
-                        {" · "}Completed <time dateTime={bill.completedAt}>{adminDate(bill.completedAt)}</time>
+                        {" · "}Bill recorded <time dateTime={bill.completedAt}>{adminDate(bill.completedAt)}</time>
                       </p>
                       <p className="mt-2 text-sm">Renter {bill.renterName} · Owner {bill.ownerName}</p>
                     </div>
@@ -163,7 +165,8 @@ export function RentalBills({ bills }: { bills: RentalBill[] }) {
                       </p>
                       {bill.held && (
                         <p className="mt-1 text-sm text-muted">
-                          Approval also refunds {formatCredits(bill.deposit)} credits to the renter’s wallet.
+                          Approval releases {formatCredits(bill.refund ?? bill.deposit)} credits to the renter’s wallet.
+                          {Number(bill.damage)>0 && ` The owner also receives ${bill.damage} credits for damage, for a total of ${bill.ownerTotal}.`}
                         </p>
                       )}
                       {retry && (

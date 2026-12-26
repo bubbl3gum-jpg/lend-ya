@@ -1,3 +1,6 @@
+import { DamageReview } from "../damage-review";
+import { damageStatus, damageQueue } from "@/lib/damage";
+import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import { CaseHistoryPreview } from "./case-history";
 import { notFound } from "next/navigation";
@@ -56,6 +59,7 @@ export async function AdminCaseDirectory({
       </>
     );
   const { items, pagination: p } = data;
+  const queue = kind==="disputes" && !params.size ? await damageQueue(prisma) : [];
   const href = (page: number) => {
     const q = new URLSearchParams(params);
     q.set("page", String(page));
@@ -71,6 +75,12 @@ export async function AdminCaseDirectory({
             : "Review the original submissions and record accountable decisions."
         }
       />
+      {queue.length>0 && <section className="mb-5 grid gap-2 rounded-2xl border border-line bg-wash p-4">
+        <h2 className="font-semibold">Damage claims ready for review</h2>
+        {queue.map(entry=><Link key={entry.id} className="underline" href={`/admin/disputes/${entry.id}`}>
+          Booking #{entry.booking} · {entry.overdue ? "Overdue" : "Review by"} · {adminDate(entry.due)}
+        </Link>)}
+      </section>}
       <details className="disclosure mb-4" open={Object.keys(params).some(key => key !== "page")}><summary>Filter records</summary>
       <form
         className="mb-6 grid min-w-0 gap-3 rounded-2xl border bg-surface p-4 sm:grid-cols-2 lg:grid-cols-4"
@@ -367,6 +377,8 @@ export async function AdminCaseDetail({
   const b = record.booking,
     h = b.handoff,
     r = b.return;
+  const status = review ? await damageStatus(prisma,b.id) : null;
+  const damage = status?.disputeId===id ? status : null;
   return (
     <>
       <AdminTitle
@@ -481,13 +493,19 @@ export async function AdminCaseDetail({
           submittedAt={r?.timestamp ?? null}
           notes={r?.conditionNotes ?? null}
           checklist={r?.checklist}
-          photos={b.evidencePhotos}
+          photos={b.evidencePhotos.filter(p=>!damage?.replyIds.includes(p.id))}
           confirmation={
             r?.returnConfirmed
               ? "Borrower submitted return"
               : "Return not recorded"
           }
         />
+        {damage && damage.replyIds.length>0 && <RentalEvidence bookingId={b.id} evidenceBase={`/api/admin/disputes/${id}/evidence`}
+          title="Renter response photos" actor={`Renter #${b.renterId}`} stage="RETURN_BORROWER"
+          photos={b.evidencePhotos.filter(p=>damage.replyIds.includes(p.id))} notes={null} checklist={null} submittedAt={damage.repliedAt}/>}
+        {damage && <RentalEvidence bookingId={b.id} evidenceBase={`/api/admin/disputes/${id}/evidence`}
+          title="Owner photos at receipt" actor={`Owner #${b.ownerId}`} stage="INSPECTION_OWNER"
+          photos={b.evidencePhotos.filter(p=>damage.photos.includes(p.id))} notes={null} checklist={null} submittedAt={null}/>}
         <RentalEvidence
           bookingId={b.id}
           evidenceBase={`/api/admin/disputes/${id}/evidence`}
@@ -497,7 +515,7 @@ export async function AdminCaseDetail({
           submittedAt={r?.inspectedAt ?? null}
           notes={r?.inspectionNotes ?? null}
           checklist={r?.inspectionChecklist}
-          photos={b.evidencePhotos}
+          photos={b.evidencePhotos.filter(p=>!damage?.photos.includes(p.id))}
           confirmation={
             r?.inspectionAccepted === true
               ? "Acceptable"
@@ -525,14 +543,15 @@ export async function AdminCaseDetail({
             <p>Both founders must review a fresh decision revision.</p>}
         </AdminPanel>
       ))}
-      {review?.action && record.status === "RESOLVED" && (
+      {damage && review && <DamageReview key={review.revision} id={b.id} data={damage} revision={review.revision}/>}
+      {!damage && review?.action && record.status === "RESOLVED" && (
         <p className="context-panel mt-6">
           {review.action === "DISMISS" ? "Dispute dismissed. No trust points deducted."
             : `Responsibility confirmed · ${review.subject === "OWNER" ? "Owner" : "Renter"} · −${review.deduction} trust ${review.deduction === 1 ? "point" : "points"}.`}
           {" "}The decision left wallet balances unchanged.
         </p>
       )}
-      {record.status === "OPEN" && review && (
+      {!damage && record.status === "OPEN" && review && (
         <StagingDispute
           key={`${id}-${review.revision}`}
           id={id}

@@ -1,3 +1,4 @@
+import { damageTables } from "./staging-damage";
 import type { Client } from "pg";
 import { RETURN_GRACE_HOURS, RETURN_LIMIT_HOURS, TEST_RECOVERY_MINUTES } from "../lib/trust/policy";
 
@@ -23,6 +24,7 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
     ALTER TABLE manual_panel.rental_terms ADD COLUMN IF NOT EXISTS requested_at timestamptz;
     CREATE INDEX IF NOT EXISTS rental_terms_renter ON manual_panel.rental_terms(renter_id);
     CREATE INDEX IF NOT EXISTS rental_terms_owner ON manual_panel.rental_terms(owner_id);
+    ${staging ? damageTables : ""}
     CREATE TABLE IF NOT EXISTS manual_panel.rental_bill (
       booking_id integer PRIMARY KEY REFERENCES manual_panel.rental_terms(booking_id),
       pickup_at timestamp NOT NULL,
@@ -154,7 +156,16 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
              'Rental income', t.booking_id
         FROM manual_panel.rental_terms t JOIN manual_panel.rental_event e USING (booking_id)
         JOIN manual_panel.rental_bill i USING (booking_id)
-       WHERE e.kind = 'APPROVED';
+       WHERE e.kind = 'APPROVED'
+       ${staging ? `
+       UNION ALL
+       SELECT t.booking_id || '-' || m.kind, m.member, m.kind, m.amount, e.recorded_at, e.actor_id,
+              'Approved damage compensation',t.booking_id
+         FROM manual_panel.damage_result f JOIN manual_panel.rental_terms t USING(booking_id)
+         JOIN manual_panel.rental_event e USING(booking_id)
+         CROSS JOIN LATERAL (VALUES(t.renter_id,'DAMAGE_DEBIT',-f.award),(t.owner_id,'DAMAGE_CREDIT',f.award))
+           m(member,kind,amount)
+        WHERE e.kind='APPROVED' AND f.award>0` : ""};
 
     CREATE OR REPLACE FUNCTION manual_panel.wallet_available(member_id int)
     RETURNS numeric LANGUAGE sql STABLE STRICT SET search_path = pg_catalog, pg_temp AS $balance$
@@ -166,8 +177,12 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
     CREATE OR REPLACE VIEW manual_panel.rental_state AS
       SELECT t.booking_id, t.owner_id, t.renter_id, t.daily_price, t.quoted_hours, t.quoted_fee, t.deposit,
         c.status, c."openCase" AS disputed, c.inspected,
-        (c.status = 'COMPLETED' AND c.enrolled AND c."pickupAt" IS NOT NULL AND c."receivedAt" IS NOT NULL
-         AND c."inspectionAccepted" AND NOT c.ambiguous AND NOT c."openCase"
+        (${staging ? `((c.status='COMPLETED' AND c."inspectionAccepted" AND f.booking_id IS NULL)
+          OR (c.status IN ('INSPECTION','COMPLETED') AND w.inspect_by<=statement_timestamp()
+              AND NOT c.inspected AND NOT EXISTS (SELECT FROM manual_panel.damage_claim dc WHERE dc.booking_id=t.booking_id))
+          OR (c.status='ADMIN_CLOSED' AND c.inspected AND f.booking_id IS NOT NULL))` :
+          `(c.status='COMPLETED' AND c."inspectionAccepted")`} AND c.enrolled AND c."pickupAt" IS NOT NULL AND c."receivedAt" IS NOT NULL
+         AND NOT c.ambiguous AND NOT c."openCase"
          AND (i.booking_id IS NULL OR (i.pickup_at = c."pickupAt" AND i.received_at = c."receivedAt"))
          AND b."renterId" = t.renter_id AND b."ownerId" = t.owner_id) AS clean,
         a.recorded_at IS NOT NULL AS accepted,
@@ -176,9 +191,12 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
         coalesce(i.extra_hours,mod(t.quoted_hours,24)) AS extra_hours, i.pickup_at, i.received_at,
         i.completed_at, p.recorded_at AS approved_at, p.actor_id AS approved_by
         ${staging ? `, i.owner_cutoff_at, i.late_fee, i.late_hours, i.late_start_at, i.late_end_at,
-          coalesce(t.scheduled_end_at,b."endAt") AS scheduled_end_at, i.late_confirmed_at` : ""}
+          coalesce(t.scheduled_end_at,b."endAt") AS scheduled_end_at, i.late_confirmed_at,
+          coalesce(f.award,0.00) AS damage, w.booking_id IS NOT NULL AND NOT c.inspected AS timed_out` : ", 0.00::numeric AS damage, false AS timed_out"}
       FROM manual_panel.rental_terms t JOIN public."RentalCustody" c ON c."bookingId" = t.booking_id
         JOIN public."Booking" b ON b.id = t.booking_id
+        ${staging ? `LEFT JOIN manual_panel.return_window w ON w.booking_id=t.booking_id
+        LEFT JOIN manual_panel.damage_result f ON f.booking_id=t.booking_id` : ""}
         LEFT JOIN manual_panel.rental_event a ON a.booking_id=t.booking_id AND a.kind='ACCEPTED'
         LEFT JOIN manual_panel.rental_event r ON r.booking_id=t.booking_id AND r.kind='RELEASED'
         LEFT JOIN manual_panel.rental_bill i ON i.booking_id=t.booking_id
@@ -227,7 +245,10 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
         END IF;
         RETURN NEW;
       END IF;
-      IF NEW.status = OLD.status OR NEW.status NOT IN ('CONFIRMED','CANCELLED','COMPLETED') THEN RETURN NEW; END IF;
+      ${staging ? `
+      IF NEW.status='COMPLETED' AND EXISTS(SELECT FROM manual_panel.return_window WHERE booking_id=NEW.id)
+        THEN RETURN NEW; END IF;` : ""}
+      IF NEW.status = OLD.status OR NEW.status NOT IN ('CONFIRMED','CANCELLED','COMPLETED'${staging ? ",'INSPECTION'" : ""}) THEN RETURN NEW; END IF;
       SELECT * INTO terms FROM manual_panel.rental_terms WHERE booking_id = NEW.id;
       IF NOT FOUND THEN RETURN NEW; END IF;
 
@@ -248,7 +269,9 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
         INSERT INTO manual_panel.rental_event(booking_id,kind) VALUES (NEW.id,'RELEASED');
       ELSIF (OLD.status = 'CONFIRMED' AND NEW.status = 'CANCELLED'
               AND NOT EXISTS (SELECT FROM public."Dispute" WHERE "bookingId"=NEW.id AND status='OPEN'))
-         OR (OLD.status = 'INSPECTION' AND NEW.status = 'COMPLETED'
+         ${staging ? `OR (OLD.status='RETURN_PENDING' AND NEW.status='INSPECTION'
+              AND EXISTS(SELECT FROM manual_panel.return_window WHERE booking_id=NEW.id))` : ""}
+         OR (OLD.status = 'INSPECTION'  AND NEW.status = 'COMPLETED'
               AND EXISTS (SELECT FROM manual_panel.rental_state WHERE booking_id=NEW.id AND clean)) THEN
         IF NOT EXISTS (SELECT FROM manual_panel.rental_event WHERE booking_id=NEW.id AND kind='ACCEPTED')
           THEN RETURN NEW; END IF;
@@ -256,7 +279,7 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
           PERFORM manual_panel.lock_wallet(terms.renter_id);
           INSERT INTO manual_panel.rental_event(booking_id,kind) VALUES (NEW.id,'RELEASED');
         END IF;
-        IF NEW.status = 'COMPLETED' THEN
+        IF NEW.status IN ('COMPLETED','INSPECTION') THEN
           SELECT c."pickupAt", c."receivedAt" INTO STRICT pickup, receipt
             FROM public."RentalCustody" c WHERE c."bookingId"=NEW.id;
           IF pickup IS NULL OR receipt IS NULL OR receipt < pickup THEN
@@ -307,7 +330,7 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
 
     CREATE OR REPLACE FUNCTION manual_panel.approve_rental(p_token text, p_actor int, p_booking int)
     RETURNS TABLE(outcome text, fee text)
-    LANGUAGE plpgsql STRICT SECURITY DEFINER SET search_path=pg_catalog, pg_temp AS $approve$
+    LANGUAGE plpgsql STRICT SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $approve$
     DECLARE
       bill manual_panel.rental_state%ROWTYPE;
       available numeric;
@@ -333,7 +356,7 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
       IF bill.approved_at IS NOT NULL THEN
         RETURN QUERY SELECT 'replayed', bill.fee::text; RETURN;
       END IF;
-      IF bill.completed_at IS NULL OR bill.clean IS NOT TRUE OR (bill.deposit > 0 AND NOT bill.held) OR NOT bill.accepted THEN
+      IF p_actor IN (bill.owner_id,bill.renter_id) OR bill.completed_at IS NULL OR bill.clean IS NOT TRUE OR (bill.deposit > 0 AND NOT bill.held) OR NOT bill.accepted THEN
         RETURN QUERY SELECT 'unavailable', NULL::text; RETURN;
       END IF;
       IF (SELECT count(*) FROM manual_panel.wallet_member WHERE active AND id IN (bill.renter_id,bill.owner_id)) <> 2 THEN
@@ -341,10 +364,13 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
       END IF;
       available := manual_panel.wallet_available(bill.renter_id);
       -- Only this rental's own hold can be released and used to pay it.
-      IF available + bill.deposit < bill.fee THEN
+      IF available + bill.deposit - bill.damage < bill.fee THEN
         RETURN QUERY SELECT 'insufficient', NULL::text; RETURN;
       END IF;
 
+      IF bill.timed_out AND bill.status='INSPECTION' THEN
+        UPDATE public."Booking" SET status='COMPLETED',"updatedAt"=clock_timestamp() AT TIME ZONE 'UTC' WHERE id=p_booking;
+      END IF;
       IF bill.held THEN
         INSERT INTO manual_panel.rental_event(booking_id,kind) VALUES (p_booking,'RELEASED');
       END IF;
@@ -354,9 +380,12 @@ export async function installRentalBilling(client: Pick<Client, "query">, runtim
                                          "previousState","newState","createdAt")
         VALUES (p_actor,'SIMULATED_RENTAL_APPROVED','BOOKING',p_booking,'Completed rental fee approved',
                 jsonb_build_object('billing','PENDING_APPROVAL','available',available::text),
-                jsonb_build_object('billing','PAID','available',(available + bill.deposit - bill.fee)::text,
+                jsonb_build_object('billing','PAID','available',(available + bill.deposit - bill.damage - bill.fee)::text,
                   'amount',bill.fee::text,'renterId',bill.renter_id,'ownerId',bill.owner_id,
                   'depositReleased',bill.deposit::text,'days',bill.days,'extraHours',bill.extra_hours)
+                  || CASE WHEN bill.damage>0 OR bill.timed_out THEN jsonb_build_object(
+                       'damage',bill.damage,'refund',bill.deposit-bill.damage,'inspectionExpired',bill.timed_out)
+                     ELSE '{}'::jsonb END
                   ${staging ? `|| CASE WHEN bill.owner_cutoff_at IS NOT NULL
                     THEN jsonb_build_object('ownerCutoffAt',bill.owner_cutoff_at AT TIME ZONE 'UTC')
                     WHEN bill.late_fee IS NOT NULL THEN jsonb_build_object(

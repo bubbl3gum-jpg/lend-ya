@@ -1,7 +1,7 @@
 type Grant = { id: string; kind: "GRANT"; amount: string; createdAt: string };
 type Movement = Grant | {
   id: string;
-  kind: "DEPOSIT_HOLD" | "DEPOSIT_RELEASE" | "RENTAL_FEE" | "OWNER_PAYOUT";
+  kind: "DEPOSIT_HOLD" | "DEPOSIT_RELEASE" | "RENTAL_FEE" | "OWNER_PAYOUT" | "DAMAGE_DEBIT" | "DAMAGE_CREDIT";
   amount: string;
   createdAt: string;
   bookingId: number;
@@ -23,6 +23,7 @@ type LateCharge = {
   endsAt: string;
 };
 export type RentalBilling = {
+  damage?: string; refund?: string; ownerTotal?: string; timedOut?: boolean;
   bookingId: number;
   extraHours: number;
   dailyPrice: string;
@@ -39,6 +40,7 @@ export type RentalBilling = {
   approvedAt: string | null;
 };
 export type RentalBill = {
+  damage?: string; refund?: string; ownerTotal?: string; timedOut?: boolean;
   bookingId: number;
   title: string;
   ownerId: number;

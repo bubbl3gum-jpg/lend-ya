@@ -1,3 +1,4 @@
+import { readEvidenceBody } from "@/lib/booking-evidence";
 import { logOperationalError } from "@/lib/operational-error";
 import { getCurrentUser } from "@/lib/auth";
 import { parsePathId } from "@/lib/api-validation";
@@ -34,6 +35,11 @@ async function route(
       if (operation !== "status")
         throw new RentalError("Unknown meetup operation.", 404);
       response = Response.json(await status(id, user.id));
+    } else if (operation === "receipt" && request.headers.get("content-type")?.startsWith("multipart/form-data;")) {
+      const { body, photos, hasPreparationCameraPhoto } = await readEvidenceBody(request);
+      if (!hasPreparationCameraPhoto || !photos.length)
+        throw new RentalError("Take a return photo before confirming receipt.", 400);
+      response = Response.json(await receiveReturn(id, user.id, body, photos));
     } else {
       if (
         request.headers.get("content-type")?.split(";")[0] !==

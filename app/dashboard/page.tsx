@@ -1,3 +1,4 @@
+import { damageNotices } from "@/lib/damage";
 import { professorStep } from "@/lib/identity/professor-onboarding";
 import { ProfessorOnboarding } from "@/components/professor-onboarding";
 import { bookingGroups } from "@/lib/booking-navigation";
@@ -89,6 +90,7 @@ export default async function DashboardPage() {
     },
   });
   const showWallet = currentUser.role === "USER" && (await memberWalletEnabled(currentUser.id));
+  const notices = await damageNotices(prisma,currentUser.id);
   const bookingIds = bookings.map(booking => booking.id);
   const [bills, attendance, points] = await Promise.all([
     showWallet ? rentalBillings(bookingIds) : null,
@@ -143,6 +145,12 @@ export default async function DashboardPage() {
             </div>
           </header>
 
+          {notices.map(notice=><Link key={notice.id} href={`/bookings/${notice.id}#damage-review`}
+            className="mb-3 block rounded-2xl border border-line bg-wash p-4">
+            <strong>Damage claim · {notice.title} · #{notice.id}</strong>
+            <p>Respond by {formatRentalTime(notice.due,"en-US","second")}</p>
+            <span className="underline">Review the evidence and reply</span>
+          </Link>)}
           <nav className="rental-jumps" aria-label="Rental sections">
             {roles.map(role => role === "owner"
               ? <a key={role} href="#lending">Lending</a>

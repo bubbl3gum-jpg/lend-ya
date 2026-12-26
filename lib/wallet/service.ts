@@ -87,7 +87,8 @@ function attendanceCharges() {
 
 async function readBillings(bookingIds: number[], access: Prisma.Sql) {
   const bills = await prisma.$queryRaw<RentalBilling[]>`
-    SELECT booking_id AS "bookingId", fee::text, days, deposit::text, held,
+    SELECT damage::text, (deposit-damage)::text AS refund, (fee+damage)::text AS "ownerTotal",
+           timed_out AND clean AS "timedOut", booking_id AS "bookingId", fee::text, days, deposit::text, held,
            daily_price::text AS "dailyPrice", extra_hours AS "extraHours", completed_at IS NOT NULL AS billed,
            to_char(pickup_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "pickupAt",
            to_char(received_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "receivedAt",
@@ -134,7 +135,8 @@ export async function adminRentalBills() {
     )
     SELECT q.booking_id AS "bookingId", l.title, q.owner_id AS "ownerId", q.renter_id AS "renterId",
            o.name AS "ownerName", r.name AS "renterName", q.days, q.daily_price::text AS "dailyPrice",
-           q.fee::text, q.deposit::text, q.approved_by AS "approvedBy",
+           q.damage::text, (q.deposit-q.damage)::text AS refund, (q.fee+q.damage)::text AS "ownerTotal",
+           q.timed_out AS "timedOut", q.fee::text, q.deposit::text, q.approved_by AS "approvedBy",
            q.held, q.extra_hours AS "extraHours",
            to_char(q.pickup_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "pickupAt",
            to_char(q.received_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "receivedAt",
@@ -142,7 +144,7 @@ export async function adminRentalBills() {
            to_char(q.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "completedAt",
            to_char(q.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "approvedAt",
            coalesce(om.active AND rm.active, false) AS eligible,
-           (q.approved_at IS NULL AND manual_panel.wallet_available(q.renter_id) + q.deposit >= q.fee) AS "canPay"
+           (q.approved_at IS NULL AND manual_panel.wallet_available(q.renter_id) + q.deposit - q.damage >= q.fee) AS "canPay"
       FROM queue q JOIN "Booking" b ON b.id=q.booking_id JOIN "Listing" l ON l.id=b."listingId"
         JOIN "User" o ON o.id=q.owner_id JOIN "User" r ON r.id=q.renter_id
         LEFT JOIN manual_panel.wallet_member om ON om.id=q.owner_id

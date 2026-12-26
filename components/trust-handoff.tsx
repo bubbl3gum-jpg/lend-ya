@@ -335,7 +335,7 @@ export function TrustHandoff({ handoff, returnOptions, children }: {
     ? gracePassed
       ? `The renter’s response period of ${responseWindow} has passed. ${handoff.returnCase
         ? "See Return case below for Admin updates and follow-up options."
-        : "Use the dispute options if you need help."}`
+        : returnOptions.dispute ? "Use the dispute options if you need help." : "Report a meetup issue below if you need help."}`
       : `The renter has ${responseWindow} from Admin confirmation to respond with a new return plan.`
     : gracePassed
       ? `The response period of ${responseWindow} has passed. Send the owner a new return plan now.`

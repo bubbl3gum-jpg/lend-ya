@@ -8,6 +8,7 @@ import { parseChecklist, checklistItems } from "../lib/rental-checklist";
 import {
   parseEvidence,
   readRentalSubmission,
+  readEvidenceBody,
   validatePrivatePhotos,
 } from "../lib/booking-evidence";
 test("dashboard classification covers the schema and keeps unresolved custody/disputes active", () => {
@@ -115,4 +116,26 @@ test("only the dedicated multipart camera field identifies the primary photo", a
   assert.equal(capture.photos.length, 2);
   form.append("cameraPhoto", image);
   await assert.rejects(read(), /valid evidence submission/);
+});
+
+test("return receipt uploads keep independent verification and validated camera bytes", async () => {
+  const form = new FormData();
+  const receipt = {meetupChallengeId:"69bc9127-1af2-499f-a063-193260aca142",physicalReceipt:true};
+  form.set("payload",JSON.stringify(receipt));
+  const read = () => readEvidenceBody(new Request("http://test/receipt",{method:"POST",body:form}));
+  assert.equal((await read()).hasPreparationCameraPhoto,undefined);
+  const png=await sharp({create:{width:3,height:4,channels:3,background:"green"}}).png().toBuffer();
+  form.append("cameraPhoto",new File([new Uint8Array(png)],"return.png",{type:"image/png"}));
+  const result=await read();
+  assert.deepEqual(result.body,receipt);
+  assert.ok(result.hasPreparationCameraPhoto);
+  assert.equal(result.photos.length,1);
+});
+
+test("damage cost must be positive, bounded and precise to cents",async()=>{
+  const read=(damageRequested:unknown)=>readRentalSubmission(new Request("http://test/inspection",{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({checklist,damageRequested}),
+  }));
+  for(const invalid of [0,"0","-1","1.239","10000000000","1e2","NaN"]) await assert.rejects(read(invalid),/positive damage/);
+  assert.equal((await read("350.55")).damageRequested,"350.55");
 });

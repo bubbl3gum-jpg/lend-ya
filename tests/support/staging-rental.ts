@@ -13,7 +13,7 @@ import { approveRental, readWallet, recordGrant } from "../../lib/wallet/ledger"
 
 // Disposable staging cluster only. Exercise the triggers as the restricted web
 // role, without substituting these status fixtures for the real handoff tests.
-export async function exerciseRentalBilling(db: PrismaClient, app: Client) {
+export async function exerciseRentalBilling(db: PrismaClient, app: Client, fixture: Client) {
   const { id: admin } = await db.user.findFirstOrThrow({ where: { role: "ADMIN" } });
   const member = (name: string) => db.user.create({ data: {
     name, email: name + "@example.test", passwordHash: randomUUID(),
@@ -130,7 +130,8 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client) {
   const inspectRental = async (
     bookingId: number, elapsed: number, acceptable: boolean, location: "LOCATION" | "TEST_LOCATION" = "LOCATION",
   ) => {
-    const receivedAt = new Date(+pickupAt + elapsed);
+    const receipt = elapsed < 0;
+    const receivedAt = receipt ? new Date(Date.now()+elapsed) : new Date(+pickupAt + elapsed);
     const where = { id: bookingId };
     // The required preparation photo only. No optional photos at either handoff.
     const image = withPreparationPhoto({}).get("cameraPhoto");
@@ -153,7 +154,24 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client) {
     } });
     await db.booking.update({ where, data: { status: "RETURN_PENDING" } });
     await historicalMeetupProof(app, bookingId, ownerId, renterId, "RETURN", pgClock(receivedAt), location);
+    if (receipt) {
+      const photo=await db.bookingEvidencePhoto.create({data:{
+        bookingId,uploaderId:ownerId,stage:"INSPECTION_OWNER",mimeType:"image/png",data:new Uint8Array(await image.arrayBuffer())
+      }});
+      const save = async (actor:number,ids:string[]) => (await app.query(
+        "SELECT manual_panel.return_photos($1,$2,$3) ok",[bookingId,actor,ids])).rows[0].ok;
+      assert.equal(await save(ownerId,[]),false);
+      assert.equal(await save(renterId,[photo.id]),false);
+      const result = await db.$transaction(async tx=>{
+        await tx.$queryRaw`SELECT set_config('lendya.handoff_tests','on',true) FROM pg_advisory_xact_lock_shared(73491,2)`;
+        const [saved] = await tx.$queryRaw<{ok:boolean}[]>`SELECT manual_panel.return_photos(
+          ${bookingId}::int,${ownerId}::int,${[photo.id]}::text[]) AS ok`;
+        return saved;
+      });
+      assert.equal(result.ok,true);
+    }
     await db.booking.update({ where, data: { status: "INSPECTION" } });
+    if (receipt) return;
     const [proof] = await db.$queryRaw<unknown[]>`SELECT "pickupAt", "receivedAt", ambiguous, "pickupProvenance", "receiptProvenance"
       FROM "RentalCustody" WHERE "bookingId" = ${bookingId}`;
     assert.deepEqual(proof, { pickupAt, receivedAt, ambiguous: false, pickupProvenance: location, receiptProvenance: location });
@@ -269,6 +287,85 @@ export async function exerciseRentalBilling(db: PrismaClient, app: Client) {
   assert.deepEqual(await invoice(rounded), [{ days: 1, hours: 2, fee: "108.33", quote: "100.00" }]);
   assert.equal((await approve(rounded))?.outcome, "insufficient");
   await balance("100.00", "500.05", 11);
+
+  await grantMore("10000.00");
+  const damageRental = async (elapsed:number) => {
+    const id = await request("Return review "+randomUUID(),"0.01","200.00");
+    await db.booking.update({where:{id},data:{status:"CONFIRMED"}});
+    await inspectRental(id,elapsed,false);
+    return id;
+  };
+  const expired=await damageRental(-25*hour);
+  assert.equal((await approve(expired))?.outcome,"created");
+  assert.equal((await db.return.findUniqueOrThrow({where:{bookingId:expired}})).inspectedAt,null);
+  const mode = async (on:boolean) => {
+    const {rows}=await app.query("SELECT enabled FROM manual_panel.change_location_mode($1,$2,(SELECT revision FROM manual_panel.location_event ORDER BY id DESC LIMIT 1),$3)",[token,admin,on]);
+    assert.equal(rows[0].enabled,on);
+
+  };
+  await mode(true);
+  const fast=await damageRental(-61000);
+  assert.equal((await approve(fast))?.outcome,"created");
+  for (const [finding,cost,award,conduct,points] of [
+    ["REPAIR",40,40,"SIGNIFICANT",8],["LOSS",350,200,"ACCIDENT",0],["INSUFFICIENT",0,0,"NONE",0],
+    ["EXISTING",0,0,"FALSE_CLAIM",15]
+  ] as const) {
+    const id=await damageRental(-10000);
+    assert.equal((await approve(id))?.outcome,"unavailable");
+    const dispute=await db.$transaction(async tx=>{
+      await tx.return.update({where:{bookingId:id},data:{
+        inspectedAt:new Date(),inspectedBy:ownerId,inspectionAccepted:false,inspectionChecklist:{sample:true}
+      }});
+      const d=await tx.dispute.create({data:{bookingId:id,openedBy:ownerId,reason:"Return damage",description:"Synthetic test"}});
+      await tx.booking.update({where:{id},data:{status:"DISPUTED"}});
+      const [row]=await tx.$queryRaw<{ok:boolean}[]>`SELECT manual_panel.open_damage(${d.id}::int,350) ok`;
+      assert.ok(row.ok);
+      return d.id;
+    });
+    const timing=(await app.query(`SELECT fast,EXTRACT(EPOCH FROM respond_by-delivered_at)::int AS response,
+      EXTRACT(EPOCH FROM review_by-respond_by)::int AS review FROM manual_panel.damage_status WHERE booking_id=$1`,[id])).rows[0];
+    assert.deepEqual(timing,finding==="REPAIR"?{fast:true,response:120,review:60}:{fast:false,response:172800,review:172800});
+    if(finding==="REPAIR") await mode(false);
+    const revision=async()=> (await app.query("SELECT revision FROM manual_panel.dispute_review WHERE dispute_id=$1",[dispute])).rows[0].revision;
+    const initial=await revision();
+    const decide=async (rev:string, amount:number,secret=token,actor=admin) => (await app.query(
+      "SELECT manual_panel.decide_damage($1,$2,$3,$4,$5,$6,$7,$8,'Checked evidence',true) result",
+      [secret,actor,dispute,rev,finding,amount,conduct,conduct==="SIGNIFICANT"])).rows[0].result;
+    assert.equal(await decide(initial,cost),"conflict");
+    assert.equal((await app.query("SELECT manual_panel.decide_dispute($1,$2,$3,$4,'DISMISS',null,0,'Bypass') result",
+      [token,admin,dispute,initial])).rows[0].result,"unavailable");
+    const reply=async (actor:number) => (await app.query(
+      "SELECT manual_panel.reply_damage($1,$2,$3,'COUNTER',20,'See pickup') ok",[memberToken,actor,id])).rows[0].ok;
+    assert.equal(await reply(ownerId),false);
+    if (finding==="INSUFFICIENT") {
+      // Owner access to the disposable cluster only. Runtime cannot backdate a deadline.
+      await assert.rejects(app.query("UPDATE manual_panel.damage_claim SET respond_by=now() WHERE booking_id=$1",[id]));
+      await fixture.query("UPDATE manual_panel.damage_claim SET respond_by=now()-interval '49 hours' WHERE booking_id=$1",[id]);
+      assert.equal(await reply(renterId),false);
+      assert.equal((await approve(id))?.outcome,"unavailable");
+    } else {
+      assert.equal(await reply(renterId),true);
+      assert.equal(await reply(renterId),false);
+      assert.equal(await decide(initial,cost),"conflict");
+    }
+    const rev=await revision();
+    assert.equal(await decide(rev,cost,memberToken,renterId),"denied");
+    assert.notEqual(await decide(rev,351),"created");
+    assert.equal(await decide(rev,cost),"created");
+    assert.equal(await decide(rev,cost),"conflict");
+    const account=async(member:number)=>Math.round(Number((await readWallet(db,member,false)).available)*100);
+    const before=await account(renterId),income=await account(ownerId);
+    const row=(await app.query("SELECT fee,held,damage FROM manual_panel.rental_state WHERE booking_id=$1",[id])).rows[0];
+    assert.equal(row.held,true);
+    assert.equal(Number(row.damage),award);
+    const fees=Math.round(Number(row.fee)*100);
+    const approvals=await Promise.all([approve(id),approve(id)]);
+    assert.deepEqual(approvals.map(a=>a?.outcome).sort(),["created","replayed"]);
+    assert.equal(await account(renterId),before+20000-award*100-fees);
+    assert.equal(await account(ownerId),income+award*100+fees);
+    const events=(await app.query("SELECT user_id,points FROM manual_panel.trust_event WHERE booking_id=$1",[id])).rows;
+    assert.deepEqual(events,points?[{user_id:conduct==="FALSE_CLAIM"?ownerId:renterId,points:-points}]:[]);
+  }
 
   await db.authSession.deleteMany({ where: { tokenHash: { in: [hash(token), hash(memberToken)] } } });
   assert.equal(await approve(pending), undefined);

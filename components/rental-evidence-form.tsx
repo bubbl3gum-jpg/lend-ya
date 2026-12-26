@@ -11,6 +11,7 @@ type Props = {
   action: "handoff" | "return" | "inspection";
   title: string;
   onSaved: (message: string) => void;
+  damagePolicy?: boolean;
   ownerPreparation?: boolean;
 };
 export function RentalEvidenceForm({
@@ -18,6 +19,7 @@ export function RentalEvidenceForm({
   action,
   title,
   onSaved,
+  damagePolicy = false,
   ownerPreparation = false,
   actorId,
   meetupChallengeId,
@@ -31,6 +33,7 @@ export function RentalEvidenceForm({
   const [serial, setSerial] = useState("");
   const [checklist, setChecklist] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState(false);
+  const [requested,setRequested] = useState("");
   const [decision, setDecision] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [cameraFiles, setCameraFiles] = useState<File[]>([]);
@@ -90,6 +93,7 @@ export function RentalEvidenceForm({
             "payload",
             JSON.stringify({
               conditionNotes: notes,
+              ...(damagePolicy && decision==="problem" ? {damageRequested:requested} : {}),
               ...(requirePhysicalReceipt
                 ? { meetupChallengeId, physicalReceipt }
                 : {}),
@@ -121,7 +125,7 @@ export function RentalEvidenceForm({
             sessionStorage.removeItem(draftKey);
           } catch {}
           onSaved(
-            result.inspectionAccepted === false
+            result.status==="DISPUTED" ? "Damage claim sent. The deposit stays held for Admin review." : result.inspectionAccepted === false
               ? "Inspection concern saved. The booking remains under inspection; open a dispute for administrative review."
               : ownerPreparation
                 ? "Owner condition evidence saved. Physical handoff and receipt are not confirmed."
@@ -293,13 +297,23 @@ export function RentalEvidenceForm({
               className="rounded-xl border p-2"
             >
               <option value="">Select a decision</option>
-              <option value="acceptable">Acceptable — complete rental</option>
+              <option value="acceptable">{damagePolicy ? "Acceptable — send to Admin for payment" : "Acceptable — complete rental"}</option>
               <option value="problem">
-                Problem found — keep under inspection
+                {damagePolicy ? "Problem found — open a damage claim" : "Problem found — keep under inspection"}
               </option>
             </select>
           </label>
         ) : null}
+        {damagePolicy && decision==="problem" && (
+          <div className="grid gap-3 rounded-xl bg-wash p-4 text-sm">
+            <p>Use the condition notes above to describe the damage and identify the pickup and return photos that show what changed. Include repair or replacement evidence. Missing coverage may mean no deduction.</p>
+            <label className="grid gap-1">Estimated cost in credits
+              <input type="number" inputMode="decimal" min="0.01" max="9999999999.99" step="0.01" required className="rounded-xl border p-2"
+                value={requested} onChange={e=>setRequested(e.target.value)}/>
+            </label>
+            <p>The renter can respond. Admin decides the final amount, capped at the held deposit. You cover any excess.</p>
+          </div>
+        )}
         <label className="flex items-start gap-2 text-sm">
           <input
             type="checkbox"
@@ -332,11 +346,12 @@ export function RentalEvidenceForm({
           (ownerPreparation && cameraFiles.length === 0) ||
           (requirePhysicalReceipt &&
             (!meetupChallengeId || !physicalReceipt)) ||
+          (damagePolicy && decision==="problem" && (!notes.trim() || !requested)) ||
           (action === "inspection" && !decision)
         }
         className="rounded-xl bg-action px-4 py-2 text-white disabled:opacity-50"
       >
-        {busy ? "Saving evidence…" : title}
+        {busy ? "Saving evidence…" : damagePolicy && decision==="problem" ? "Submit inspection and damage claim" : title}
       </button>
     </form>
   );

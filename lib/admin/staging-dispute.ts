@@ -3,7 +3,7 @@ import { currentSessionToken } from "@/lib/auth";
 import { AdminInputError } from "@/lib/admin/auth";
 import { parseRequiredString } from "@/lib/api-validation";
 import { prisma } from "@/lib/prisma";
-import { stagingOrigin } from "@/lib/staging-config";
+import { primaryStagingService, stagingOrigin } from "@/lib/staging-config";
 import { verifiedStagingWorkspace } from "@/lib/staging-workspace";
 
 type DisputeReview = {
@@ -34,6 +34,25 @@ export async function decideStagingDispute(
     throw new AdminInputError("Use the dispute form on this site.", 403);
 
   const { action, revision, subject, deduction, reviewed } = body;
+  if ("finding" in body && primaryStagingService(process.env)) {
+    const {finding,cost,conduct,concealed} = body;
+    const reason = parseRequiredString(body.reason,500);
+    if (!reason || reason.includes("\0") || reviewed!==true || typeof finding!=="string" ||
+        typeof conduct!=="string" || typeof concealed!=="boolean" || typeof cost!=="string" ||
+        !/^\d{1,10}(?:\.\d{1,2})?$/.test(cost) || typeof revision!=="string" ||
+        !/^(0|[1-9]\d{0,18})$/.test(revision) || BigInt(revision)>BigInt("9223372036854775807") ||
+        new URL(request.url).search || Object.keys(body).some(k=>!["finding","cost","conduct","concealed","reason","reviewed","revision"].includes(k)))
+      throw new AdminInputError("Confirm the evidence, finding, amount and reason.");
+    const token=await currentSessionToken();
+    if(!token) throw new AdminInputError("Sign in again.",401);
+    const [outcome]=await prisma.$queryRaw<{result:string}[]>`SELECT manual_panel.decide_damage(
+      ${token},${actor}::int,${id}::int,${revision}::bigint,${finding},${cost}::numeric,
+      ${conduct},${concealed},${reason},true) AS result`;
+    if(outcome.result==="created") return outcome;
+    if(outcome.result==="denied") throw new AdminInputError("You can’t decide this case.",403);
+    if(outcome.result==="invalid") throw new AdminInputError("Check the finding and compensation.");
+    throw new AdminInputError("Refresh to review the latest evidence and response deadline.",409);
+  }
   const fields = ["action", "revision", "subject", "deduction", "reviewed", "reason"];
   if (new URL(request.url).search || Object.keys(body).some(key => !fields.includes(key)) ||
       typeof revision !== "string" || !/^(0|[1-9]\d{0,18})$/.test(revision) ||
