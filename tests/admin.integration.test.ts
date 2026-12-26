@@ -364,6 +364,10 @@ test(
             )
           ).rows[0].id,
         );
+      await pool.query(
+        'INSERT INTO "Handoff" ("bookingId","performedBy","confirmedBy","confirmedAt","updatedAt") VALUES ($1,$2,$3,NOW(),NOW())',
+        [bookingIds[3], viewer.id, borrower.id],
+      );
       const photoId = randomUUID();
       await pool.query(
         'INSERT INTO "BookingEvidencePhoto" (id,"bookingId","uploaderId",stage,"mimeType",data) VALUES ($1,$2,$3,\'HANDOFF_OWNER\',\'image/png\',$4)',
@@ -967,6 +971,13 @@ test(
             }),
           ).toBeVisible();
           directory.detailVisible("booking");
+          for (const [label, actor] of [["Submitted by", viewer], ["Confirmed by", borrower]] as const) {
+            const link = page.locator("dt").filter({ hasText: new RegExp(`^${label}$`) })
+              .locator("..").getByRole("link");
+            await expect(link).toHaveAttribute("href", `/admin/users/${actor.id}`);
+            await expect(link).toContainText(`(#${actor.id})`);
+          }
+          await expect(page.getByText("Returned by", { exact: true }).locator("..")).toContainText("Not recorded");
           assert.equal(
             (
               await api(`/api/listings/${inactiveId}`, viewer.cookie, "PATCH", {

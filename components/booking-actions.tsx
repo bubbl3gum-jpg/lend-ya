@@ -1,6 +1,6 @@
 "use client";
 import { Disclosure } from "./contextual-ui";
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { MeetupVerification } from "@/components/meetup-verification";
 import { RentalEvidenceForm } from "@/components/rental-evidence-form";
@@ -28,7 +28,39 @@ type BookingActionsProps = {
   hasDispute?: boolean;
   inspectionRecorded?: boolean;
 };
-export function BookingActions({
+// Keep the dashboard row consistent with the committed PATCH while Next
+// refreshes the server-rendered charges, meetup and status.
+export function PendingBookingRow({
+  title, children, ...props
+}: BookingActionsProps & { title: ReactNode; children: ReactNode }) {
+  const [accepted, setAccepted] = useState(false);
+  const status = accepted ? "CONFIRMED" : "PENDING";
+  return (
+    <article aria-label={`Booking #${props.bookingId}: ${status}`} className="rental-row">
+      <div className="rental-row-heading">
+        {title}
+        <span className="rental-state" data-status={status}>{accepted ? "Confirmed" : "Requested"}</span>
+      </div>
+      {accepted ? (
+        <p role="status" className="mt-2 text-sm text-brand">Request accepted. Open the booking to prepare for pickup.</p>
+      ) : (
+        <>
+          {children}
+          <div className="mt-3">
+            <BookingControls {...props} onAccepted={() => setAccepted(true)} />
+          </div>
+        </>
+      )}
+    </article>
+  );
+}
+
+export function BookingActions(props: BookingActionsProps) {
+  return <BookingControls {...props} />;
+}
+
+function BookingControls({
+  onAccepted,
   videosEnabled = false,
   damagePolicy = false,
   expired = false,
@@ -44,7 +76,7 @@ export function BookingActions({
   physicalStage,
   hasDispute = false,
   inspectionRecorded = false,
-}: BookingActionsProps) {
+}: BookingActionsProps & { onAccepted?: () => void }) {
   const ready = useSyncExternalStore(
     subscribeHydration,
     clientReady,
@@ -63,6 +95,7 @@ export function BookingActions({
     [],
   );
   const [busy, setBusy] = useState(false);
+  const [acceptedId, setAcceptedId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [reason, setReason] = useState("");
@@ -111,6 +144,10 @@ export function BookingActions({
       const result = await response.json();
       if (!response.ok)
         throw new Error(result.error || "Unable to update booking.");
+      if (action === "accept" && result.booking?.id === bookingId && result.booking.status === "CONFIRMED") {
+        setAcceptedId(bookingId);
+        onAccepted?.();
+      }
       saved(
         action === "dispute"
           ? "Dispute saved. Administrative review is required."
@@ -125,6 +162,9 @@ export function BookingActions({
     } finally {
       setBusy(false);
     }
+  }
+  if (status === "PENDING" && acceptedId === bookingId) {
+    return <p role="status" className="text-sm text-brand">Request accepted. Preparing pickup details…</p>;
   }
   const buttonClass = "action-secondary justify-center text-sm disabled:opacity-50";
   return (

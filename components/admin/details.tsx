@@ -350,6 +350,16 @@ export async function AdminBookingDetail({
   const record = await getAdminBooking((await detailAccess(params)).id);
   if (!record) notFound();
   const billing = await adminBookingBilling(record.id);
+  const participants = [record.owner, record.renter];
+  function actorLink(id: number | null | undefined) {
+    if (id == null) return null;
+    const actor = participants.find(person => person.id === id);
+    return (
+      <AdminRecordLink kind="users" id={id}>
+        {actor ? <><bdi>{actor.name}</bdi> (#{id})</> : <>User #{id}</>}
+      </AdminRecordLink>
+    );
+  }
   return (
     <>
       <AdminTitle
@@ -420,9 +430,9 @@ export async function AdminBookingDetail({
           <DetailFields
             fields={[
               ["Submitted", adminDate(record.handoff?.timestamp)],
-              ["Submitted by user ID", record.handoff?.performedBy],
+              ["Submitted by", actorLink(record.handoff?.performedBy)],
               ["Confirmed", adminDate(record.handoff?.confirmedAt)],
-              ["Confirmed by user ID", record.handoff?.confirmedBy],
+              ["Confirmed by", actorLink(record.handoff?.confirmedBy)],
               [
                 "Condition confirmed",
                 record.handoff?.conditionConfirmed ? "Yes" : "Not confirmed",
@@ -434,9 +444,9 @@ export async function AdminBookingDetail({
           <DetailFields
             fields={[
               ["Return submitted", adminDate(record.return?.timestamp)],
-              ["Returned by user ID", record.return?.initiatedBy],
+              ["Returned by", actorLink(record.return?.initiatedBy)],
               ["Inspected", adminDate(record.return?.inspectedAt)],
-              ["Inspected by user ID", record.return?.inspectedBy],
+              ["Inspected by", actorLink(record.return?.inspectedBy)],
               [
                 "Inspection decision",
                 record.return?.inspectionAccepted === true
@@ -446,6 +456,7 @@ export async function AdminBookingDetail({
                     : "Not recorded",
               ],
               ["Return confirmed", adminDate(record.return?.confirmedAt)],
+              ["Return confirmed by", actorLink(record.return?.confirmedBy)],
             ]}
           />
         </AdminPanel>
@@ -473,7 +484,7 @@ export async function AdminBookingDetail({
               ],
               ["Dispute opened", adminDate(record.dispute?.createdAt)],
               ["Cancelled", adminDate(record.cancelledAt)],
-              ["Cancelled by user ID", record.cancelledBy],
+              ["Cancelled by", actorLink(record.cancelledBy)],
               ["Cancellation reason", record.cancellationReason],
             ]}
           />

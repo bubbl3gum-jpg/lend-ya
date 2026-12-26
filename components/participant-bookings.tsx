@@ -2,7 +2,7 @@ import { TrustBadge } from "@/components/trust-badge";
 import type { TrustTier } from "@/lib/trust/badge";
 import type { BookingStatus } from "@prisma/client";
 import Link from "next/link";
-import { BookingActions } from "@/components/booking-actions";
+import { PendingBookingRow } from "@/components/booking-actions";
 import { bookingGroups } from "@/lib/booking-navigation";
 import { formatRentalPeriod, formatRentalTime } from "@/lib/booking-time";
 import { formatCredits, type RentalBilling } from "@/lib/wallet/types";
@@ -103,17 +103,16 @@ export function ParticipantBookings({ bookings, currentUserId, role, group, zh }
       </div>
       {rows.map(booking => {
         const pendingOwner = owner && booking.status === "PENDING";
-        return (
-          <article key={booking.id} aria-label={`Booking #${booking.id}: ${booking.status}`} className="rental-row">
-            <div className="rental-row-heading">
-              <Link href={`/bookings/${booking.id}`} className="rental-title">
-                {booking.listing.title}
-                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="M6 3l5 5-5 5" stroke="currentColor" strokeWidth="1.6" fill="none" />
-                </svg>
-              </Link>
-              <span className="rental-state" data-status={booking.status}>{statusLabels[booking.status]}</span>
-            </div>
+        const title = (
+          <Link href={`/bookings/${booking.id}`} className="rental-title">
+            {booking.listing.title}
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M6 3l5 5-5 5" stroke="currentColor" strokeWidth="1.6" fill="none" />
+            </svg>
+          </Link>
+        );
+        const details = (
+          <>
             <div className="rental-meta">
               <span>
                 #{booking.id}
@@ -136,25 +135,39 @@ export function ParticipantBookings({ bookings, currentUserId, role, group, zh }
                 {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(booking.totalPrice.toString()))}
               </p>
             )}
-            {pendingOwner && (booking.documentationContextId ? (
+          </>
+        );
+        if (pendingOwner && !booking.documentationContextId) {
+          return (
+            <PendingBookingRow
+              key={booking.id}
+              title={title}
+              physicalStage={booking.status}
+              bookingId={booking.id}
+              currentUserId={currentUserId}
+              ownerId={booking.ownerId}
+              renterId={booking.renterId}
+              status={booking.status}
+              acceptanceDeposit={booking.billing?.state === "REQUESTED"
+                ? { amount: booking.billing.deposit, held: booking.billing.held }
+                : undefined}
+              meetupRequired={!!booking.meetup}
+              automaticMeetup={!!booking.meetup?.events.length}
+            >
+              {details}
+            </PendingBookingRow>
+          );
+        }
+        return (
+          <article key={booking.id} aria-label={`Booking #${booking.id}: ${booking.status}`} className="rental-row">
+            <div className="rental-row-heading">
+              {title}
+              <span className="rental-state" data-status={booking.status}>{statusLabels[booking.status]}</span>
+            </div>
+            {details}
+            {pendingOwner && (
               <p className="mt-2 text-sm text-muted">Review the acknowledged item documentation in booking details before responding.</p>
-            ) : (
-              <div className="mt-3">
-                <BookingActions
-                  physicalStage={booking.status}
-                  bookingId={booking.id}
-                  currentUserId={currentUserId}
-                  ownerId={booking.ownerId}
-                  renterId={booking.renterId}
-                  status={booking.status}
-                  acceptanceDeposit={booking.billing?.state === "REQUESTED"
-                    ? { amount: booking.billing.deposit, held: booking.billing.held }
-                    : undefined}
-                  meetupRequired={!!booking.meetup}
-                  automaticMeetup={!!booking.meetup?.events.length}
-                />
-              </div>
-            ))}
+            )}
           </article>
         );
       })}

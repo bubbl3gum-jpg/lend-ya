@@ -281,14 +281,28 @@ test(
         await reopen(id, "PENDING");
         await owner.getByRole("link", { name: "← Back to dashboard", exact: true }).click();
         const pendingCard = owner.getByRole("article", { name: `Booking #${id}: PENDING`, exact: true });
-        // Dev compiles this mutation handler on first use; wait for its actual
-        // successful response before measuring the refreshed dashboard state.
+        // Hold the dashboard refresh back so it cannot mask stale action controls.
+        const dashboard = `${base}/dashboard**`;
+        let releaseRefresh!: () => void;
+        const gate = new Promise<void>(resolve => { releaseRefresh = resolve; });
+        await owner.route(dashboard, async route => {
+          if (route.request().headers().rsc === "1") await gate;
+          await route.continue();
+        });
         const acceptance = owner.waitForResponse(response => new URL(response.url()).pathname === `/api/bookings/${id}` && response.request().method() === "PATCH");
-        await pendingCard.getByRole("button", { name: "Accept request" }).click();
-        assert.equal((await acceptance).status(), 200);
         const acceptedCard = owner.getByRole("article", { name: `Booking #${id}: CONFIRMED`, exact: true });
-        await expect(acceptedCard).toBeVisible();
-        await expect(acceptedCard.getByRole("button", { name: "Accept request" })).toHaveCount(0);
+        try {
+          await pendingCard.getByRole("button", { name: "Accept request" }).click();
+          assert.equal((await acceptance).status(), 200);
+          await expect(acceptedCard.getByText(/Request accepted/)).toBeVisible();
+          await expect(pendingCard).toHaveCount(0);
+          await expect(acceptedCard.getByRole("button", { name: "Accept request" })).toHaveCount(0);
+          await expect(acceptedCard.getByText("Reject or cancel request")).toHaveCount(0);
+        } finally {
+          releaseRefresh();
+          await owner.unrouteAll({ behavior: "wait" });
+        }
+        await expect(acceptedCard.locator(".rental-meta")).toBeVisible();
         await acceptedCard.getByRole("link").click();
         await reopen(id, "CONFIRMED");
         await expect(
