@@ -603,9 +603,22 @@ test("Milestone 2: isolated chat, multilingual safety, scoped review, browser de
         const header = ownerPage.locator(".catalogue-masthead");
         const inbox = header.getByRole("link", { name: "Inbox", exact: true });
         await expect(header.getByRole("button", { name: "Explore", exact: true })).toBeHidden();
-        await expect(header.locator(".heritage-primary-navigation a")).toHaveText([
-          "Home", "Browse", "List an item", "My rentals", "Categories", "Inbox", "Customer service",
-        ]);
+        // Polls can finish before this assertion. Check the stable labels in
+        // order and verify the rental badge against this owner's actual rows.
+        await ownerPage.bringToFront();
+        const links = header.locator(".heritage-primary-navigation a");
+        const labels = ["Home", "Browse", "List an item", "My rentals", "Categories", "Inbox", "Customer service"];
+        await expect(links).toHaveCount(labels.length);
+        for (const [index, label] of labels.entries()) {
+          if (label === "My rentals") {
+            const pending = await prisma.booking.count({ where: { ownerId: owner.id, status: "PENDING" } });
+            assert.ok(pending > 0);
+            await expect(links.nth(index).locator('[aria-hidden="true"]')).toHaveText(String(pending), { timeout: 20000 });
+            await expect(links.nth(index)).toHaveAccessibleName(`${label} ${pending} rental requests awaiting your response`);
+          } else {
+            await expect(links.nth(index)).toHaveAccessibleName(label);
+          }
+        }
         await expect(inbox).toHaveAttribute("href", "/messages");
         await expect(renterPage.getByRole("link", { name: "Inbox", exact: true })).toBeVisible();
         await inbox.click();
