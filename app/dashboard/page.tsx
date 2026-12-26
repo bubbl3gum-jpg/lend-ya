@@ -1,3 +1,4 @@
+import { incomingHandoffs } from "@/lib/rental-attention";
 import { TrustBadge } from "@/components/trust-badge";
 import { memberBadges } from "@/lib/trust/member-scores";
 import { reportSession, myWarnings } from "@/lib/reporting";
@@ -96,6 +97,7 @@ export default async function DashboardPage() {
   const showWallet = currentUser.role === "USER" && (await memberWalletEnabled(currentUser.id));
   const reportsUser = currentUser.role === "USER" ? await reportSession() : null;
   const warnings = reportsUser ? await myWarnings(reportsUser) : [];
+  const changes = currentUser.role === "USER" && currentUser.accountStatus === "ACTIVE" ? await incomingHandoffs(currentUser.id) : [];
   const notices = await damageNotices(prisma,currentUser.id);
   const bookingIds = bookings.map(booking => booking.id);
   const [badges, bills, attendance, points] = await Promise.all([
@@ -159,6 +161,12 @@ export default async function DashboardPage() {
             </div>
           </header>
 
+          {changes.map(change => (
+            <Link key={change.bookingId} className="block rounded-xl bg-wash p-4 font-medium text-brand underline"
+              href={`/messages/${change.conversationId}#handoff-${change.bookingId}`}>
+              {locale === "zh-TW" ? `訂單 #${change.bookingId} · 回覆交接時間變更申請` : `Booking #${change.bookingId} · Review handoff time request`}
+            </Link>
+          ))}
           {currentUser.role === "USER" && <BorrowingNotices actor={currentUser.id} />}
           {notices.map(notice=><Link key={notice.id} href={`/bookings/${notice.id}#damage-review`}
             className="mb-3 block rounded-2xl border border-line bg-wash p-4">

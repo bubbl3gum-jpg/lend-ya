@@ -11,6 +11,8 @@ export function HeritageAccountMenu({
   badge,
   links,
   triggerLabel,
+  rentalNotice,
+  onRentals,
   menuTitle = "nav.accountTitle",
   navigationLabel = "nav.accountNav",
   closeLabel = "nav.closeAccount",
@@ -19,6 +21,8 @@ export function HeritageAccountMenu({
   name: string;
   badge?: TrustTier;
   triggerLabel?: MessageId;
+  rentalNotice?: React.ReactNode;
+  onRentals?: () => void;
   menuTitle?: MessageId;
   navigationLabel?: MessageId;
   closeLabel?: MessageId;
@@ -49,6 +53,7 @@ export function HeritageAccountMenu({
             <bdi>{name}</bdi>
           </>
         )}
+        {rentalNotice}
       </button>
       <dialog
         ref={dialog}
@@ -106,9 +111,12 @@ export function HeritageAccountMenu({
               key={link.href}
               href={link.href}
               aria-current={pathname === link.href ? "page" : undefined}
-              onClick={() => dialog.current?.close()}
+              onClick={() => {
+                dialog.current?.close();
+                if (link.label === "nav.myRentals") onRentals?.();
+              }}
             >
-              {t(link.label)}
+              {t(link.label)}{link.label === "nav.myRentals" && rentalNotice}
               <svg
                 aria-hidden="true"
                 width="14"

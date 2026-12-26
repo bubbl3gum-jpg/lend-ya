@@ -148,6 +148,7 @@ function BookingControls({
         setAcceptedId(bookingId);
         onAccepted?.();
       }
+      window.dispatchEvent(new Event("rentals:changed"));
       saved(
         action === "dispute"
           ? "Dispute saved. Administrative review is required."

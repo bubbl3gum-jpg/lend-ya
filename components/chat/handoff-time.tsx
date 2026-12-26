@@ -84,7 +84,7 @@ function Proposal({ booking, owner, busy, send }: {
       )}
       <p key={kind} data-motion="replace">{kind === "EXTEND"
         ? t.zh ? "延後這次交接的時間。" : "Move this handoff later."
-        : t.zh ? "選擇更早或更晚的交接時間。" : "Move this handoff earlier or later."}</p>
+        : t.zh ? "選擇新的交接時間。" : "Choose a new handoff time."}</p>
       <label>{t.proposed} (Asia/Taipei)
         <input type="datetime-local" required className={styles.timeField} value={draft}
           aria-invalid={!!(draft && invalid)} aria-describedby={draft && invalid ? "handoff-invalid" : undefined}
@@ -155,6 +155,7 @@ export function HandoffTime({ panel: { bookings, requests, unavailable, asOf }, 
     setBusy(true);
     try {
       await submit(body);
+      window.dispatchEvent(new Event("rentals:changed"));
       dialog.current?.close();
     } catch (e) {
       setError(t.zh ? "無法確認變更，請檢查最新時間及申請狀態。" : e instanceof Error ? e.message : "Check the latest handoff time and request status.");

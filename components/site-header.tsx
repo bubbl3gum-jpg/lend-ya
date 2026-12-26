@@ -32,6 +32,8 @@ export async function SiteHeader({
     >
       <div className="heritage-navigation-controls flex min-w-0 max-w-full flex-wrap items-center gap-2 text-sm font-medium">
         <MarketplaceNavigation
+          key={currentUser?.id}
+          rentalUserId={currentUser?.role === "USER" && currentUser.accountStatus === "ACTIVE" ? currentUser.id : null}
           inboxUserId={currentUser && chatAvailable(currentUser.id) ? currentUser.id : null}
         />
         <HeaderPreferences />

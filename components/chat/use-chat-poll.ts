@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 
 // One in-flight read per view. Refresh on return, and stop on navigation.
-export function useChatPoll(load: (signal: AbortSignal) => Promise<void>, delay: number) {
+export function useChatPoll(load: (signal: AbortSignal) => Promise<void>, delay: number, enabled = true) {
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
 
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     const { signal } = controller;
     let pending = false;
@@ -32,7 +33,7 @@ export function useChatPoll(load: (signal: AbortSignal) => Promise<void>, delay:
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", update);
     };
-  }, [load, delay, revision]);
+  }, [load, delay, revision, enabled]);
 
   return { error, refresh };
 }
